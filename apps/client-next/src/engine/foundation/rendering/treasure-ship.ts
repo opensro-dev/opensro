@@ -1,3 +1,4 @@
+import { harbourBytes } from "@/engine/foundation/assets/harbour-art";
 /*
 ===========================================================================
 treasure-ship.ts - Blender mesh stream and wind animation. Only the linen and
@@ -109,9 +110,8 @@ export function shipArt() {
 	return () => {
 		if ( !requested ) {
 			requested = true;
-			void fetch( "/assets/treasure-ship.bin" ).then( async response => {
-				if ( !response.ok ) throw Error( "Ship mesh HTTP " + response.status );
-				loaded = decodeShip( await response.arrayBuffer() );
+			void harbourBytes( "treasure-ship" ).then( bytes => {
+				loaded = decodeShip( bytes );
 			} ).catch( error => console.warn( "Using simplified ferry model", error ) );
 		}
 		return loaded;

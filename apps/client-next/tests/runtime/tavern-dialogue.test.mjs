@@ -48,7 +48,7 @@ test("Only the current inn resident accepts replies, and leaving clears the page
 	assert.ok( talk.choose( KALI, "npc-inn:duel" ) );
 	assert.match( talk.page( KALI )?.prompt ?? "", /501/ );
 	talk.observe( KALI );
-	assert.ok( talk.choose( KALI, "npc-inn:finish" ) );
+	assert.ok( talk.choose( KALI, "npc-inn:checkout" ) );
 	assert.ok( talk.choose( KALI, "npc-inn:home" ) );
 	talk.observe( BRAM );
 	assert.equal( talk.page( KALI ), undefined );

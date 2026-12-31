@@ -345,11 +345,11 @@ export function gangwayPose( p: Pose, ships: readonly Vessel[] | undefined, seco
 		if ( Math.abs( (dx + dz) * k ) > 8 || side > 70 || side < 47 ) continue;
 		const [x, z] = worldDelta( berth, ship.pose );
 		const m = swell( seconds );
-		const sample = ( u: number, h: number ) => ( {
+		const sample = ( u: number, h: number ) => ({
 			side: (x - z) * k + (m[0]! * u + m[4]! * h) * Math.cos( yaw ) +
 				(m[2]! * u + m[6]! * h) * Math.sin( yaw ),
 			y: ship.pose.y + m[1]! * u + m[5]! * h + m[13]!
-		} );
+		});
 		const pin = sample( 60, 30.45 );
 		const a = side > pin.side ? { side: 70, y: 78 } : pin;
 		const b = side > pin.side ? pin : sample( 51, 28.12 );

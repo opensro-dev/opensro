@@ -40,8 +40,16 @@ const DEFAULT_FOLLOW_DISTANCE = 80;
 // The follow camera's eye height above the pose before the pitch lifts it.
 const FOLLOW_EYE_HEIGHT = 20;
 const hallColumns = [
-	[ -24, -4 ], [ -24, -24 ], [ 9, -4 ], [ 9, -24 ], [ 6, -3 ], [ 22, -3 ],
-	[ -55, -10 ], [ -55, -23 ], [ 55, -10 ], [ 55, -23 ]
+	[ -24, -4 ],
+	[ -24, -24 ],
+	[ 9, -4 ],
+	[ 9, -24 ],
+	[ 6, -3 ],
+	[ 22, -3 ],
+	[ -55, -10 ],
+	[ -55, -23 ],
+	[ 55, -10 ],
+	[ 55, -23 ]
 ] as const;
 
 // Intersect the horizontal camera arm with the timber posts. Feather the
@@ -62,14 +70,22 @@ function clearColumns( pose: Pose, yaw: number, pitch: number, zoom: number ) {
 }
 // Ship and inn meshes are outside the terrain collision tree. Clip the
 // camera arm in their local coordinates before asking for terrain collision.
-export function cabinDistance( deck: NonNullable<FollowCameraTarget["boatDeck"]>, yaw: number, pitch: number, zoom: number ) {
+export function cabinDistance(
+	deck: NonNullable<FollowCameraTarget["boatDeck"]>,
+	yaw: number,
+	pitch: number,
+	zoom: number
+) {
 	const angle = yaw - deck.yaw, horizontal = Math.cos( pitch );
 	const dx = Math.sin( angle ) * horizontal, dz = Math.cos( angle ) * horizontal;
 	// Pavilion centred at -167. Allow room for the posts and camera near plane.
 	let near = 0, far = zoom;
-	for ( const [offset, delta, radius] of [
-		[ -deck.x, dx, 27 ], [ -167 - deck.z, dz, 19 ]
-	] as const ) {
+	for (
+		const [offset, delta, radius] of [
+			[ -deck.x, dx, 27 ],
+			[ -167 - deck.z, dz, 19 ]
+		] as const
+	) {
 		if ( Math.abs( delta ) < 1e-6 ) {
 			if ( Math.abs( offset ) >= radius ) return zoom;
 			continue;

@@ -461,6 +461,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "ferryBoats",
 						id: "experimental-ferry-boats",
 						label: "Ferry boats",
+						origin: "custom",
 						description: "Allow rentals outside China. China ferries always sell boats."
 					},
 					{

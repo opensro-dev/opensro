@@ -1,3 +1,4 @@
+import { harbourBytes, retryHarbourArt, harbourSurface } from "@/engine/foundation/assets/harbour-art";
 // The Black Gull, centred at minimap X 4046, Y 771. The counter faces downhill.
 import type { Geometry } from "@/engine/contracts/geometry";
 import { identity } from "./world-math";
@@ -45,11 +46,11 @@ export function tavernArt() {
 	return ( region: number, room: number ) => {
 		if ( !surface && !loading ) {
 			loading = true;
-			void fetch( "/assets/black-gull-surfaces.png" ).then( r => r.blob() ).then( b => createImageBitmap( b ) )
+			void harbourSurface()
 				.then( img => {
 					surface = img;
 				} ).catch( () => {
-					setTimeout( () => loading = false, 5000 );
+					retryHarbourArt( () => loading = false, 5000 );
 				} );
 		}
 		const mesh = models.get( room );
@@ -57,12 +58,11 @@ export function tavernArt() {
 			if ( !pending.has( room ) ) {
 				pending.add( room );
 				const suffix = [ "", "-taproom", "-loft" ][room];
-				void fetch( "/assets/black-gull" + suffix + ".bin", { cache: "no-cache" } ).then( async response => {
-					if ( !response.ok ) throw Error( "Black Gull HTTP " + response.status );
-					models.set( room, decodeTavern( await response.arrayBuffer() ) );
+				void harbourBytes( "black-gull" + suffix ).then( bytes => {
+					models.set( room, decodeTavern( bytes ) );
 				} ).catch( error => {
 					console.warn( "Could not load The Black Gull", error );
-					setTimeout( () => pending.delete( room ), 5000 );
+					retryHarbourArt( () => pending.delete( room ), 5000 );
 				} );
 			}
 			return;

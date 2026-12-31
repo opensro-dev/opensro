@@ -1102,7 +1102,10 @@
 		{
 			"consumer": "src/engine/runtime/simulation/host.ts",
 			"provider": "src/engine/runtime/runtime.ts",
-			"functions": ["callback:createSimulationHost:0"]
+			"functions": [
+				"callback:createSimulationHost:0",
+				"callback:createSimulationHost:1"
+			]
 		},
 		{
 			"consumer": "src/engine/runtime/bug-report/journal.ts",
@@ -1538,13 +1541,6 @@
 			"functions": [
 				"clip",
 				"surface"
-			]
-		},
-		{
-			"consumer": "src/engine/foundation/gameplay/walking-history.ts",
-			"provider": "src/engine/foundation/navigation/clipper.ts",
-			"functions": [
-				"clip"
 			]
 		},
 		{
@@ -2759,7 +2755,8 @@
 				"waterReflection",
 				"hdrPreview",
 				"singleSampled",
-				"drawRevision"
+				"drawRevision",
+				"updatePositions"
 			],
 			"provider": "src/engine/runtime/renderer/device/geometry.ts",
 			"consumer": "src/engine/runtime/renderer/renderer.ts"
@@ -2882,7 +2879,8 @@
 				"clothStep",
 				"release",
 				"cullInstances",
-				"mapActors"
+				"mapActors",
+				"updatePositions"
 			]
 		},
 		{
@@ -3583,13 +3581,6 @@
 			"consumer": "src/engine/runtime/ui/hud/messages.ts",
 			"provider": "src/engine/runtime/ui/hud/scroll.ts",
 			"functions": ["followTail"]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/hud/messages.ts",
-			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": [
-				"chooseTip"
-			]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/messages.ts",
@@ -7132,7 +7123,8 @@
 			"functions": [
 				"duration",
 				"ready",
-				"retainWanted"
+				"retainWanted",
+				"plan"
 			],
 			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
 		},
@@ -7169,7 +7161,8 @@
 			"provider": "src/engine/runtime/renderer/renderer.ts",
 			"functions": [
 				"presentationNight",
-				"vHidesCompanions"
+				"vHidesCompanions",
+				"setBoat"
 			],
 			"reason": "#6090: read through a destructured ports object, which the gate could not see before."
 		},
@@ -7640,9 +7633,370 @@
 				"v1696Copy"
 			],
 			"reason": "The temple window's text helper reads captions through the later text lookup ui.ts lends it."
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/walk-step.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/movement/movement.ts",
+			"functions": [
+				"surface",
+				"clip"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/gameplay/walking-history.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/movement/movement.ts",
+			"functions": [
+				"clip"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/gear-exchange-copy.ts",
+			"provider": "src/engine/runtime/ui/inn-hud.ts",
+			"functions": [
+				"copy"
+			]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/npc-talk.ts",
+			"provider": "src/engine/runtime/ui/inn-hud.ts",
+			"functions": [
+				"copy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/characters.ts",
+			"provider": "src/engine/runtime/dining.ts",
+			"functions": [
+				"dine"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/table-service.ts",
+			"functions": [
+				"syncService",
+				"serviceFrame",
+				"shiftTime"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/dart-session.ts",
+			"functions": [
+				"syncBoard"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/dining.ts",
+			"functions": [
+				"diners",
+				"tableActor"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/kali-scene.ts",
+			"functions": [
+				"residentDetail"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
+			"provider": "src/engine/runtime/dart-scene.ts",
+			"functions": [
+				"atOche"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/platform/black-gull-darts.ts",
+			"provider": "src/engine/runtime/ui/inn-hud.ts",
+			"functions": [
+				"callback:darts:2"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dart-draw.ts",
+			"provider": "src/engine/runtime/dart-scene.ts",
+			"functions": [
+				"inWorld",
+				"trajectory"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dart-draw.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"release",
+				"upload",
+				"updateInstances"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dart-draw.ts",
+			"provider": "src/engine/runtime/renderer/device/images.ts",
+			"functions": [
+				"release",
+				"upload"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
+			"provider": "src/engine/runtime/renderer/device/geometry.ts",
+			"functions": [
+				"release",
+				"upload",
+				"updateInstances"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
+			"provider": "src/engine/runtime/renderer/renderer.ts",
+			"functions": [
+				"callback:draw:4"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
+			"provider": "src/engine/runtime/table-service.ts",
+			"functions": [
+				"serviceFrame",
+				"shiftTime"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
+			"provider": "src/engine/runtime/renderer/serving.ts",
+			"functions": [
+				"placeDish",
+				"serveMatrices"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
+			"provider": "src/engine/runtime/renderer/characters/attachment-basis.ts",
+			"functions": [
+				"scaleBasis"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
+			"provider": "src/engine/runtime/dining.ts",
+			"functions": [
+				"served"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/renderer.ts",
+			"provider": "src/engine/runtime/renderer/dining-draw.ts",
+			"functions": [
+				"createDiningDraw",
+				"clear",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/renderer.ts",
+			"provider": "src/engine/runtime/renderer/characters/attachment-basis.ts",
+			"functions": [
+				"scaleBasis"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/simulation/worker/session/world/core.ts",
+			"provider": "src/engine/runtime/simulation/worker/session/world/gameplay/movement/movement.ts",
+			"functions": [
+				"surface",
+				"clip"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/tavern-sounds.ts",
+			"provider": "src/engine/runtime/audio/audio.ts",
+			"functions": [
+				"enqueue"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/extended-quickslot-v1696.ts",
+			"provider": "src/engine/runtime/ui/ui-ports.ts",
+			"functions": [
+				"loadV1696Quickslots",
+				"claimAltDigits",
+				"saveV1696Quickslots"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/guide-events-hud.ts",
+			"provider": "src/engine/runtime/ui/ui-ports.ts",
+			"functions": [
+				"sound"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/hud/messages.ts",
+			"provider": "src/engine/runtime/ui/ui-ports.ts",
+			"functions": [
+				"chooseTip"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/ui/ui.ts",
+			"functions": [
+				"sendGameplay",
+				"callback:createInnHud:3",
+				"button",
+				"rect",
+				"hudCopy"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/audio/audio.ts",
+			"functions": [
+				"uiSound"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/ui/ui-ports.ts",
+			"functions": [
+				"sound"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/kali-scene.ts",
+			"functions": [
+				"meetKali"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/platform/black-gull-darts.ts",
+			"functions": [
+				"openDarts"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/dining.ts",
+			"functions": [
+				"finishingMeal"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/ui/inn-interactions.ts",
+			"functions": [
+				"boardable",
+				"innMarkers",
+				"diningPage"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/runtime.ts",
+			"functions": [
+				"innView"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/ui/inn-badges.ts",
+			"functions": [
+				"badgePath"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/ui/resources/resources.ts",
+			"functions": [
+				"size"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [
+				"run",
+				"quads"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-hud.ts",
+			"provider": "src/engine/runtime/ui/hud/npc-talk-window.ts",
+			"functions": [
+				"drawNpcTalkWindow"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/inn-interactions.ts",
+			"provider": "src/engine/runtime/table-service.ts",
+			"functions": [
+				"serviceFrame",
+				"shiftTime",
+				"ticketFor"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/ui-ports.ts",
+			"functions": [
+				"defaultUiPorts",
+				"saveBlocks",
+				"loadingVariant",
+				"saveQuickslots",
+				"audioPreference",
+				"sound",
+				"saveOptions",
+				"clickSound",
+				"saveSight",
+				"saveVideo",
+				"saveBindings"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/ui/inn-hud.ts",
+			"functions": [
+				"createInnHud",
+				"activate",
+				"step",
+				"draw"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/ui/ui.ts",
+			"provider": "src/engine/runtime/table-service.ts",
+			"functions": [
+				"waitressLine"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/world/world-camera.ts",
+			"provider": "src/engine/runtime/kali-scene.ts",
+			"functions": [
+				"kaliCamera"
+			]
+		},
+		{
+			"consumer": "src/engine/runtime/world/world-camera.ts",
+			"provider": "src/engine/runtime/dart-scene.ts",
+			"functions": [
+				"dartCamera"
+			]
 		}
 	],
 	"boundaries": [
+		{
+			"file": "src/engine/foundation/gameplay/tavern.ts",
+			"expression": "random",
+			"function": "shuffled",
+			"kind": "callback",
+			"reason": "The caller supplies the shuffle draw for the Three Lanterns deck. Gameplay uses Math.random and tests inject a fixed draw."
+		},
 		{
 			"file": "src/engine/runtime/ui/hud/fellow-loadout-window.ts",
 			"expression": "paint.authoredLabeledButton",

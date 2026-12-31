@@ -110,10 +110,10 @@ Orient a tapered cylinder along a spar, rope or spoke.
 	}
 	/*
  ================
- finish
+ buildGeometry
  ================
  */
-	function finish(): Geometry {
+	function buildGeometry(): Geometry {
 		return {
 			world: true,
 			positions: new Float32Array( positions ),
@@ -124,6 +124,6 @@ Orient a tapered cylinder along a spar, rope or spoke.
 			material: { color: [ 1, 1, 1, 1 ], alphaCutoff: 0, blend: false, doubleSided: true, unlit: true }
 		};
 	}
-	return { face, beam, box, finish };
+	return { face, beam, box, buildGeometry };
 }
 export type ShipMesh = ReturnType<typeof shipMesh>;

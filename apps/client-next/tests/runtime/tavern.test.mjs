@@ -49,7 +49,13 @@ const { innPoint, innLocal, innClip, roomAt, innRoute, roomPick } = await import
 );
 test("west entry, clear aisle, kitchen and stage match the new hall", () => {
 	for (
-		const [x, z, u, v, height] of [ [ -81, -17, -52, -17, 230 ], [ -52, -17, -29, -17, 230 ], [ 0, -14, -44, -14, 230 ], [
+		const [x, z, u, v, height] of [ [ -81, -17, -52, -17, 230 ], [ -52, -17, -29, -17, 230 ], [
+			0,
+			-14,
+			-44,
+			-14,
+			230
+		], [
 			46,
 			-22,
 			46,
@@ -64,7 +70,13 @@ test("west entry, clear aisle, kitchen and stage match the new hall", () => {
 		assert.equal( end.y, height );
 	}
 	for (
-		const [x, z, u, v, h] of [ [ -52, -19.5, -44, -19.5, 230 ], [ 14, -17, 0, -17, 295 ], [ -40, 10, -40, 26, 230 ] ]
+		const [x, z, u, v, h] of [ [ -52, -19.5, -44, -19.5, 230 ], [ 14, -17, 0, -17, 295 ], [
+			-40,
+			10,
+			-40,
+			26,
+			230
+		] ]
 	) {
 		const goal = innPoint( u, v, h );
 		assert.notEqual( innClip( innPoint( x, z, h ), goal ).x, goal.x );
@@ -144,7 +156,7 @@ test("berth and starboard walkway meet without a warp", async () => {
 	const edge = captainPose( berth, { yaw: Math.PI / 4, x: 51, z: 0, facing: 0 }, 0 );
 	assert.ok( Math.hypot( edge.x - plank.x, edge.z - plank.z, edge.y - plank.y ) < 1 );
 	const approach = dockingCourse( innPoint( 36, 82, 50 ) );
-	assert.ok(approach.length>=3);
+	assert.ok( approach.length >= 3 );
 	assert.ok( parked( approach.at( -1 ) ) );
 	for ( const start of [ innPoint( -81, -17, 230 ), innPoint( -40, 26, 230 ), innPoint( 42, 12, 230 ) ] ) {
 		let at = start;

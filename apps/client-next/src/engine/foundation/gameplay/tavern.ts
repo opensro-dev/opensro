@@ -147,13 +147,13 @@ function conversationPages() {
 		duel: talkPage(
 			"First to two legs takes the match. Start each at 501 and take turns opening. Three darts a turn. Finish on a double or the red bull. Bust and the turn is lost.",
 			{
-				finish: "What if I have 32 left?",
+				checkout: "What if I have 32 left?",
 				aim: "Any tips for aiming?",
 				match: "How do I start a match?",
 				...BACK
 			}
 		),
-		finish: talkPage(
+		checkout: talkPage(
 			"Double sixteen. Miss inside for a single and you've still got double eight. That's why I like even numbers.",
 			BACK
 		),

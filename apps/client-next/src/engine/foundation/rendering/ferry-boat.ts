@@ -48,7 +48,7 @@ export function ferryBoatGeometry(): Geometry {
 		m.beam( [ 0, deckHeight( z ), z ], [ 0, h, z ], 3, wood, 8, 1 );
 		m.face( [ -24, 80, z - 26 ], [ 24, 80, z + 26 ], [ 14, h, z + 14 ], [ -16, h - 30, z - 16 ], ivory );
 	}
-	return m.finish();
+	return m.buildGeometry();
 }
 
 /*
@@ -75,7 +75,7 @@ export function helmGeometry(): Geometry {
 	m.beam( [ 0, 0, -1 ], [ 0, 0, 1 ], 1.65, dark, 12 );
 	m.beam( [ 0, 0, -1.2 ], [ 0, 0, -1 ], 1.4, gold, 12 );
 	m.beam( [ 0, 0, -1.4 ], [ 0, 0, -1.2 ], .94, teal, 12 );
-	return m.finish();
+	return m.buildGeometry();
 }
 
 /*
@@ -128,7 +128,7 @@ export function gangwayGeometry() {
 		}
 	}
 	m.beam( [ -7.86, 0, 0 ], [ 7.86, 0, 0 ], .045, brass, 8 );
-	return m.finish();
+	return m.buildGeometry();
 }
 
 /*

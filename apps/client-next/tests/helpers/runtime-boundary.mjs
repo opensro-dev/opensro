@@ -43,6 +43,11 @@ real function instead (bug-report-actors.test.mjs).
 ================
 */
 const plainExports = {
+	platform: [
+		[ "createTableVoice", "({ receive() {}, dispose() {} })" ],
+		[ "boardFace", "undefined" ],
+		[ "openDarts", "undefined" ]
+	],
 	"bug-report": [ "diagnosticActors", "diagnosticCompanions", "diagnosticMovers" ],
 	// releaseNotice's empty-world value is its "none": no newer page is
 	// served and the server does not refuse this one.

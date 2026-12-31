@@ -237,7 +237,8 @@ export function openDarts( gid: number, room: number, send: ( op: number, data: 
 		aim = dialog.querySelector<HTMLElement>( ".aim" )!,
 		sight = dialog.querySelector<HTMLElement>( ".sight" )!;
 	const call = dialog.querySelector<HTMLElement>( ".call" )!;
-	skin ??= windowArt();
+	// Start decoding on a separate task, outside the synchronous HUD update.
+	skin ??= Promise.resolve().then( windowArt );
 	void skin.then( art => {
 		if ( dialog.isConnected ) {
 			for ( const [name, url] of Object.entries( art ) ) {

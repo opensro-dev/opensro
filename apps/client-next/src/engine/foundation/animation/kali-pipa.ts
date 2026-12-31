@@ -1,3 +1,4 @@
+import { harbourBytes, retryHarbourArt } from "@/engine/foundation/assets/harbour-art";
 import type { CharacterChannel, CharacterModel } from "@/engine/contracts/character";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { identity } from "../rendering/world-math";
@@ -55,11 +56,11 @@ export function loadPipa( buffer: ArrayBuffer ) {
 export function pipaTime( now: number ) {
 	if ( !keys && !pending && typeof window !== "undefined" ) {
 		pending = true;
-		void fetch( "/assets/black-gull-pipa.bin", { cache: "no-cache" } ).then( response => response.arrayBuffer() )
+		void harbourBytes( "black-gull-pipa" )
 			.then( loadPipa )
 			.catch( error => {
 				console.warn( "Pipa unavailable", error );
-				setTimeout( () => pending = false, 15000 );
+				retryHarbourArt( () => pending = false, 15000 );
 			} );
 	}
 	return keys ? Math.max( 0, now - start ) / 1000 % duration : undefined;

@@ -278,7 +278,9 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 110: Lower input delay joined Graphics > Image.
 	// 111: Movement speed joined Map > Map and minimap.
 	// 112: Hide junk drops joined Map > Ground.
-	assert.equal( keys.length, 112 );
+	// 113: Ferry boats joined Game > Players.
+	assert.equal( keys.length, 113 );
+	assert.ok( keys.includes( "ferryBoats" ) );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"

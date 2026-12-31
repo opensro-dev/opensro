@@ -1,3 +1,4 @@
+import { harbourBytes, retryHarbourArt } from "@/engine/foundation/assets/harbour-art";
 import type { CharacterChannel, CharacterModel } from "@/engine/contracts/character";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { identity } from "../rendering/world-math";
@@ -55,12 +56,12 @@ export function loadDining( bytes: ArrayBuffer ) {
 export function diningReady() {
 	if ( !curves && !loading && typeof window !== "undefined" ) {
 		loading = true;
-		void fetch( "/assets/black-gull-dining.bin", { cache: "no-cache" } ).then( r => r.arrayBuffer() ).then(
+		void harbourBytes( "black-gull-dining" ).then(
 			loadDining
 		)
 			.catch( e => {
 				console.warn( "Dining motion unavailable", e );
-				setTimeout( () => loading = false, 10000 );
+				retryHarbourArt( () => loading = false, 10000 );
 			} );
 	}
 	return !!curves;

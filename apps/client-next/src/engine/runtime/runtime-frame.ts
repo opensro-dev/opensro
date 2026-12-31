@@ -432,6 +432,16 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	*/
 	function prepareAudio( phase: string, worldPresented: boolean ) {
+		const game = presentation.gameplay();
+		tavernSounds(
+			performance.now(),
+			worldPresented && globalThis.document?.visibilityState !== "hidden" && game?.boat === 1 ?
+				game.pose :
+				undefined,
+			match,
+			performanceStart,
+			audio.enqueue
+		);
 		audio.music( titleMusic( phase ), worldPresented );
 		audio.prepareUi( phase !== "world" );
 		audio.prepareCombat(
@@ -647,14 +657,6 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 			hover.step( now, visible, phase );
 			markStage( "hover" );
 			const soundListener = renderer.audioListener();
-			const game = presentation.gameplay();
-			tavernSounds(
-				now,
-				worldPresented && visible && game?.boat === 1 ? game.pose : undefined,
-				match,
-				performanceStart,
-				audio.enqueue
-			);
 			audio.step(
 				now / MS_PER_SECOND,
 				soundListener?.position ?? (listener ? worldAudioPosition( listener ) : [ 0, 0, 0 ]),

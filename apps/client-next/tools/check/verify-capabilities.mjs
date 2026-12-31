@@ -16,9 +16,22 @@ import path from "node:path";
 import { project, root, visit, ts, main } from "../project.mjs";
 const runtime = "src/engine/runtime/";
 
+// Port-only Local harbour assets, the opt-in table microphone and the
+// two modal overlays. The platform owners release their listeners, audio
+// nodes and animation frames on close.
+const harbourArt = "src/engine/foundation/assets/harbour-art.ts";
+const tableVoice = runtime + "platform/table-voice.ts";
+const dartWindow = runtime + "platform/black-gull-darts.ts";
+const dartFace = runtime + "platform/dart-face.ts";
+const kaliScene = runtime + "kali-scene.ts";
+const dartSession = runtime + "dart-session.ts";
+
 // Modules whose job is asynchronous I/O. Everything else runs synchronously
 // inside the frame or its owner's step.
 const ASYNC_OWNERS = [
+	tableVoice,
+	dartWindow,
+	kaliScene,
 	// Web Crypto signs one report proof when an attached player files.
 	runtime + "simulation/worker/session/report-proof.ts",
 	runtime + "simulation/worker/session/http/http.ts",
@@ -231,6 +244,10 @@ export const rules = {
 	getMappedRange: [ timing ],
 	Audio: [ runtime + "audio/music/music.ts" ],
 	createElement: [
+		kaliScene,
+		dartWindow,
+		dartFace,
+		tableVoice,
 		runtime + "platform/telemetry.ts",
 		runtime + "platform/features-menu.ts",
 		runtime + "platform/attendance-notice.ts",
@@ -246,14 +263,14 @@ export const rules = {
 	// The picking mask readback, shared by the renderer and the asset worker.
 	// The viewer encodes its still to a PNG (docs/guides/VIEWER.md).
 	OffscreenCanvas: [ "src/engine/foundation/rendering/pick-alpha.ts", bugRecorder, runtime + "viewer/viewer.ts" ],
-	AudioContext: [ runtime + "audio/audio.ts" ],
+	AudioContext: [ tableVoice, runtime + "audio/audio.ts" ],
 	decodeAudioData: [ runtime + "audio/audio.ts" ],
 	createPanner: [ runtime + "audio/audio.ts" ],
-	createBufferSource: [ runtime + "audio/audio.ts" ],
+	createBufferSource: [ tableVoice, runtime + "audio/audio.ts" ],
 	createGain: [ runtime + "audio/audio.ts" ],
 	// The viewer page drives its own frames (viewer-runtime.ts, docs/guides/VIEWER.md).
-	requestAnimationFrame: [ runtime + "runtime-frame.ts", runtime + "viewer-runtime.ts" ],
-	cancelAnimationFrame: [ runtime + "runtime-frame.ts", runtime + "runtime-lifetime.ts" ],
+	requestAnimationFrame: [ kaliScene, dartWindow, runtime + "runtime-frame.ts", runtime + "viewer-runtime.ts" ],
+	cancelAnimationFrame: [ kaliScene, dartWindow, runtime + "runtime-frame.ts", runtime + "runtime-lifetime.ts" ],
 	// The asset worker's reads own their retry and stall timers, its progress
 	// beat its coalescing timer (download.ts, load-progress.ts); persistent storage owns bounded
 	// optional-cache deadlines, cleared on settlement or owner timeout. The
@@ -264,6 +281,7 @@ export const rules = {
 	// The pack block cache releases its blocks after an idle spell, one
 	// timer re-armed per read and cleared on disposal.
 	setTimeout: [
+		harbourArt,
 		runtime + "simulation/worker/clock/clock.ts",
 		// A stopping simulation worker's grace (host.ts dispose), cleared when it answers.
 		runtime + "simulation/host.ts",
@@ -290,7 +308,7 @@ export const rules = {
 		runtime + "presence/presence.ts",
 		uiBridge
 	],
-	setInterval: [],
+	setInterval: [ tableVoice ],
 	createRenderBundleEncoder: [ device ],
 	createBundleEncoder: [ device, frame ],
 	executeBundles: [ frame ],
@@ -302,16 +320,24 @@ export const rules = {
 	beginComputePass: [ frame ],
 	finish: [ frame, device ],
 	submit: [ frame, device ],
-	createImageBitmap: [ runtime + "assets/worker/model-load.ts", runtime + "assets/worker/image-load.ts" ],
+	createImageBitmap: [
+		harbourArt,
+		kaliScene,
+		dartSession,
+		runtime + "assets/worker/model-load.ts",
+		runtime + "assets/worker/image-load.ts"
+	],
 	createSampler: [ device ],
 	getContext: [
+		dartWindow,
+		dartFace,
 		surface,
 		"src/engine/foundation/rendering/pick-alpha.ts",
 		bugRecorder,
 		bugTrimmer,
 		runtime + "viewer/viewer.ts"
 	],
-	createBuffer: [ device ],
+	createBuffer: [ tableVoice, device ],
 	createTexture: [ device ],
 	createBindGroup: [ device ],
 	createBindGroupLayout: [ device ],
@@ -331,6 +357,8 @@ export const rules = {
 	configure: [ surface, device, bugRecorder, bugTranscode ],
 	unconfigure: [ surface ],
 	addEventListener: [
+		dartWindow,
+		tableVoice,
 		runtime + "assets/worker/download.ts", // AbortSignal releases a pending download backoff.
 		// Cancellation releases a cache waiter, retaining native admission.
 		runtime + "assets/worker/packs/store/admission.ts",
@@ -372,6 +400,9 @@ export const rules = {
 		runtime + "viewer/viewer-input.ts"
 	],
 	fetch: [
+		harbourArt,
+		kaliScene,
+		dartWindow,
 		runtime + "simulation/worker/session/http/http.ts",
 		runtime + "assets/worker/download.ts",
 		// The transport's cert-hash document before a WebTransport attempt (#1448).
