@@ -48,6 +48,8 @@ const LATER_CLIENT_CATEGORY1: Readonly<Record<number, string>> = {
 	0x8E: "UIIT_STT_MAGIC_CUBE_STORE_SELL_ERROR",
 	// Storage addition at its limit (#3904): index 0xEF.
 	0xFE: "UIIT_STT_STORAGE_EXPANSION_USE_ERORR",
+	// A Berserk potion, charge or look scroll used while Berserk: index 0xBF.
+	0xCE: "UIIT_MSG_QUEST_ERR_USE_WHANITEM",
 	// The Dimension Hole's level refusal (#4949): the VSRO 1.188 client's
 	// 0x1851 (7B9668, guide 5, no banner; the v1.696 client prints it too).
 	0x51: "UIIT_MGS_ERR_GOD_LEVEL"

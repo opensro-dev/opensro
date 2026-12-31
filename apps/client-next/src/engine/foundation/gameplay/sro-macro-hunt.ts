@@ -28,7 +28,7 @@ import {
 } from "@/engine/foundation/world/world-space";
 import { type CountJobRow, countJobRemainingMs } from "./count-job";
 import { type ItemCooldown, itemCooldown } from "./item-cooldowns";
-import { isSurvivalParamJob, type ParamJobRow, paramJobRemainingMs } from "./param-job";
+import { isSurvivalParamJob, type ParamJobReference, type ParamJobRow, paramJobRemainingMs } from "./param-job";
 import { equipmentBroken, equippedWeaponKind } from "./press-admission";
 import { nearestMonster } from "./select-nearest";
 import { BAG_FIRST_SLOT } from "./sro-macro-potion";
@@ -472,17 +472,17 @@ macroUsageTimeEnded
 Port-only (the byte-9 feature above; 006872d0 is the Spirit step, not this):
 a premium timed board row whose remaining clock is already at or below
 zero, by the board's own drain. Param jobs skip the port-only survival
-arena rows; count jobs are Gold Time packages. The worker also requires
-skill-on.
+arena rows and the Berserk looks; count jobs are Gold Time packages. The
+worker also requires skill-on.
 ================
 */
 export function macroUsageTimeEnded(
-	paramJobs: readonly ParamJobRow[],
+	paramJobs: readonly (ParamJobRow & { readonly reference?: ParamJobReference; })[],
 	countJobs: readonly CountJobRow[],
 	nowMs: number
 ): boolean {
 	for ( const row of paramJobs ) {
-		if ( isSurvivalParamJob( row.itemRefObjId ) ) continue;
+		if ( isSurvivalParamJob( row.itemRefObjId ) || row.reference?.cosmetic ) continue;
 		if ( paramJobRemainingMs( row, nowMs ) <= 0 ) return true;
 	}
 	for ( const row of countJobs ) {
