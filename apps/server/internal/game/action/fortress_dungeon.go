@@ -413,12 +413,11 @@ func (rt *Runtime) chargeDungeonEntry(division string, c *enterworld.Character, 
 ================
 publishDungeonCharge
 
-A landed paid entry's receipts: the guild's new points for its other
-online members, and the spend on the guild's GP history. The entrant needs
-none: the transfer's re-entry was built after the charge and carries both
-balances, and a guild delta behind its client reset would find no guild
-block to change (guild/baseline.go). It runs after the transfer, so a
-refunded charge is never announced or recorded.
+A landed paid entry's receipts: the guild's new points for every online
+member, and the spend on the guild's GP history. The entrant hears them too:
+the transfer's re-entry carries their gold but no guild block, and their
+session still holds the one from its login, with the old points. It runs
+after the transfer, so a refunded charge is never announced or recorded.
 ================
 */
 func (rt *Runtime) publishDungeonCharge(division string, c *enterworld.Character, price domain.FortressPrice, paid domain.GuildSnapshot) {
@@ -426,5 +425,5 @@ func (rt *Runtime) publishDungeonCharge(division string, c *enterworld.Character
 		CharacterID: c.ID, Name: c.Name, Amount: price.GuildPoints,
 		Category: domain.GuildGPHistoryDungeon, AtMs: rt.Now().UnixMilli()})
 	update := wire.Frame{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeGuildGp3B29(paid.Guild.GP)}
-	rt.pushGuildMembers(division, paid.Guild.ID, paid.Members, c.ID, []wire.Frame{update})
+	rt.pushGuildMembers(division, paid.Guild.ID, paid.Members, 0, []wire.Frame{update})
 }

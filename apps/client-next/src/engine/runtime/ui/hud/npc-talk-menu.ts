@@ -23,7 +23,7 @@ import { guildManagerRows, guildSoldierPrompt, guildSoldierRows } from "@/engine
 import { jobGuildsOffered, jobMenuRows, noJob } from "@/engine/foundation/gameplay/job-guild";
 import type { NpcConversation } from "@/engine/foundation/gameplay/npc-dialogue";
 import { craftTeacher } from "@/engine/foundation/gameplay/craft-recipes";
-import { attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
+import { attendantGreeting, attendantTalkRows } from "@/engine/foundation/gameplay/party-recall";
 import { portalMenu } from "@/engine/foundation/gameplay/portal";
 import { CRAFT_LESSON_OPEN } from "@/engine/foundation/ui/craft-list";
 import { fortressBlessingLabel } from "@/engine/foundation/ui/fortress-copy";
@@ -168,7 +168,7 @@ function talkPrompt( view: NpcTalkView ): string {
 	if ( pages.soldiers ) return guildSoldierPrompt( game.social?.guild?.flags ?? 0, copy );
 	if ( pages.staff ) return copy( "UIIT_STT_FORT_MANAGER_HIRE" );
 	if ( pages.blessings ) return copy( "UIIT_MSG_FORTRESS_BUFF_SELECT" );
-	return target?.kind === "teleport" ? target.name : "";
+	return target?.kind === "teleport" ? target.name : attendantGreeting( target?.codename, copy );
 }
 
 /*

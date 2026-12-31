@@ -774,10 +774,11 @@ func (d *caveReentry) ReentryPackets(divisionID, characterName string) ([]enterw
 TestDungeonEnterPublishesAndPersistsTheCharge
 
 The paid entry's re-entry is built from the debited balance, and the
-entrant is answered with the admission alone: a guild delta behind the
-client reset would end their session. The other member hears the guild's
-new points once, the spend is on the guild's GP history, and all of it
-survives a restart. The free re-entry charges and announces nothing.
+entrant is answered with the admission alone. The entrant and the other
+member hear the guild's new points once each: a re-entry carries no guild
+block, so the entrant's session kept showing the old points. The spend is
+on the guild's GP history, and all of it survives a restart. The free
+re-entry charges and announces nothing.
 ================
 */
 func TestDungeonEnterPublishesAndPersistsTheCharge(t *testing.T) {
@@ -800,7 +801,8 @@ func TestDungeonEnterPublishesAndPersistsTheCharge(t *testing.T) {
 
 	enter := wire.NewWriter(9).U32(fortressTaxTestNPC).U8(siege.ActionDungeonEnter).U32(fortressTaxTestID).Payload()
 	admitted := []wire.Frame{{Opcode: opFortressInteractionResult, Payload: []byte{siege.ActionDungeonEnter, 1}}}
-	told := map[string][]wire.Frame{mate.Name: {{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeGuildGp3B29(3_000)}}}
+	points := []wire.Frame{{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeGuildGp3B29(3_000)}}
+	told := map[string][]wire.Frame{mate.Name: points, d.character.Name: points}
 	if out := d.rt.HandleFortressInteraction(testDivision, d.character, enter); !reflect.DeepEqual(out.Frames, admitted) {
 		t.Fatalf("paid entry frames = %+v, want the admission alone", out.Frames)
 	}
@@ -815,7 +817,7 @@ func TestDungeonEnterPublishesAndPersistsTheCharge(t *testing.T) {
 		t.Fatalf("free re-entry frames = %+v, want the admission alone", out.Frames)
 	}
 	if !reflect.DeepEqual(heard, told) {
-		t.Fatalf("guild heard %+v, want one points update to the mate", heard)
+		t.Fatalf("guild heard %+v, want one points update each to the entrant and the mate", heard)
 	}
 
 	d.authority.Close()

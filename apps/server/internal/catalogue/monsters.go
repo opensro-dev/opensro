@@ -472,10 +472,7 @@ func uniqueBonus(ref monster.MonsterRef, source MonsterSource) *UniqueBonus {
 	// the published counts read the same nibble.
 	grade := ref.MonsterType & 0x0f
 	c := action.UniqueDropCounts(grade, ref.BaseCodename())
-	level := ref.Level
-	if source.UniqueTableLevel > 0 {
-		level = source.UniqueTableLevel
-	}
+	level := uniqueTableLevel(ref.BaseCodename(), ref.Level, source.UniqueTableLevel)
 	bonus := &UniqueBonus{Table: equipmentTableKey(level, ref.Country),
 		EquipmentMin: c[0].Min + c[1].Min, EquipmentMax: c[0].Max + c[1].Max,
 		RecipesMin: c[2].Min, RecipesMax: c[2].Max, ScrollsMin: c[3].Min, ScrollsMax: c[3].Max}

@@ -14,7 +14,8 @@ The input is a folder of tab-separated table dumps of that shard:
 Tab_RefHive, Tab_RefNest, Tab_RefTactics and _RefObjCommon. It is the
 maintainers' evidence and never part of a build. The one nest that is
 not a monster, the exit NPC, is left out: the server stands it itself
-(simulation/siege_dungeon_exit.go).
+(simulation/siege_dungeon_exit.go). The generals are written under the
+codenames the build stages them by (siege_dungeon_kinds_import.py).
 
 ===========================================================================
 """
@@ -26,6 +27,9 @@ from pathlib import Path
 WORLD = 61
 REGION = 32785
 MONSTER_PREFIX = "MOB_"
+# The later game's name for the cave's generals, and the cave's own.
+SOURCE_GENERAL_PREFIX = "MOB_FW_"
+GENERAL_PREFIX = "MOB_SIEGE_DUNGEON_"
 POPULATION_VERSION = 2
 DIVERSION_SLOTS = 8
 UINT16 = 0x10000
@@ -87,7 +91,7 @@ def project(folder):
 			continue
 		if int(nest["nRegionDBID"]) % UINT16 != REGION or int(hive["btKeepMonsterCountType"]) or int(nest["btFlag"]):
 			raise ValueError(f"nest {nest['dwNestID']} has a shape the cave does not use")
-		rows.append(nest_row(nest, hive, code, policy, tactics))
+		rows.append(nest_row(nest, hive, code.replace(SOURCE_GENERAL_PREFIX, GENERAL_PREFIX), policy, tactics))
 	return {"Version": POPULATION_VERSION, "Rows": sorted(rows, key=lambda row: row["NestID"])}
 
 

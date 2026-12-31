@@ -37,6 +37,10 @@ export const ATTENDANT_EXIT_REQUEST_OPCODE = 0x751d;
 export const FW_RECALL_PARTY_CODENAME = "NPC_FWORLD_RECALL_PARTY";
 export const FW_INSTANCE_EXIT_CODENAME = "NPC_INS_EXIT_TELEPORT";
 export const SIEGE_DUNGEON_EXIT_CODENAME = "NPC_SIEGE_DUNGEON_TELEPORT";
+// What the cave's exit says over its row. The build stages the text without
+// the talk row the later client has beside it: a talk service would open the
+// NPC's conversation in place of the menu, and the exit row with it.
+const SIEGE_DUNGEON_EXIT_GREETING = "SN_NPC_SIEGE_DUNGEON_TELEPORT_BS";
 
 /*
 ================
@@ -253,6 +257,17 @@ and UIIT_STT_MINUTE (6087A0 writes it after all three status branches).
 */
 export function godRecallWaitLabel( cooldownMinutes: number, copy: ( symbol: string ) => string ): string {
 	return cooldownMinutes + " " + copy( "UIIT_STT_MINUTE" );
+}
+
+/*
+================
+attendantGreeting
+
+What an attendant or exit says over its rows; "" for one that says nothing.
+================
+*/
+export function attendantGreeting( codename: string | undefined, copy: ( symbol: string ) => string ): string {
+	return codename === SIEGE_DUNGEON_EXIT_CODENAME ? copy( SIEGE_DUNGEON_EXIT_GREETING ) : "";
 }
 
 /*

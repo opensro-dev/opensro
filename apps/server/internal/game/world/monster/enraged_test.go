@@ -140,6 +140,25 @@ func TestEnragedVariantStandsAtTheCapWithTheReferenceNumbers(t *testing.T) {
 
 /*
 ================
+TestCaveGeneralHasNoEnragedVariant
+
+A general of the Cave of Discipline has every field of a unique that gets
+one; only its codename says it is not.
+================
+*/
+func TestCaveGeneralHasNoEnragedVariant(t *testing.T) {
+	general := enragedTestTemplate().Refs[enragedTestLowID]
+	if !EnragedBase(general) {
+		t.Fatal("the unique this test renames has no Enraged variant")
+	}
+	general.Codename = "MOB_SIEGE_DUNGEON_MUJIGI_060"
+	if EnragedBase(general) {
+		t.Fatal("a cave general has an Enraged variant")
+	}
+}
+
+/*
+================
 TestEnragedVariantsLeaveNativeReferencesUnchanged
 
 The native rows, the nests and the reference itself are as they were; the

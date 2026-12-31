@@ -15,7 +15,7 @@ family's msgbox2 frame and com_mid_button02 buttons, as Styria does
 */
 import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
-import { fortressWindowButton } from "./fortress-window-button";
+import { fortressWindowButton } from "@/engine/foundation/ui/fortress-window-button";
 
 type Color = readonly [number, number, number, number];
 

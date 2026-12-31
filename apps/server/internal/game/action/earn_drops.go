@@ -292,10 +292,14 @@ EarnDropsFor
 
 The items the rows can drop for one kill and each one's chance per
 kill: a row's chance split evenly over its picks, as applyEarnDrops
-rolls it. The catalogue publishes these per monster and form.
+rolls it, and none for a kill nativeDropsOnly refuses by its codename. The
+catalogue publishes these per monster and form.
 ================
 */
 func EarnDropsFor(baseCodename string, level, rarity uint8, fgwBandTop int) []EarnDrop {
+	if monster.IsSiegeDungeonGeneral(baseCodename) {
+		return nil
+	}
 	kill := earnKillOf(baseCodename, level, rarity, fgwBandTop)
 	var drops []EarnDrop
 	for _, row := range EarnDropRows {
@@ -345,7 +349,7 @@ import) drops nothing.
 ================
 */
 func (rt *Runtime) applyEarnDrops(admitted []grounditem.Item, ctx uniqueDropContext, looter *enterworld.Character) []grounditem.Item {
-	if !rt.EarnDropRows || bossHelper(ctx.mob) {
+	if !rt.EarnDropRows || nativeDropsOnly(ctx.mob) {
 		return admitted
 	}
 	kill := classifyEarnKill(ctx.mob, looter)

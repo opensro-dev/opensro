@@ -294,11 +294,13 @@ const enragedRingSlots = 4
 EnragedBase
 
 Whether ref may have Enraged variants: an announced native unique (grade
-3) that is neither a build-locked copy, a scripted actor nor a structure.
+3) that is neither a build-locked copy, a scripted actor, a structure nor
+one of the Cave of Discipline's generals.
 ================
 */
 func EnragedBase(ref MonsterRef) bool {
 	return RarityAnnounces(ref.MonsterType&0x0f) && ref.VariantOf == "" && ref.EnragedOf == 0 &&
+		!IsSiegeDungeonGeneral(ref.Codename) &&
 		!ref.EventActor && !ref.Structure && ref.MaxHP > 0 && ref.CombatPinned
 }
 

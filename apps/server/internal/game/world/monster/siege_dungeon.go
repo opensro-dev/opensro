@@ -13,8 +13,13 @@ The nests are the v1.188 shard's own (85 in twelve hives, world 61), in
 the shared Version-2 schema: data/siege_dungeon_population.json, written
 by scripts/analysis/project_siege_dungeon.py. Twelve ordinary kinds
 (MOB_EVE_STRONG_*) are the build's to stage
-(scripts/content/siege_dungeon_kinds_import.py). The generals
-(MOB_FW_*) are the rows v1.150 already ships for its fortress tablets.
+(scripts/content/siege_dungeon_kinds_import.py), and so are the ten
+generals. The later game keeps those under the codenames v1.150 gives its
+fortress tablets (MOB_FW_*), but as other monsters: a boss of grade 3 for
+everyone to fight, with about ten times the health and its own EXP, where
+v1.150's is a guild's guard (TypeID4 4) that pays nothing. Both must stand
+in one world here, so the cave's carry their own name
+(MOB_SIEGE_DUNGEON_*).
 
 ===========================================================================
 */
@@ -34,7 +39,7 @@ var siegeDungeonPopulation []byte
 const (
 	siegeDungeonLabel         = "cave of discipline population"
 	siegeDungeonStrongPrefix  = "MOB_EVE_STRONG_"
-	siegeDungeonGeneralPrefix = "MOB_FW_"
+	siegeDungeonGeneralPrefix = "MOB_SIEGE_DUNGEON_"
 
 	// siegeDungeonServiceLevel is the v1.188 server's own top level: its
 	// spawner skips a monster above it in a world whose group sets
@@ -71,11 +76,24 @@ func AppendSiegeDungeon(template Template, enabled bool, levelCap int64) (Templa
 
 /*
 ================
+IsSiegeDungeonGeneral
+
+Whether codename is one of the cave's bosses. Eighteen stand at a time and
+come back in five to ten minutes, so what this server adds for a unique (the
+kill's own tickets and seals, the Enraged copies) is not for them.
+================
+*/
+func IsSiegeDungeonGeneral(codename string) bool {
+	return strings.HasPrefix(codename, siegeDungeonGeneralPrefix)
+}
+
+/*
+================
 admitSiegeDungeon
 ================
 */
 func admitSiegeDungeon(_ MonsterRef, codename string) bool {
-	return strings.HasPrefix(codename, siegeDungeonStrongPrefix) || strings.HasPrefix(codename, siegeDungeonGeneralPrefix)
+	return strings.HasPrefix(codename, siegeDungeonStrongPrefix) || IsSiegeDungeonGeneral(codename)
 }
 
 /*
