@@ -28,7 +28,8 @@ the whole game" row is on, and even then it waits out a data saver, a slow
 connection, or too little room under the storage quota, resuming on its own
 when the reason clears. Turning the row off stops the rest where it stands;
 turning it back on resumes from the next file, and files an earlier session
-installed are skipped by the store, never fetched again.
+installed are skipped by the store, never fetched again. A store at its own
+limit (packs/store/budget.ts) ends the pass for this visit.
 
 ===========================================================================
 */

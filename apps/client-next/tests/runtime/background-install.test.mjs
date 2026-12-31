@@ -39,26 +39,38 @@ function installList( tiers ) {
 fakeSource
 
 A pack reader that serves the list and records installs. `installed` paths
-report as already local; `broken` paths throw.
+report as already local; `broken` paths throw; a path in `full` finds no
+spare room. `spares` lists what was asked for as spare.
 ================
 */
 /**
  * @param {unknown} list
- * @param {{ installed?: string[], broken?: string[] }} [options]
+ * @param {{ installed?: string[], broken?: string[], full?: Set<string> }} [options]
  */
-function fakeSource( list, { installed = [], broken = [] } = {} ) {
+function fakeSource( list, { installed = [], broken = [], full = new Set() } = {} ) {
+	/** @type {string[]} */
+	const spares = [];
 	const calls = [];
 	return {
 		calls,
+		spares,
 		async read( url, limit, _signal, report ) {
 			calls.push( [ "read", new URL( url ).pathname, report ] );
 			const bytes = new TextEncoder().encode( JSON.stringify( list ) );
 			if ( bytes.length > limit ) throw new Error( "over the read limit" );
 			return bytes;
 		},
-		async install( url ) {
+		/**
+		 * @param {URL} url
+		 * @param {AbortSignal} [_signal]
+		 * @param {{ spare?: boolean }} [options]
+		 * @returns {Promise<boolean | "full">}
+		 */
+		async install( url, _signal, { spare = false } = {} ) {
 			const path = new URL( url ).pathname;
 			calls.push( [ "install", path ] );
+			if ( spare ) spares.push( path );
+			if ( full.has( path ) ) return "full";
 			if ( broken.includes( path ) ) throw new Error( "unavailable" );
 			return !installed.includes( path );
 		}
@@ -457,26 +469,16 @@ test("too little room under the quota pauses; more room resumes and the estimate
 });
 
 test("a full store ends the whole-game pass; the essentials never ask, and turning the row on tries again", async () => {
-	const source = fakeSource( wholeGameList() ), install = source.install, asked = [];
-	let full = true;
-	source.install = async ( url, signal, options ) => {
-		asked.push( [ url.pathname, options.spare ] );
-		if ( full && url.pathname === "/assets/world/d.dds" ) return "full";
-		return install( url );
-	};
+	const full = new Set( [ "/assets/world/d.dds" ] ), source = fakeSource( wholeGameList(), { full } );
 	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
 	installer.setWholeGame( true );
 	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
 	await settlePaused( installer );
 	assert.equal( installer.stats().pauseReason, "quota" );
 	assert.equal( installer.stats().failed, 0 );
-	assert.deepEqual( asked, [
-		[ "/assets/ui/a.png", false ],
-		[ "/assets/fx/b.wav", false ],
-		[ "/assets/world/c.dds", true ],
-		[ "/assets/world/d.dds", true ]
-	] );
-	full = false;
+	assert.equal( installer.stats().installed, 3 );
+	assert.deepEqual( source.spares, [ "/assets/world/c.dds", "/assets/world/d.dds" ] );
+	full.clear();
 	installer.setWholeGame( true );
 	await settleRest( installer );
 	assert.equal( installer.stats().installed, 5 );
