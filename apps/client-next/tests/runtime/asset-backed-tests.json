@@ -92,6 +92,7 @@
 		"fortress-war-apply-help.test.mjs",
 		"fortress-war-open-during-warm.test.mjs",
 		"flexible-game-windows.test.mjs",
+		"fortress-window-order.test.mjs",
 		"friend-list-native.test.mjs",
 		"frontend.test.mjs",
 		"fw-recall-window.test.mjs",

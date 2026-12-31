@@ -140,7 +140,10 @@ type UniqueBonus struct {
 	// summon's), absent at every kill.
 	PrepassShare float64 `json:"prepassShare,omitempty" doc:"The share of kills that run the prepass at all (a winter summon under SRO_WINTER_SUMMON_BALANCE: a White Knight 0.1, a Princess 0.5); prepass already carries it. Absent: every kill."`
 	// PopTickets is action.UniquePopTickets while SRO_UNIQUE_POP_TICKET runs.
-	PopTickets int          `json:"popTickets,omitempty" doc:"Port-only: the guaranteed Magic Pop cards one kill leaves (SRO_UNIQUE_POP_TICKET): two, a dungeon boss one. Absent while the rule is off."`
+	PopTickets int `json:"popTickets,omitempty" doc:"Port-only: the guaranteed Magic Pop cards one kill leaves (SRO_UNIQUE_POP_TICKET): two, a dungeon boss one. Absent while the rule is off."`
+	// NativeOnly is a unique this server's own rules leave alone
+	// (action.TakesUniqueRules).
+	NativeOnly bool         `json:"nativeOnly,omitempty" doc:"None of the unique rules of droptables.json reach this one (a general of the Cave of Discipline): the level gap counts, its tables are its own level's, and a kill leaves no Magic Pop card, no guaranteed seal and no earn row."`
 	Prepass    []DropChance `json:"prepass,omitempty" doc:"Port-published odds: each equipment piece's chance to leave one kill through the prepass picks (both batches, outside the beta drop cap), highest first."`
 }
 
@@ -472,13 +475,11 @@ func uniqueBonus(ref monster.MonsterRef, source MonsterSource) *UniqueBonus {
 	// the published counts read the same nibble.
 	grade := ref.MonsterType & 0x0f
 	c := action.UniqueDropCounts(grade, ref.BaseCodename())
-	level := ref.Level
-	if source.UniqueTableLevel > 0 {
-		level = source.UniqueTableLevel
-	}
+	level := uniqueTableLevel(ref.BaseCodename(), ref.Level, source.UniqueTableLevel)
 	bonus := &UniqueBonus{Table: equipmentTableKey(level, ref.Country),
 		EquipmentMin: c[0].Min + c[1].Min, EquipmentMax: c[0].Max + c[1].Max,
-		RecipesMin: c[2].Min, RecipesMax: c[2].Max, ScrollsMin: c[3].Min, ScrollsMax: c[3].Max}
+		RecipesMin: c[2].Min, RecipesMax: c[2].Max, ScrollsMin: c[3].Min, ScrollsMax: c[3].Max,
+		NativeOnly: !action.TakesUniqueRules(grade, ref.BaseCodename())}
 	if progression.UniqueRulesFromEnv().PopTicket {
 		bonus.PopTickets = action.UniquePopTickets(grade, ref.BaseCodename())
 	}

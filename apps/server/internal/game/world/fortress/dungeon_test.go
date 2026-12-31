@@ -8,13 +8,11 @@ dungeon_test.go - the cave's counter, its day rule and its save discipline
 package fortress
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/instance"
-	"opensro.online/server/internal/game/world/siegedungeon"
 )
 
 var dungeonTestDay = time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
@@ -46,7 +44,7 @@ func TestDungeonOpenCountsAndPersists(t *testing.T) {
 		t.Fatal("first creation refused")
 	}
 	snapshot, ok := a.Dungeon("a", 1)
-	if !ok || !snapshot.Open || snapshot.Inside != 0 || snapshot.Creations != 1 ||
+	if !ok || !snapshot.Open || snapshot.Creations != 1 ||
 		snapshot.StampMs != dungeonTestDay.UnixMilli() || snapshot.Lease != lease {
 		t.Fatalf("snapshot after create = %+v, %v", snapshot, ok)
 	}
@@ -88,61 +86,35 @@ func TestDungeonOpenUndoesAFailedSave(t *testing.T) {
 
 /*
 ================
-TestDungeonEnterCountsAndPays
+TestDungeonPaymentsEndWithTheCave
 
-Entries count up to the world row's limit, a charged entry marks its
-name paid for this opening only, and the leaves (by fortress, then by
-lease) bring the count back down without going under zero.
+A charged entry marks its name paid for this opening only. The cave's end
+is found by its layer's lease: another layer's end leaves it standing,
+its own shuts it, forgets who paid and lets the next one open.
 ================
 */
-func TestDungeonEnterCountsAndPays(t *testing.T) {
+func TestDungeonPaymentsEndWithTheCave(t *testing.T) {
 	a, _ := dungeonFixture(t, domain.FortressRecord{FortressID: 1, GuildID: 41})
 	lease := instance.Lease{ID: instance.Pack(61, 1), Generation: 1}
-	if a.DungeonEnter("a", 1, "early", true) {
-		t.Fatal("entry into a shut cave accepted")
-	}
+	a.DungeonEntryPaid("a", 1, "early")
 	if !a.OpenDungeon("a", 1, lease, dungeonTestDay) {
 		t.Fatal("creation refused")
 	}
-	if !a.DungeonEnter("a", 1, "first", true) || !a.DungeonEnter("a", 1, "second", false) {
-		t.Fatal("entries into the open cave refused")
-	}
-	if !a.DungeonEntrantPaid("a", 1, "first") || a.DungeonEntrantPaid("a", 1, "second") {
+	a.DungeonEntryPaid("a", 1, "first")
+	if !a.DungeonEntrantPaid("a", 1, "first") || a.DungeonEntrantPaid("a", 1, "early") {
 		t.Fatal("the paid record does not match who was charged")
 	}
-	snapshot, _ := a.Dungeon("a", 1)
-	if snapshot.Inside != 2 {
-		t.Fatalf("inside = %d, want 2", snapshot.Inside)
+	next := instance.Lease{ID: lease.ID, Generation: 2}
+	a.CloseDungeon("a", next)
+	if snapshot, _ := a.Dungeon("a", 1); !snapshot.Open {
+		t.Fatal("another layer's end shut the cave")
 	}
-	a.DungeonLeave("a", 1)
-	a.DungeonLeaveByLease("a", lease)
-	a.DungeonLeave("a", 1)
-	snapshot, _ = a.Dungeon("a", 1)
-	if snapshot.Inside != 0 {
-		t.Fatalf("inside after the leaves = %d, want 0 floored", snapshot.Inside)
+	a.CloseDungeon("a", lease)
+	if snapshot, _ := a.Dungeon("a", 1); snapshot.Open || snapshot.Creations != 1 {
+		t.Fatalf("after its end the cave is %+v, want shut with the creation still counted", snapshot)
 	}
-	if !a.DungeonEnter("a", 1, "third", true) || !a.DungeonEnter("a", 1, "third", false) {
-		t.Fatal("the re-entry pair refused")
-	}
-	a.DungeonEntryRollback("a", 1, "third", false)
-	if !a.DungeonEntrantPaid("a", 1, "third") {
-		t.Fatal("a free re-entry's failed transfer forgot the payment")
-	}
-	a.DungeonEntryRollback("a", 1, "third", true)
-	if a.DungeonEntrantPaid("a", 1, "third") {
-		t.Fatal("a refunded entry still reads paid")
-	}
-	snapshot, _ = a.Dungeon("a", 1)
-	if snapshot.Inside != 0 {
-		t.Fatalf("inside after the rollbacks = %d, want 0", snapshot.Inside)
-	}
-	for i := range siegedungeon.PlayerLimit {
-		if !a.DungeonEnter("a", 1, fmt.Sprint("filler", i), false) {
-			t.Fatalf("filler %d refused below the limit", i)
-		}
-	}
-	if a.DungeonEnter("a", 1, "one too many", false) {
-		t.Fatal("entry past the resident limit accepted")
+	if !a.OpenDungeon("a", 1, next, dungeonTestDay) || a.DungeonEntrantPaid("a", 1, "first") {
+		t.Fatal("the next cave did not open for a fresh charge")
 	}
 }
 

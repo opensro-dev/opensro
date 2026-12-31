@@ -65,6 +65,14 @@ function menu( targetCapabilities, more = {}, view = {} ) {
 	);
 }
 
+test("the Cave of Discipline's exit greets over its own row", () => {
+	const npc = codename => ({ target: { gid: NPC, kind: "npc", name: "Exit", refObjId: 1, codename } });
+	const cave = menu( 0, {}, npc( "NPC_SIEGE_DUNGEON_TELEPORT" ) );
+	assert.equal( cave.prompt, "SN_NPC_SIEGE_DUNGEON_TELEPORT_BS" );
+	assert.deepEqual( cave.attendantRows?.map( row => row.id ), [ "npc-instance-exit" ] );
+	assert.equal( menu( 0, {}, npc( "NPC_INS_EXIT_TELEPORT" ) ).prompt, "" );
+});
+
 test("each service needs its own capability", () => {
 	const none = menu( 0 ), all = menu( TALK | SHOP | STORAGE | TELEPORT );
 	assert.deepEqual( [ none.canTalk, none.canShop, none.canStorage, none.canPortal ], [ false, false, false, false ] );

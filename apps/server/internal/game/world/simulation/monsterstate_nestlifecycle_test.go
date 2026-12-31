@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/siegedungeon"
 )
 
 const lifecycleRegion = uint16(25258)
@@ -495,6 +496,29 @@ func TestBetaUniqueRespawnWindow(t *testing.T) {
 				t.Fatalf("intervalMs = %d, want in [%d, %d]", got, tc.min, tc.max)
 			}
 		})
+	}
+}
+
+/*
+================
+TestCaveGeneralsKeepTheirRespawn
+
+The Cave of Discipline closes after 20 minutes, so its generals keep their
+authored seconds under SRO_BETA_UNIQUE_RESPAWN.
+================
+*/
+func TestCaveGeneralsKeepTheirRespawn(t *testing.T) {
+	t.Setenv(EnvBetaUniqueRespawn, "on")
+	unique := lifecycleRef(1)
+	unique.MonsterType = 3
+	field := lifecycleNest(100)
+	cave := field
+	cave.WorldCode = siegedungeon.WorldCodeName
+	w := newLifecycleWorld(t, unique, field)
+	authored, _ := w.s.nestDelay(cave, 0)
+	window, _ := w.s.nestDelay(field, 0)
+	if authored != 10_000 || window < 45*60*1000 {
+		t.Fatalf("the cave draws %d ms and the field %d, want the authored 10000 and the beta window", authored, window)
 	}
 }
 

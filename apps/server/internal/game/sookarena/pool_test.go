@@ -76,6 +76,24 @@ func TestPoolExcludesCTFMonsters(t *testing.T) {
 
 /*
 ================
+TestPoolExcludesCaveGenerals
+
+A stage takes the highest boss at or below its level, so one general in the
+pool would stand in for the field unique of that stage.
+================
+*/
+func TestPoolExcludesCaveGenerals(t *testing.T) {
+	unique := monster.MonsterRef{RefObjID: 1, Codename: "MOB_CH_TEST", Level: 85, MaxHP: 100, ExpToGive: 100, MonsterType: 3, CombatPinned: true, RewardActionPinned: true, RunSpeed: 20, ModelPath: "char/test.bsr", DefaultSkillIDs: [10]uint32{1}}
+	general := unique
+	general.RefObjID, general.Codename, general.Level = 2, "MOB_SIEGE_DUNGEON_HYEONGCHEON_090", 90
+	boss, ok := BuildPool([]monster.MonsterRef{unique, general}).Boss(90)
+	if !ok || boss.Codename != unique.Codename {
+		t.Fatalf("level 90 boss = %q (%v), want the field unique", boss.Codename, ok)
+	}
+}
+
+/*
+================
 TestInstalledPoolHasEncountersAcrossNativeLevels
 ================
 */

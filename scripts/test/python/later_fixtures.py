@@ -73,6 +73,17 @@ def sharded(table, shards):
 
 
 # ================
+# speech_row
+#
+# A v1.696 textquest row (17 cells): service, its text id, key, Korean,
+# five absent translations, English, then absent ones. The text id is
+# what later_texts drops; a key read one column early finds no speech.
+# ================
+def speech_row(identity, symbol, english):
+	return ["1", str(identity), symbol, "k", "0", "0", "0", "0", "0", english, "0", "0", "0", "0", "0", "0", "0"]
+
+
+# ================
 # write_sharded
 #
 # sharded written into a textdata folder.

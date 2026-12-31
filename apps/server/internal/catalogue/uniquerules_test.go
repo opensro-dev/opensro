@@ -105,17 +105,25 @@ func TestDropTablesPublishUniqueRules(t *testing.T) {
 TestUniqueBonusPublishesItsTickets
 
 monsters.json carries the cards the server leaves, two or a dungeon
-boss's one, and none while the rule is off.
+boss's one, and none while the rule is off. A general of the Cave of
+Discipline never leaves one, and says that no unique rule reaches it.
 ================
 */
 func TestUniqueBonusPublishesItsTickets(t *testing.T) {
 	field := monster.MonsterRef{Codename: "MOB_CH_TIGERWOMAN", Level: 20, MonsterType: 3}
 	boss := monster.MonsterRef{Codename: "MOB_GOD_FLAME_CAPTAIN_B4", Level: 89, MonsterType: 8}
+	general := monster.MonsterRef{Codename: "MOB_SIEGE_DUNGEON_MUJIGI_060", Level: 60, MonsterType: 3}
 	for setting, want := range map[string][2]int{"on": {2, 1}, "off": {0, 0}} {
 		t.Setenv(progression.EnvUniquePopTicket, setting)
 		got := [2]int{uniqueBonus(field, MonsterSource{}).PopTickets, uniqueBonus(boss, MonsterSource{}).PopTickets}
 		if got != want {
 			t.Errorf("%s: field and boss tickets %v, want %v", setting, got, want)
+		}
+		if bonus := uniqueBonus(general, MonsterSource{}); bonus.PopTickets != 0 || !bonus.NativeOnly {
+			t.Errorf("%s: a general publishes %+v", setting, bonus)
+		}
+		if uniqueBonus(field, MonsterSource{}).NativeOnly {
+			t.Errorf("%s: a field unique says the rules leave it alone", setting)
 		}
 	}
 }

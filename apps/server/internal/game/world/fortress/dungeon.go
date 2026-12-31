@@ -24,18 +24,16 @@ import (
 	"time"
 
 	"opensro.online/server/internal/game/world/instance"
-	"opensro.online/server/internal/game/world/siegedungeon"
 )
 
-// dungeonState is a fortress's live cave: the opened world layer, how
-// many players stand inside it, and who has paid this opening's entry
-// charge (their re-entries are free). It is never persisted; a restart
+// dungeonState is a fortress's live cave: the opened world layer and who
+// has paid this opening's entry charge (their re-entries are free). Who
+// stands inside is the layer's to say. It is never persisted; a restart
 // finds every cave shut.
 type dungeonState struct {
-	open   bool
-	lease  instance.Lease
-	inside int
-	paid   map[string]bool
+	open  bool
+	lease instance.Lease
+	paid  map[string]bool
 }
 
 /*
@@ -43,13 +41,12 @@ type dungeonState struct {
 DungeonSnapshot
 
 One fortress's cave as the manager window reads it: whether a layer is
-open and how many players stand inside, today's creation count exactly
-as persisted, and the open layer's lease (zero while shut).
+open, today's creation count exactly as persisted, and the open layer's
+lease (zero while shut).
 ================
 */
 type DungeonSnapshot struct {
 	Open      bool
-	Inside    int
 	Creations int
 	StampMs   int64
 	Lease     instance.Lease
@@ -75,7 +72,6 @@ func (a *Authority) Dungeon(divisionID string, fortressID uint32) (DungeonSnapsh
 	}
 	return DungeonSnapshot{
 		Open:      record.dungeon.open,
-		Inside:    record.dungeon.inside,
 		Creations: record.CreatedDungeonCount,
 		StampMs:   record.CreatedDungeonStampMs,
 		Lease:     record.dungeon.lease,
@@ -162,38 +158,6 @@ func (a *Authority) OpenDungeon(divisionID string, fortressID uint32, lease inst
 
 /*
 ================
-DungeonEnter
-
-Counts one entrant inside the open cave and, on a charged entry,
-records the payment: that name's later entries into this same opening
-are free. False when no cave stands or the layer already holds the
-world row's resident limit (siegedungeon.PlayerLimit) - the entry
-door reads the same limit for its earlier refusal, so this is the
-lock's own word under a race the door cannot see.
-================
-*/
-func (a *Authority) DungeonEnter(divisionID string, fortressID uint32, name string, charged bool) bool {
-	if a == nil {
-		return false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	record, ok := a.divisionLocked(divisionID).records[fortressID]
-	if !ok || !record.dungeon.open || record.dungeon.inside >= siegedungeon.PlayerLimit {
-		return false
-	}
-	record.dungeon.inside++
-	if charged {
-		if record.dungeon.paid == nil {
-			record.dungeon.paid = map[string]bool{}
-		}
-		record.dungeon.paid[name] = true
-	}
-	return true
-}
-
-/*
-================
 DungeonEntrantPaid
 
 Whether the name has already paid this opening's entry charge - the
@@ -216,68 +180,15 @@ func (a *Authority) DungeonEntrantPaid(divisionID string, fortressID uint32, nam
 
 /*
 ================
-DungeonLeave
+CloseDungeon
 
-Takes one resident off the cave's inside count, never below zero: a
-leave the count never saw (a restart found every cave shut) is a no-op.
-The name's payment stands - a landed entry earned this opening's free
-re-entries. A transfer that never landed rolls back through
-DungeonEntryRollback instead.
+Forgets the cave whose layer has ended, so the holder may create the
+next one. The instance lane knows the layer and not the fortress, so the
+cave is found by its lease (at most one record per division holds it).
+Nothing happens when no record does.
 ================
 */
-func (a *Authority) DungeonLeave(divisionID string, fortressID uint32) {
-	if a == nil {
-		return
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	record, ok := a.divisionLocked(divisionID).records[fortressID]
-	if ok {
-		dungeonLeaveLocked(record)
-	}
-}
-
-/*
-================
-DungeonEntryRollback
-
-Undoes one counted entry whose transfer never landed: the count comes
-off, and a charged entry's payment is forgotten, so a later entry pays
-again - the refund that travels with it must not leave a free entry
-behind. Only a charged entry is forgotten; a free re-entry whose
-transfer fails leaves the earlier payment standing. A leave after a
-landed transfer keeps the payment (that opening's re-entries are
-free), which is DungeonLeave's rule.
-================
-*/
-func (a *Authority) DungeonEntryRollback(divisionID string, fortressID uint32, name string, charged bool) {
-	if a == nil {
-		return
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	record, ok := a.divisionLocked(divisionID).records[fortressID]
-	if !ok {
-		return
-	}
-	dungeonLeaveLocked(record)
-	if charged {
-		delete(record.dungeon.paid, name)
-	}
-}
-
-/*
-================
-DungeonLeaveByLease
-
-The same decrement addressed by the open layer's lease: the generic
-instance return path knows the world a character left, not the
-fortress whose cave it was, so it finds the fortress here (at most one
-record per division holds a given lease). Nothing happens when no
-record holds the lease.
-================
-*/
-func (a *Authority) DungeonLeaveByLease(divisionID string, lease instance.Lease) {
+func (a *Authority) CloseDungeon(divisionID string, lease instance.Lease) {
 	if a == nil {
 		return
 	}
@@ -285,7 +196,7 @@ func (a *Authority) DungeonLeaveByLease(divisionID string, lease instance.Lease)
 	defer a.mu.Unlock()
 	for _, record := range a.divisionLocked(divisionID).records {
 		if record.dungeon.open && record.dungeon.lease == lease {
-			dungeonLeaveLocked(record)
+			record.dungeon = dungeonState{}
 			return
 		}
 	}
@@ -293,13 +204,20 @@ func (a *Authority) DungeonLeaveByLease(divisionID string, lease instance.Lease)
 
 /*
 ================
-dungeonLeaveLocked
+DungeonEntryPaid
 
-The inside count's one decrement, floored at zero.
+Records a landed paid entry: that name's later entries into this same
+opening are free.
 ================
 */
-func dungeonLeaveLocked(record *Record) {
-	if record.dungeon.inside > 0 {
-		record.dungeon.inside--
+func (a *Authority) DungeonEntryPaid(divisionID string, fortressID uint32, name string) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	record, ok := a.divisionLocked(divisionID).records[fortressID]
+	if ok && record.dungeon.open {
+		record.dungeon.paid[name] = true
 	}
 }

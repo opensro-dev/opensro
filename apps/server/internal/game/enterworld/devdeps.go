@@ -212,6 +212,13 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
 		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, attendants...)
+		// Port-only (#7187): the Cave of Discipline's way out stands in
+		// every layer of the cave while SRO_SIEGE_DUNGEON is on.
+		caveExit, err := simulation.LoadSiegeDungeonExit(textdataDir, siegedungeon.Enabled())
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
+		}
+		npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, caveExit...)
 	}
 	npcSpawns.WorldNpcs = append(npcSpawns.WorldNpcs, nestWorldNpcs...)
 	if npcSpawns.Enabled {
@@ -360,6 +367,10 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			if err := instance.RegisterPortOnly(instance.SiegeDungeonDefinitions()); err != nil {
 				return nil, fmt.Errorf("bootstrap: %w", err)
 			}
+		}
+		template, err = monster.AppendSiegeDungeon(template, siegedungeon.Enabled(), int64(monsterSpawns.LevelCap))
+		if err != nil {
+			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
 		muhanWaves, err := monster.LoadMuhanWaves(textdataDir, monster.MuhanEnabled())
 		if err != nil {

@@ -44,6 +44,7 @@ from content import quest_marker_import
 from content import reset_scroll_import
 from content import rigid_import
 from content import siege_dungeon_import
+from content import siege_dungeon_kinds_import
 from content import skytemple_import
 from content import socket_stone_items_import
 from content import styria_import
@@ -182,6 +183,10 @@ LATER_LAYERS = (
 	# AINavData from the v1.696 client, with the blocks' resources; the
 	# dungeoninfo row joins while the DOF stands in the tree.
 	("siegeDungeon", siege_dungeon_import.add_siege_dungeon),
+	# Its twelve ordinary monsters and its exit NPC (#7187), behind the same
+	# switch, in their own band (450000). No placement: the server owns the
+	# nests and the exit's stand.
+	("siegeDungeonKinds", siege_dungeon_kinds_import.add_siege_dungeon_kinds),
 	# The Item Mall switch scrolls ride their own flags (SRO_WEAPON_,
 	# SRO_ARMOR_ and SRO_ACCESSORY_SWITCH_SCROLL): each on stages its
 	# item beside the mall listing the server authors.

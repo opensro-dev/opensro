@@ -19,6 +19,7 @@ const fortress = await import( sourceFileUrl( "src/engine/foundation/gameplay/fo
 const services = await import( sourceFileUrl( "src/engine/foundation/gameplay/fortress-services.ts" ).href );
 const dungeonHud = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fortress-dungeon-hud.ts" ).href );
 const dungeonView = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fortress-dungeon-view.ts" ).href );
+const introView = await import( sourceFileUrl( "src/engine/runtime/ui/hud/fortress-intro-view.ts" ).href );
 const npcTalk = await import( sourceFileUrl( "src/engine/foundation/ui/npc-talk.ts" ).href );
 const notices = await import( sourceFileUrl( "src/engine/foundation/gameplay/fortress-dungeon-notice.ts" ).href );
 const QUERY_REFUSALS = [ 0x02, 0x03, 0x0b, 0xff ];
@@ -223,6 +224,24 @@ test("the buttons arm only while their door can fire", () => {
 	assert.equal( noRole.filter( op => op.kind === "button" ).length, 0 );
 	const waiting = dungeonView.fortressDungeonView( { origin: [ 0, 0 ], context: null, canCreate: true, copy } );
 	assert.ok( waiting.some( op => op.kind === "text" && op.value === WAITING ) );
+});
+
+test("every button of the cave and introduction windows carries its caption", () => {
+	const copy = key => key;
+	const cave = dungeonView.fortressDungeonView( {
+		origin: [ 0, 0 ],
+		context: { creations: 0, open: false, inside: 0, free: false },
+		canCreate: true,
+		copy
+	} );
+	const intro = introView.fortressIntroView( { origin: [ 0, 0 ], text: "Welcome", canEdit: true, copy } );
+	for ( const ops of [ cave, intro ] ) {
+		const armed = ops.filter( op => op.kind === "button" );
+		assert.ok( armed.length > 0 );
+		for ( const button of armed ) {
+			assert.ok( ops.some( op => op.kind === "text" && op.value === button.label && op.rect === button.rect ) );
+		}
+	}
 });
 
 test("the cave's refusals show the lines the fortress notice table leaves silent", () => {

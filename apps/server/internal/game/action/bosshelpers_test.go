@@ -253,14 +253,26 @@ func fightForHelpers(t *testing.T, f helperFight, threshold uint32, want map[str
 ================
 helperKillDrops
 
-The drops of one boss-grade Flame Captain, sorted, on rolls that win
-everything: from its own nest or called by a boss, with this server's extras
-on or off.
+bossKillDrops of one boss-grade Flame Captain: from its own nest or called
+by a boss, with this server's extras on or off.
 ================
 */
 func helperKillDrops(t *testing.T, summoner uint32, extras bool) []string {
 	t.Helper()
-	rt, c, target := uniqueKillFixture(t, "MOB_GOD_FLAME_CAPTAIN_B4", 90, 8, 90)
+	return bossKillDrops(t, "MOB_GOD_FLAME_CAPTAIN_B4", 8, summoner, extras)
+}
+
+/*
+================
+bossKillDrops
+
+The drops of one level-90 monster of a boss grade, sorted, on rolls that win
+everything.
+================
+*/
+func bossKillDrops(t *testing.T, codename string, grade uint8, summoner uint32, extras bool) []string {
+	t.Helper()
+	rt, c, target := uniqueKillFixture(t, codename, 90, grade, 90)
 	installLootReferences(t, rt)
 	items := rt.deps.ItemReferences().(staticItemSource)
 	stones := EarnRowCodenames(EarnDropRow{Family: EarnFamilyStone}, earnStoneDegree(90))
@@ -280,6 +292,59 @@ func helperKillDrops(t *testing.T, summoner uint32, extras bool) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+/*
+================
+TestCaveGeneralLeavesNoServerExtras
+
+A general of the Cave of Discipline wears the unique grade and stands with
+seventeen others, so it leaves its native drops alone, and the catalogue
+publishes none of the extras for it.
+================
+*/
+func TestCaveGeneralLeavesNoServerExtras(t *testing.T) {
+	const general, grade = "MOB_SIEGE_DUNGEON_HYEONGCHEON_090", 3
+	native := bossKillDrops(t, general, grade, 0, false)
+	if len(native) == 0 {
+		t.Fatal("a general leaves nothing at all")
+	}
+	if got := bossKillDrops(t, general, grade, 0, true); !slices.Equal(got, native) {
+		t.Errorf("a general with the extras on leaves %v, want its native %v", got, native)
+	}
+	if guard := bossKillDrops(t, "MOB_FW_HYEONGCHEON_090", grade, 0, true); len(guard) <= len(native) {
+		t.Errorf("another unique leaves %v, want the extras over %v", guard, native)
+	}
+	if tickets := UniquePopTickets(grade, general); tickets != 0 {
+		t.Errorf("the catalogue publishes %d tickets for a general", tickets)
+	}
+	if rows := EarnDropsFor(general, 90, grade, 0); len(rows) != 0 {
+		t.Errorf("the catalogue publishes extra rows for a general: %v", rows)
+	}
+}
+
+/*
+================
+TestCaveGeneralLootsAtItsOwnLevel
+
+With the gap exemption and the top-level loot on, a level-90 hunter still
+gets nothing from a level-60 general, and its tables stay those of level 60.
+Another unique of that level drops for the same hunter.
+================
+*/
+func TestCaveGeneralLootsAtItsOwnLevel(t *testing.T) {
+	const own, hunter = 60, 90
+	kill := func(codename string) (drops int, table uint8) {
+		rt, c, target := uniqueKillFixture(t, codename, own, 3, hunter)
+		rt.UniqueRules = progression.UniqueRules{GapExempt: true, MaxLevelLoot: true, PopTicket: true, SealDrops: true}
+		return len(planUniqueKill(rt, c, target)), rt.uniqueDropTableLevel(target)
+	}
+	if drops, table := kill("MOB_SIEGE_DUNGEON_MUJIGI_060"); drops != 0 || table != own {
+		t.Errorf("a general leaves %d drops at table level %d, want none and %d", drops, table, own)
+	}
+	if drops, table := kill("MOB_CH_TIGERWOMAN"); drops == 0 || table == own {
+		t.Errorf("another unique leaves %d drops at table level %d, want some at the cap", drops, table)
+	}
 }
 
 /*

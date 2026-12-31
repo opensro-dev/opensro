@@ -316,7 +316,7 @@ selection.
 ================
 */
 func (rt *Runtime) equipmentGroup(monster monster.Instance, level uint8, rare bool) (int, bool) {
-	if !rare && rt.UniqueRules.MaxLevelLoot && RollsUniqueDrops(monster.Rarity()) {
+	if !rare && rt.UniqueRules.MaxLevelLoot && TakesUniqueRules(monster.Rarity(), monster.Ref.BaseCodename()) {
 		return loot.SpecialEquipmentGroup(level)
 	}
 	roll, ok := rt.rollCombinedMillion()
@@ -509,11 +509,15 @@ UniquePopTickets
 The tickets SRO_UNIQUE_POP_TICKET leaves for one kill of a unique. A
 dungeon boss is one the shard is never told of: the unannounced grade 8,
 or any unique of the Forgotten World's species, whose worlds keep their
-notices to themselves (temple.SilencesUniqueNotices). The catalogue
-publishes the same count.
+notices to themselves (temple.SilencesUniqueNotices). The Cave of
+Discipline's generals leave none (monster.IsSiegeDungeonGeneral). The
+catalogue publishes the same count.
 ================
 */
 func UniquePopTickets(rarity uint8, codename string) int {
+	if monster.IsSiegeDungeonGeneral(codename) {
+		return 0
+	}
 	if !monster.RarityAnnounces(rarity) || monster.IsTempleSpecies(codename) {
 		return dungeonBossPopTicketCount
 	}
@@ -522,17 +526,18 @@ func UniquePopTickets(rarity uint8, codename string) int {
 
 /*
 ================
-bossHelper
+nativeDropsOnly
 
-Whether the monster is a helper a Forgotten World boss called to its side.
-Its kill leaves the native drops only: this server's own extras for a
-unique (the Magic Pop ticket, the guaranteed seals with their pet gear, the
-stone and scroll rows) are for the boss, and two of its helpers wear the same
-boss grade.
+Whether the monster wears a boss's grade but its kill leaves the native
+drops only: this server's own extras for a unique (the Magic Pop ticket, the
+guaranteed seals with their pet gear, the stone and scroll rows) are not for
+the helpers a Forgotten World boss calls to its side, nor for the Cave of
+Discipline's generals.
 ================
 */
-func bossHelper(mob monster.Instance) bool {
-	return mob.SummonerGID != 0 && monster.IsTempleSpecies(mob.Ref.BaseCodename())
+func nativeDropsOnly(mob monster.Instance) bool {
+	codename := mob.Ref.BaseCodename()
+	return mob.SummonerGID != 0 && monster.IsTempleSpecies(codename) || monster.IsSiegeDungeonGeneral(codename)
 }
 
 // consumableMixNames are the drop mix's names for the planner's seven
@@ -771,7 +776,7 @@ func (rt *Runtime) planKillLoot(
 	// cards stay, rather than retiring them for a partial guarantee.
 	if rt.UniqueRules.PopTicket && RollsUniqueDrops(monster.Rarity()) {
 		count := UniquePopTickets(monster.Rarity(), monster.Ref.BaseCodename())
-		if bossHelper(monster) {
+		if nativeDropsOnly(monster) {
 			count = 0
 		}
 		tickets := make([]grounditem.Item, 0, count)
@@ -802,7 +807,7 @@ func (rt *Runtime) planKillLoot(
 	// drop level offers. Appended after admission and the drop cap like the
 	// ticket, so neither can take it; the ordinary rare rolls may still add
 	// seals on top.
-	if rt.UniqueRules.SealDrops && !bossHelper(monster) {
+	if rt.UniqueRules.SealDrops && !nativeDropsOnly(monster) {
 		ctx := uniqueDropContext{mob: monster, at: at, owner: snapshot.Name, now: now}
 		seals := rt.prepareUniqueSeals(ctx)
 		if mode.enragedSeals {

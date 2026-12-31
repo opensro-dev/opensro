@@ -168,7 +168,7 @@ func (rt *Runtime) fortressDungeonQuery(division string, c *enterworld.Character
 	if !snapshot.Open {
 		w.U8(0)
 	} else {
-		w.U8(1).U8(uint8(snapshot.Inside))
+		w.U8(1).U8(uint8(rt.dungeonResidents(division, snapshot.Lease)))
 	}
 	// Free admission is the entry door's record: 1 once this caller
 	// has paid the standing opening (their re-entry costs nothing).
@@ -184,9 +184,9 @@ func (rt *Runtime) fortressDungeonQuery(division string, c *enterworld.Character
 ================
 fortressDungeonCreate
 
-Opens the cave for the holder: a fresh layer of the dungeon world
-becomes the fortress's cave and the day's creation is counted, both
-persisted before the answer - a failed save releases the fresh
+Opens the cave for the holder: a fresh layer of the dungeon world, with
+the world row's twenty minutes on it, becomes the fortress's cave and the
+day's creation is counted, both persisted before the answer - a failed save releases the fresh
 layer again, so the manager never reports a cave nothing holds.
 ================
 */
@@ -225,12 +225,16 @@ func (rt *Runtime) fortressDungeonCreate(division string, c *enterworld.Characte
 	if !rt.FortressDungeonAllowed(now.UnixMilli()) {
 		return fortressRefusal(request.Action, dungeonErrWarWindow)
 	}
-	lease, opened := rt.Monsters.OpenInstanceLayer(division, instance.DefinitionID(siegedungeon.WorldID))
-	if !opened {
+	lease, status := rt.OpenInstanceWorld(InstanceOpenRequest{
+		Division: division, Definition: instance.DefinitionID(siegedungeon.WorldID),
+		DeadlineMs: now.UnixMilli() + siegedungeon.DurationMs, EmptyRemainMs: siegedungeon.EmptyRemainMs,
+		CloseWarningsMs: siegedungeon.CloseWarningsMs,
+	})
+	if status != instance.Success {
 		return fortressRefusal(request.Action, dungeonErrOpenFailed)
 	}
 	if !rt.Fortresses.OpenDungeon(division, request.Fortress, lease, now) {
-		rt.releaseDungeonLayer(division, lease)
+		rt.closeInstanceWorld(division, lease)
 		return fortressRefusal(request.Action, fortressErrUnknown)
 	}
 	payload := wire.NewWriter(3).U8(request.Action).U8(1).U8(dungeonCreated).Payload()
@@ -244,10 +248,10 @@ fortressDungeonEnter
 Steps one holder-or-union member through the manager into the standing
 cave. The refusal order and the conditions-before-payment rule are the
 later entry handler's (banner above); the caller holds the division
-lock, so the inside count, the charge and the transfer cannot race
-another door on this division. A transfer that still fails undoes the
-count and the charge, in that order, and answers 0x2845 (0x2849 when
-the layer itself reported full).
+lock, so the residents, the charge and the transfer cannot race another
+door on this division. A transfer that still fails undoes the charge and
+answers 0x2845 (0x2849 when the layer itself reported full). Only a
+landed entry is remembered as paid.
 ================
 */
 func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character, request siege.Interaction) OpResult {
@@ -275,7 +279,7 @@ func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character
 	if !snapshot.Open {
 		return fortressRefusal(request.Action, dungeonErrNoDungeon)
 	}
-	if snapshot.Inside >= siegedungeon.PlayerLimit {
+	if rt.dungeonResidents(division, snapshot.Lease) >= siegedungeon.PlayerLimit {
 		return fortressRefusal(request.Action, dungeonErrFull)
 	}
 	if !rt.FortressDungeonAllowed(rt.Now().UnixMilli()) {
@@ -295,13 +299,8 @@ func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character
 		}
 		paid = snapshot
 	}
-	if !rt.Fortresses.DungeonEnter(division, request.Fortress, c.Name, charged) {
-		rt.refundDungeonEntry(division, c, price, charged)
-		return fortressRefusal(request.Action, dungeonErrFull)
-	}
 	status := rt.transferCharacterToInstance(division, c, snapshot.Lease, dungeonEntrySpawn)
 	if status != instance.Success {
-		rt.Fortresses.DungeonEntryRollback(division, request.Fortress, c.Name, charged)
 		rt.refundDungeonEntry(division, c, price, charged)
 		if status == instance.PlayerLimitReached {
 			return fortressRefusal(request.Action, dungeonErrFull)
@@ -309,10 +308,23 @@ func (rt *Runtime) fortressDungeonEnter(division string, c *enterworld.Character
 		return fortressRefusal(request.Action, dungeonErrOpenFailed)
 	}
 	if charged {
+		rt.Fortresses.DungeonEntryPaid(division, request.Fortress, c.Name)
 		rt.publishDungeonCharge(division, c, price, paid)
 	}
 	payload := wire.NewWriter(2).U8(request.Action).U8(1).Payload()
 	return OpResult{Frames: []wire.Frame{{Opcode: opFortressInteractionResult, Payload: payload}}}
+}
+
+/*
+================
+dungeonResidents
+
+How many players stand in the cave, read from its layer: a return scroll,
+a death or a logout leaves it as surely as the exit does.
+================
+*/
+func (rt *Runtime) dungeonResidents(division string, lease instance.Lease) int {
+	return len(rt.instanceResidentNames(division, lease))
 }
 
 /*
@@ -401,12 +413,11 @@ func (rt *Runtime) chargeDungeonEntry(division string, c *enterworld.Character, 
 ================
 publishDungeonCharge
 
-A landed paid entry's receipts: the guild's new points for its other
-online members, and the spend on the guild's GP history. The entrant needs
-none: the transfer's re-entry was built after the charge and carries both
-balances, and a guild delta behind its client reset would find no guild
-block to change (guild/baseline.go). It runs after the transfer, so a
-refunded charge is never announced or recorded.
+A landed paid entry's receipts: the guild's new points for every online
+member, and the spend on the guild's GP history. The entrant hears them too:
+the transfer's re-entry carries their gold but no guild block, and their
+session still holds the one from its login, with the old points. It runs
+after the transfer, so a refunded charge is never announced or recorded.
 ================
 */
 func (rt *Runtime) publishDungeonCharge(division string, c *enterworld.Character, price domain.FortressPrice, paid domain.GuildSnapshot) {
@@ -414,18 +425,5 @@ func (rt *Runtime) publishDungeonCharge(division string, c *enterworld.Character
 		CharacterID: c.ID, Name: c.Name, Amount: price.GuildPoints,
 		Category: domain.GuildGPHistoryDungeon, AtMs: rt.Now().UnixMilli()})
 	update := wire.Frame{Opcode: guild.OpGuildUpdatePush, Payload: guild.EncodeGuildGp3B29(paid.Guild.GP)}
-	rt.pushGuildMembers(division, paid.Guild.ID, paid.Members, c.ID, []wire.Frame{update})
-}
-
-/*
-================
-releaseDungeonLayer
-
-Closes a freshly opened layer nobody took (a failed creation): it
-stands empty by construction, so retirement releases it at once.
-================
-*/
-func (rt *Runtime) releaseDungeonLayer(division string, lease instance.Lease) {
-	rt.Monsters.BeginPopulationRetirement(division, lease)
-	rt.Monsters.ReleasePopulation(division, lease)
+	rt.pushGuildMembers(division, paid.Guild.ID, paid.Members, 0, []wire.Frame{update})
 }

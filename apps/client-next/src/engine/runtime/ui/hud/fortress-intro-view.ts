@@ -14,9 +14,9 @@ line's edge, as the native text board clips.
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
 import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { fortressWindowButton } from "@/engine/foundation/ui/fortress-window-button";
 
 type Color = readonly [number, number, number, number];
 
@@ -27,7 +27,6 @@ export const FORTRESS_INTRO_HEIGHT = 208;
 // com_bg_tile_b body, the com_mid_button02 push button.
 const MESSAGE_FRAME = "Media/interface/messagebox/msgbox2_window_";
 const TILE_B = nativeImage( "Media/interface/ifcommon/bg_tile/com_bg_tile_b.ddj" );
-const BUTTON = nativeImage( "Media/interface/ifcommon/com_mid_button02.ddj" );
 // The window title's rect in the msgbox2 frame, as the arena windows
 // carry it (hud/battle-arena-view.ts).
 const TITLE_LEFT = 10;
@@ -102,7 +101,7 @@ export function fortressIntroView( input: FortressIntroViewInput ): WindowOp[] {
 	} );
 	const buttonTop = oy + FORTRESS_INTRO_HEIGHT - BUTTON_BOTTOM - BUTTON_HEIGHT,
 		editLeft = ox + (FORTRESS_INTRO_WIDTH - BUTTON_WIDTH) / 2;
-	ops.push( ...introButton( {
+	ops.push( ...fortressWindowButton( {
 		id: "fortress-intro-edit",
 		label: copy( "UIIT_PORT_FORTRESS_INTRO_EDIT" ),
 		rect: [ editLeft, buttonTop, BUTTON_WIDTH, BUTTON_HEIGHT ],
@@ -141,47 +140,20 @@ anything past the last line is left off.
 ================
 */
 function wrapIntroLines( text: string ): string[] {
-	const lines: string[] = [];
-	for ( const paragraph of text.split( "\n" ) ) {
-		let rest = paragraph;
-		while ( rest ) {
-			lines.push( rest.slice( 0, LINE_CHARS ) );
-			rest = rest.slice( LINE_CHARS );
-			if ( lines.length === LINE_COUNT ) return lines;
-		}
-		if ( paragraph === "" ) lines.push( "" );
-		if ( lines.length === LINE_COUNT ) return lines;
-	}
-	return lines;
+	return text.split( "\n" ).flatMap( foldParagraph ).slice( 0, LINE_COUNT );
 }
 
 /*
 ================
-introButton
+foldParagraph
 
-An armed button is a control; one that cannot fire is its face and
-caption drawn dim, so the window never offers a dead click.
+An empty paragraph still takes its line.
 ================
 */
-function introButton( button: {
-	readonly id: string;
-	readonly label: string;
-	readonly rect: UiRect;
-	readonly armed: boolean;
-} ): WindowOp[] {
-	if ( button.armed ) {
-		return [ {
-			kind: "button",
-			id: button.id,
-			label: button.label,
-			rect: button.rect,
-			texture: BUTTON,
-			color: WHITE,
-			selected: false
-		} ];
-	}
-	return [
-		{ kind: "image", path: BUTTON, rect: button.rect },
-		{ kind: "text", value: button.label, rect: button.rect, color: DIM, hAlign: 1, vAlign: 1 }
-	];
+function foldParagraph( paragraph: string ): string[] {
+	const count = Math.max( 1, Math.ceil( paragraph.length / LINE_CHARS ) );
+	return Array.from(
+		{ length: count },
+		( _, line ) => paragraph.slice( line * LINE_CHARS, (line + 1) * LINE_CHARS )
+	);
 }

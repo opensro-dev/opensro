@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -225,6 +226,29 @@ func TestPartySummonLeaderOutsideInstance(t *testing.T) {
 	if len(payload) != 3 || payload[0] != partySummonKindRefusal ||
 		binary.LittleEndian.Uint16(payload[1:3]) != partySummonCodeBusy {
 		t.Fatalf("payload = %x, want the busy refusal", payload)
+	}
+}
+
+/*
+================
+TestPartySummonRefusesTheCave
+
+The Cave of Discipline's door asks for the guild and the fee; the summon
+window must not bring anyone in past it.
+================
+*/
+func TestPartySummonRefusesTheCave(t *testing.T) {
+	if err := instance.RegisterPortOnly(instance.SiegeDungeonDefinitions()); err != nil {
+		t.Fatal(err)
+	}
+	f := newPartySummonFixture(t, instance.DefinitionID(siegedungeon.WorldID))
+	for name, payload := range map[string][]byte{"roster": f.roster(t), "summon": f.summon(t)} {
+		if len(payload) != 3 || payload[0] != partySummonKindRefusal || binary.LittleEndian.Uint16(payload[1:3]) != partySummonCodeBusy {
+			t.Fatalf("%s payload = %x, want the busy refusal", name, payload)
+		}
+	}
+	if len(f.pushed) != 0 {
+		t.Fatalf("pushed = %v, want no invitation", f.pushed)
 	}
 }
 

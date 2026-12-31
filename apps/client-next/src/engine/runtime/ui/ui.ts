@@ -13030,38 +13030,6 @@ Only the original modal policy retires controls outside the question.
 							} )
 					} );
 				}
-				if ( panel === FORTRESS_DUNGEON_PANEL && hudData ) {
-					// Port-only, not native (#5880), in the same msgbox2 frame.
-					const staff = fortressStaffView();
-					const canCreate = staff.holder && fortressGateOperator( staff.member?.role ?? 0 );
-					drawOpsWindow( drawFrame, winDraw, {
-						name: FORTRESS_DUNGEON_PANEL,
-						size: [ FORTRESS_DUNGEON_WIDTH, FORTRESS_DUNGEON_HEIGHT ],
-						closeId: panelCloseId( FORTRESS_DUNGEON_PANEL ),
-						view: origin =>
-							fortressDungeonView( {
-								origin,
-								...fortressDungeonHud.viewState( canCreate ),
-								copy: hudCopy
-							} )
-					} );
-				}
-				if ( panel === FORTRESS_INTRO_PANEL && hudData ) {
-					// Port-only, not native (#5341).
-					drawOpsWindow( drawFrame, winDraw, {
-						name: FORTRESS_INTRO_PANEL,
-						size: [ FORTRESS_INTRO_WIDTH, FORTRESS_INTRO_HEIGHT ],
-						closeId: panelCloseId( FORTRESS_INTRO_PANEL ),
-						view: origin =>
-							fortressIntroView( {
-								origin,
-								text: fortressIntroHud.text(),
-								canEdit: fortressStaffView().holder &&
-									guildSelf( view?.gameplay?.social )?.grade === 0,
-								copy: hudCopy
-							} )
-					} );
-				}
 				const pvpQueueOn = experimental.state().saved.pvpQueue && next.gameplay?.pvpQueue === true;
 				const pvpDuel = pvpQueueOn ? next.gameplay?.pvpDuel ?? null : null;
 				if ( panel === PVP_QUEUE_PANEL && hudData && pvpQueueOn ) {
@@ -13729,6 +13697,38 @@ Only the original modal policy retires controls outside the question.
 						clock: productionClock,
 						factor: fortressProductionFactor( view?.gameplay?.social?.guild?.members ?? [], staff ),
 						iconPath
+					} );
+				}
+				if ( panel === FORTRESS_DUNGEON_PANEL && hudData ) {
+					// Port-only, not native (#5880), in the same msgbox2 frame.
+					const staff = fortressStaffView();
+					const canCreate = staff.holder && fortressGateOperator( staff.member?.role ?? 0 );
+					drawOpsWindow( drawFrame, winDraw, {
+						name: FORTRESS_DUNGEON_PANEL,
+						size: [ FORTRESS_DUNGEON_WIDTH, FORTRESS_DUNGEON_HEIGHT ],
+						closeId: panelCloseId( FORTRESS_DUNGEON_PANEL ),
+						view: origin =>
+							fortressDungeonView( {
+								origin,
+								...fortressDungeonHud.viewState( canCreate ),
+								copy: hudCopy
+							} )
+					} );
+				}
+				if ( panel === FORTRESS_INTRO_PANEL && hudData ) {
+					// Port-only, not native (#5341).
+					drawOpsWindow( drawFrame, winDraw, {
+						name: FORTRESS_INTRO_PANEL,
+						size: [ FORTRESS_INTRO_WIDTH, FORTRESS_INTRO_HEIGHT ],
+						closeId: panelCloseId( FORTRESS_INTRO_PANEL ),
+						view: origin =>
+							fortressIntroView( {
+								origin,
+								text: fortressIntroHud.text(),
+								canEdit: fortressStaffView().holder &&
+									guildSelf( view?.gameplay?.social )?.grade === 0,
+								copy: hudCopy
+							} )
 					} );
 				}
 				if ( panel === FORTRESS_TAX_PANEL && fortressTaxHud.npc() !== null ) {

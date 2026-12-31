@@ -222,11 +222,14 @@ test("the three C->S requests carry the native u32 bodies", () => {
 	assert.deepEqual( [ ...pick.payload ], u32( 33 ) );
 });
 
-test("the attendant rows appear for the two codenames only", () => {
+test("the attendant rows appear for the attendants and the exits only", () => {
 	assert.deepEqual( attendantTalkRows( "NPC_FWORLD_RECALL_PARTY", copy ), [
 		{ id: "npc-party-recall", label: "Summon Party member" }
 	] );
 	assert.deepEqual( attendantTalkRows( "NPC_INS_EXIT_TELEPORT", copy ), [
+		{ id: "npc-instance-exit", label: "Exit Dungeon" }
+	] );
+	assert.deepEqual( attendantTalkRows( "NPC_SIEGE_DUNGEON_TELEPORT", copy ), [
 		{ id: "npc-instance-exit", label: "Exit Dungeon" }
 	] );
 	assert.deepEqual( attendantTalkRows( "NPC_STORE_SMITH", copy ), [] );

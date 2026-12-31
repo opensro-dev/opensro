@@ -13,9 +13,9 @@ family's msgbox2 frame and com_mid_button02 buttons, as Styria does
 
 ===========================================================================
 */
-import type { UiRect } from "@/engine/contracts/ui";
 import type { WindowOp } from "@/engine/foundation/ui/window-ops";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
+import { fortressWindowButton } from "@/engine/foundation/ui/fortress-window-button";
 
 type Color = readonly [number, number, number, number];
 
@@ -42,7 +42,6 @@ export const FORTRESS_DUNGEON_HEIGHT = 232;
 // com_bg_tile_b body, the com_mid_button02 push buttons.
 const MESSAGE_FRAME = "Media/interface/messagebox/msgbox2_window_";
 const TILE_B = nativeImage( "Media/interface/ifcommon/bg_tile/com_bg_tile_b.ddj" );
-const BUTTON = nativeImage( "Media/interface/ifcommon/com_mid_button02.ddj" );
 // The window title's rect in the msgbox2 frame, as the arena windows
 // carry it (hud/battle-arena-view.ts).
 const TITLE_LEFT = 10;
@@ -121,13 +120,13 @@ export function fortressDungeonView( input: FortressDungeonViewInput ): WindowOp
 	} );
 	const buttonTop = oy + FORTRESS_DUNGEON_HEIGHT - BUTTON_BOTTOM - BUTTON_HEIGHT,
 		createLeft = ox + (FORTRESS_DUNGEON_WIDTH - BUTTON_WIDTH * 2 - BUTTON_GAP) / 2;
-	ops.push( ...dungeonButton( {
+	ops.push( ...fortressWindowButton( {
 		id: "fortress-dungeon-create",
 		label: copy( "UIIT_PORT_FORTRESS_DUNGEON_CREATE" ),
 		rect: [ createLeft, buttonTop, BUTTON_WIDTH, BUTTON_HEIGHT ],
 		armed: !!context && !context.open && input.canCreate
 	} ) );
-	ops.push( ...dungeonButton( {
+	ops.push( ...fortressWindowButton( {
 		id: "fortress-dungeon-enter",
 		label: copy( "UIIT_PORT_FORTRESS_DUNGEON_ENTER" ),
 		rect: [ createLeft + BUTTON_WIDTH + BUTTON_GAP, buttonTop, BUTTON_WIDTH, BUTTON_HEIGHT ],
@@ -172,35 +171,4 @@ function dungeonLines( input: FortressDungeonViewInput ): { value: string; color
 		color: DIM
 	} );
 	return lines;
-}
-
-/*
-================
-dungeonButton
-
-An armed button is a control; one that cannot fire is its face and
-caption drawn dim, so the window never offers a dead click.
-================
-*/
-function dungeonButton( button: {
-	readonly id: string;
-	readonly label: string;
-	readonly rect: UiRect;
-	readonly armed: boolean;
-} ): WindowOp[] {
-	if ( button.armed ) {
-		return [ {
-			kind: "button",
-			id: button.id,
-			label: button.label,
-			rect: button.rect,
-			texture: BUTTON,
-			color: WHITE,
-			selected: false
-		} ];
-	}
-	return [
-		{ kind: "image", path: BUTTON, rect: button.rect },
-		{ kind: "text", value: button.label, rect: button.rect, color: DIM, hAlign: 1, vAlign: 1 }
-	];
 }

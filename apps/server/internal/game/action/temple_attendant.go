@@ -42,6 +42,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -301,7 +302,8 @@ func templeRecallLevel(c *enterworld.Character) uint8 {
 ================
 HandleTempleAttendantExit
 
-0x751D {u32 npcGid}, claim 2: the NPC first, then the instance state, then
+0x751D {u32 npcGid}, claim 2, from the Forgotten World's exit or the Cave
+of Discipline's: the NPC first, then the instance state, then
 death, a summoned transport and a stall or exchange, in the native order.
 The port reads native's motion-state test as the stall/exchange busy
 state. A successful return lands the character on its anchor.
@@ -316,12 +318,13 @@ func (rt *Runtime) HandleTempleAttendantExit(division string, c *enterworld.Char
 	unlock := rt.lockDivision(division)
 	defer unlock()
 	nowMs := rt.Now().UnixMilli()
-	// Port-only switch: off answers the instance refusal, since the
-	// attendants never stand in a layer it did not open.
-	if !monster.ForgottenWorldEntryEnabled() {
+	// Port-only switches: off answers the instance refusal, since an exit
+	// never stands in a layer its switch did not open.
+	if !monster.ForgottenWorldEntryEnabled() && !siegedungeon.Enabled() {
 		return templeAttendantRefusal(opTempleAttendantExitResult, templeRecallGeneric)
 	}
-	if !rt.templeAttendantInRange(division, c, gid, simulation.NpcServiceInstanceExit) {
+	if !rt.templeAttendantInRange(division, c, gid, simulation.NpcServiceInstanceExit) &&
+		!rt.templeAttendantInRange(division, c, gid, simulation.NpcServiceSiegeTeleport) {
 		return templeAttendantRefusal(opTempleAttendantExitResult, templeRecallNoAttendant)
 	}
 	if c.World == nil || c.World.InstanceReturn == nil {

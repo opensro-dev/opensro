@@ -23,6 +23,8 @@ the environment, for its one port-only band rule.
 */
 package temple
 
+import "opensro.online/server/internal/game/world/siegedungeon"
+
 // The temple worlds' shipped ids: the first and last of the 22 bands.
 const (
 	FirstWorldID = 63
@@ -162,13 +164,13 @@ reference server reads that switch when one of the world's uniques spawns
 or dies. With it on, the world's nests raise their uniques without the
 appearance notice and a death sends no kill notice, so the shard never
 learns of either. The band's own triggers tell the players inside instead.
-No other world the port registers has it on a live row: the Jupiter
-groups' rows are marked out of service (Service 0), left as they are
-(#5632).
+The Cave of Discipline's group (GROUP_SIEGE_DUNGEON) sets it too. No other
+world the port registers has it on a live row: the Jupiter groups' rows
+are marked out of service (Service 0), left as they are (#5632).
 ================
 */
 func SilencesUniqueNotices(code string) bool {
-	return IsWorldCode(code)
+	return IsWorldCode(code) || code == siegedungeon.WorldCodeName
 }
 
 /*
