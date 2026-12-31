@@ -1,3 +1,4 @@
+import { geometryFake } from "../helpers/geometry-commands.mjs";
 /*
 ===========================================================================
 dart-scale.test.mjs - physical size and normalized dart placement in both views.
@@ -6,21 +7,20 @@ dart-scale.test.mjs - physical size and normalized dart placement in both views.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+const { harbour } = await import( "../../src/engine/runtime/harbour.ts" );
 const scene = await import( "../../src/engine/runtime/dart-scene.ts" );
 const { createDartDraw } = await import( "../../src/engine/runtime/renderer/dart-draw.ts" );
 const { innLocal } = await import( "../../src/engine/foundation/gameplay/tavern-walk.ts" );
 
 test("room spectators see a 47 cm board, a 15 cm dart and the same double as close-up players", () => {
-	const draw = createDartDraw();
+	const draw = createDartDraw( harbour );
 	const matrices = [];
-	const gpu = /** @type {Parameters<typeof draw.draw>[2] & Parameters<typeof draw.draw>[3]} */ ({
-		upload: () => ({}),
-		release: () => {},
+	const gpu = geometryFake( {
 		updateInstances: ( d, m ) => {
 			matrices.push( m );
 			return d;
 		}
-	});
+	} );
 	for ( const [room, x, z] of [ [ 0, 32, -2 ], [ 1, 30, -32 ] ] ) {
 		const stage = scene.beginDarts( 1, room, { width: 1000, height: 1000, close() {} }, () => {} );
 		const local = innLocal( stage.board );
@@ -29,7 +29,15 @@ test("room spectators see a 47 cm board, a 15 cm dart and the same double as clo
 		for ( const focus of [ false, true, false ] ) {
 			scene.focusBoard( focus );
 			matrices.length = 0;
-			draw.draw( stage, stage.board.regionId, gpu, gpu, [] );
+			draw.draw( stage, stage.board.regionId, gpu, {
+				upload: () =>
+					gpu.upload( {
+						positions: new Float32Array( 0 ),
+						indices: new Uint32Array( 0 ),
+						transform: new Float32Array( 16 )
+					} ),
+				release() {}
+			}, [] );
 			const [board, dart] = matrices;
 			const radius = scene.faceRadius * Math.hypot( ...board.slice( 0, 3 ) );
 			const length = 7.5 * Math.hypot( ...dart.slice( 8, 11 ) );

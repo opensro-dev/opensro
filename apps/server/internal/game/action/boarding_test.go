@@ -18,6 +18,7 @@ func TestFleetSimultaneousBoarders(t *testing.T) {
 	riders := []*enterworld.Character{captain}
 	for i := 2; i <= 12; i++ {
 		c := rebirthTestCharacter(20, 100)
+		c.Gold = testInt64(1000)
 		c.ID, c.Name = int64(i), fmt.Sprintf("Crew%d", i)
 		riders = append(riders, c)
 	}
@@ -27,7 +28,7 @@ func TestFleetSimultaneousBoarders(t *testing.T) {
 	for _, rider := range riders[1:] {
 		out := rt.transferPassenger(testDivision, rider, hull, rider.World.Spawn, owner, 42)
 		var reply struct{ Spot deckStep }
-		if len(out.Frames) != 1 || json.Unmarshal(out.Frames[0].Payload, &reply) != nil {
+		if len(out.Frames) != 2 || *rider.Gold != 900 || json.Unmarshal(out.Frames[0].Payload, &reply) != nil {
 			t.Fatal("no boarding confirmation")
 		}
 		gid := enterworld.ObjectIDForCharacter(rider)

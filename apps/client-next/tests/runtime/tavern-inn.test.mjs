@@ -7,7 +7,7 @@ const { innClip, innLocal } = await import( "../../src/engine/foundation/gamepla
 const { tavernCrowd, service, chatter } = await import( "../../src/engine/foundation/gameplay/tavern-crowd.ts" );
 const { servings, serveMatrices, placeDish } = await import( "../../src/engine/runtime/renderer/serving.ts" );
 const { validateGeometry } = await import( "../../src/engine/foundation/rendering/geometry.ts" );
-const anim = await import( "../../src/engine/foundation/animation/tavern-dining.ts" );
+const anim = (await import( "../../src/engine/foundation/animation/tavern-dining.ts" )).createDining();
 const actors = [ 0, 1, 2 ].flatMap( room => tavernCrowd( room, 0 ) );
 test("tray hand-off eases from both ends and clears the rim", () => {
 	const tray = servings[0].transform.slice(), table = tray.slice();

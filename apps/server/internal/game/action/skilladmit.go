@@ -183,6 +183,9 @@ Preserve native prerequisite order across direct and item-owned skill paths.
 ================
 */
 func (rt *Runtime) contextSkillAdmission(division string, c *enterworld.Character, skill enterworld.SkillRow, now int64, target *admitTarget, prepared *pendingProjectileCast, mask admitMask, context admitContext) uint16 {
+	if aboardShip(c) {
+		return 0x3009
+	}
 	if rt.sookDecisionHolds(division, c) {
 		return 0x3005
 	}

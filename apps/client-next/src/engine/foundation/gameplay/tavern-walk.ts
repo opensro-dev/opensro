@@ -2,7 +2,7 @@
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { GroundPickQuery } from "@/engine/contracts/navigation";
 import { normalizeRegionXZ, regionRelativeXZ, worldDelta } from "@/engine/foundation/world/world-space";
-export const TAVERN = { regionId: 0x609c, x: 140, y: 230, z: 30 };
+export const TAVERN = { regionId: 0x609c, x: 140, y: 230, z: 30 } as const;
 type Point = Pick<Pose, "regionId" | "x" | "z" | "y">;
 export function innLocal( p: Point ) {
 	const [x, z] = worldDelta( TAVERN, p );
@@ -269,15 +269,16 @@ const slips = [
 	[ 134, 290 ],
 	[ 238, 290 ]
 ] as const;
-export const berths = slips.map( ( [x, z] ) => innPoint( x, z, 50 ) );
-const landings = slips.map( ( [x, z] ) => innPoint( x, z - 10.2, 78 ) );
-export const berth = berths[0]!, plank = landings[0]!;
+export function berths() {
+	return slips.map( ( [x, z] ) => innPoint( x, z, 50 ) );
+}
 export function berthIndex( p: Point ) {
 	if ( Math.abs( p.y - 50 ) >= 2 ) return -1;
-	return berths.findIndex( b => Math.hypot( ...worldDelta( b, p ) ) < 3 );
+	return berths().findIndex( b => Math.hypot( ...worldDelta( b, p ) ) < 3 );
 }
 export function landingAt( p: Point ) {
-	return landings[berthIndex( p )];
+	const slip = slips[berthIndex( p )];
+	return slip && innPoint( slip[0], slip[1] - 10.2, 78 );
 }
 export function parked( p: Point ) {
 	return berthIndex( p ) >= 0;

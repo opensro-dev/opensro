@@ -1,5 +1,5 @@
 // Black Gull house rules. Coordinates are fractions of the double ring radius.
-export const sectors = [ 20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5 ];
+export const sectors = [ 20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5 ] as const;
 export function throwAt( x: number, y: number ) {
 	const r = Math.hypot( x, y ) * 170;
 	const n = sectors[(Math.floor( Math.atan2( x, -y ) * 10 / Math.PI + .5 ) + 20) % 20]!;
@@ -66,7 +66,16 @@ export type Hall = {
 	Solo: RecordRow[] | null;
 	Pvp: RecordRow[] | null;
 };
-export const op = { host: 227, join: 228, solo: 230, invite: 231, accept: 232, decline: 233, leave: 234, throw: 235 };
+export const op = {
+	host: 227,
+	join: 228,
+	solo: 230,
+	invite: 231,
+	accept: 232,
+	decline: 233,
+	leave: 234,
+	throw: 235
+} as const;
 export function shotData( x: number, y: number ) {
 	const word = ( v: number ) => Math.round( Math.max( -3, Math.min( 3, v ) ) * 10000 ) & 65535;
 	return (word( x ) | word( y ) << 16) >>> 0;

@@ -1,5 +1,5 @@
+import { harbour } from "./harbour";
 // Port-only, custom. Share the game's effects and environment mixer, including mute and capture.
-import { pipaTime } from "@/engine/foundation/animation/kali-pipa";
 import type { SoundEvent } from "@/engine/contracts/audio";
 import type { Pose } from "@/engine/contracts/gameplay";
 import { innLocal, onPier, roomAt } from "@/engine/foundation/gameplay/tavern-walk";
@@ -52,7 +52,7 @@ export function createTavernSounds() {
 			nextGull = now + 43000;
 		}
 		if ( !performanceStart && roomAt( pose ) === 1 ) {
-			const time = pipaTime( now );
+			const time = harbour.pipa.pipaTime( now );
 			if ( time !== undefined ) {
 				const current = Math.floor( time / 6 );
 				if ( current !== phrase && time % 6 < .25 ) {

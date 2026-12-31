@@ -149,9 +149,10 @@ test("walls, stair rails and furniture stop through-clicks", () => {
 });
 
 test("berth and starboard walkway meet without a warp", async () => {
-	const { pierRoute, plank, berth, dockingCourse, parked } = await import(
+	const { pierRoute, berths, landingAt, dockingCourse, parked } = await import(
 		"../../src/engine/foundation/gameplay/tavern-walk.ts"
 	);
+	const berth = berths()[0], plank = landingAt( berth );
 	const { captainPose } = await import( "../../src/engine/foundation/gameplay/ship-deck.ts" );
 	const edge = captainPose( berth, { yaw: Math.PI / 4, x: 51, z: 0, facing: 0 }, 0 );
 	assert.ok( Math.hypot( edge.x - plank.x, edge.z - plank.z, edge.y - plank.y ) < 1 );

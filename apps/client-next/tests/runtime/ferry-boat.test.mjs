@@ -1,3 +1,4 @@
+import { fleetPacket } from "../helpers/fleet-packet.mjs";
 /*
 ===========================================================================
 ferry-boat.test.mjs - ferry controls and water clicks
@@ -77,10 +78,10 @@ test("ship uploads as world geometry with a submerged hull", () => {
 	assert.ok( Math.min( ...heights ) < 0 && Math.max( ...heights ) > 25 );
 });
 
-test("all four China ferries sell without opt-in and relaunch for free", () => {
+test("all four China ferries sell without opt-in and charge a reduced launch fee", () => {
 	for ( const ref of [ 2011, 2119, 2056, 2120 ] ) {
 		assert.equal( boatOffer( ref, false, false ), "Buy a boat (500 gold)" );
-		assert.equal( boatOffer( ref, true, false ), "Launch my boat (free)" );
+		assert.equal( boatOffer( ref, true, false ), "Launch my boat (250 gold)" );
 	}
 	assert.equal( boatOffer( 3824, true, false ), undefined );
 	assert.equal( boatOffer( 3824, true, true ), "Hire a boat (500 gold)" );
@@ -242,8 +243,7 @@ test("a nearby player boards and walks on a moving ship without helm access", as
 	const captain = { gid: 12, x: 0, z: -141, facing: 0, walking: false };
 	const guest = { gid: 23, x: 20, z: -48, facing: 0, walking: false };
 	const ship = { gid: 12, name: "Sailor", pose, board: true, crew: [ captain ] };
-	const publish = ( rows, now ) =>
-		game.receive( { opcode: FLEET_OPCODE, payload: new TextEncoder().encode( JSON.stringify( rows ) ) }, now );
+	const publish = ( rows, now ) => game.receive( { opcode: FLEET_OPCODE, payload: fleetPacket( rows ) }, now );
 	game.bootstrap( { simulationProtocolVersion: 1, boat: 1 } );
 	game.seed( local );
 	publish( [ ship ], 10 );
@@ -261,7 +261,7 @@ test("a nearby player boards and walks on a moving ship without helm access", as
 		}, now );
 	transfer( 12, 75 );
 	assert.equal( game.isPassenger(), true );
-	assert.ok( game.take().ships[0].crew.some( m => m.gid === local.gid ) );
+	assert.ok( game.take()?.ships?.[0]?.crew.some( m => m.gid === local.gid ) );
 	const aboard = { ...ship, board: false, crew: [ captain, guest ] };
 	publish( [ aboard ], 100 );
 	game.step( 100, local );
@@ -271,6 +271,7 @@ test("a nearby player boards and walks on a moving ship without helm access", as
 	publish( [ { ...aboard, pose: { ...pose, x: 20, regionId: pose.regionId + 1 } } ], 200 );
 	game.step( 200, local );
 	const state = game.take();
+	assert.ok( state?.deck && state.pose );
 	assert.equal( state.passenger, true );
 	assert.equal( state.deck.mode, "walk" );
 	assert.equal( state.pose.regionId, pose.regionId + 1 );
@@ -283,6 +284,7 @@ test("a nearby player boards and walks on a moving ship without helm access", as
 	}
 	transfer( 0, 250 );
 	const ashore = game.take();
+	assert.ok( ashore?.ships?.[0] );
 	assert.equal( ashore.passenger, false );
 	assert.ok( !ashore.ships[0].crew.some( m => m.gid === local.gid ) );
 	assert.equal( ashore.boat, 1 );
@@ -290,7 +292,7 @@ test("a nearby player boards and walks on a moving ship without helm access", as
 	assert.deepEqual( ashore.pose, pose );
 	publish( [], 300 );
 	game.step( 300, local );
-	assert.deepEqual( game.take().ships, [] );
+	assert.deepEqual( game.take()?.ships, [] );
 });
 
 test("captain and spectator see the passenger walk while the hull turns", () => {
@@ -320,12 +322,13 @@ test("captain and spectator see the passenger walk while the hull turns", () => 
 				{ gid: 23, x, z: 20, walking: true, facing: 1 }
 			]
 		};
-		const frame = { opcode: 0x3fef, payload: new TextEncoder().encode( JSON.stringify( [ ship ] ) ) };
+		const frame = { opcode: 0x3fef, payload: fleetPacket( [ ship ] ) };
 		game.receive( frame, now );
 		shore.receive( frame, now );
 		game.step( now, captain );
 		shore.step( now, observer );
 		const a = game.take(), b = shore.take();
+		assert.ok( a?.deck && b && a.ships?.[0]?.crew[1] );
 		assert.deepEqual( a.ships, b.ships );
 		assert.equal( a.deck.mode, "helm" );
 		assert.equal( b.deck, undefined );

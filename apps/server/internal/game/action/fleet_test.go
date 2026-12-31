@@ -6,8 +6,8 @@ fleet_test.go - two live characters sharing a rental, port only
 package action
 
 import (
-	"bytes"
-	"encoding/json"
+	"encoding/binary"
+	"math"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -20,6 +20,7 @@ func TestFleetBoardSailAndDisband(t *testing.T) {
 	rider := rebirthTestCharacter(20, 100)
 	captain.Name = "Captain"
 	captain.ID = 1
+	rider.Gold = testInt64(1000)
 	rider.Name = "Rider"
 	rider.ID = 2
 	rt, clock := newTestRuntime(captain, testItems())
@@ -52,12 +53,15 @@ func TestFleetBoardSailAndDisband(t *testing.T) {
 		t.Fatalf("missing nearby ship %v", rows)
 	}
 	for _, row := range rows {
-		if row.OnlyCharacterID == rider.ID && !bytes.Contains(row.Frames[0].Payload, []byte(`"board":true`)) {
+		if row.OnlyCharacterID == rider.ID && !readTestShip(t, row.Frames[0].Payload).Board {
 			t.Fatal("not boardable at launch")
 		}
 	}
+	if len(tick()) != 0 {
+		t.Fatal("unchanged fleet resent")
+	}
 	result := rt.HandlePortal(testDivision, rider, board)
-	if rider.World.BoatCaptain != owner || rider.World.BoatDock == nil || len(result.Frames) != 1 || result.Frames[0].Opcode != passengerOpcode || len(result.Broadcast) != 1 {
+	if rider.World.BoatCaptain != owner || rider.World.BoatDock == nil || len(result.Frames) != 2 || *rider.Gold != 900 || result.Frames[0].Opcode != passengerOpcode || len(result.Broadcast) != 1 {
 		t.Fatalf("boarding failed: %#v %d", rider.World, len(result.Frames))
 	}
 	rt.HandlePortal(testDivision, rider, wire.NewWriter(9).U32(guest).U8(deckReport).U32(84|(224<<8)|(1<<25)).Payload())
@@ -66,11 +70,11 @@ func TestFleetBoardSailAndDisband(t *testing.T) {
 	rt.Worlds.Update(simulation.WorldKey(testDivision, captain.Name), func() simulation.WorldState { return simulation.SeedWorldState(captain) }, func(w *simulation.WorldState) { w.Spawn = hull })
 	rows = tick()
 	for _, row := range rows {
-		var ships []visibleBoat
-		if json.Unmarshal(row.Frames[0].Payload, &ships) != nil || len(ships) != 1 || len(ships[0].Crew) != 2 || ships[0].Pose != hull {
+		ship := readTestShip(t, row.Frames[0].Payload)
+		if len(ship.Crew) != 2 || simulation.WorldDistance2D(ship.Pose, hull) > .001 || ship.Pose.Y != hull.Y || ship.Pose.Angle != hull.Angle {
 			t.Fatalf("bad crew %s", row.Frames[0].Payload)
 		}
-		for _, m := range ships[0].Crew {
+		for _, m := range ship.Crew {
 			if m.GID == guest && (m.X != 20 || m.Z != 24 || !m.Walking) {
 				t.Fatal("passenger motion not shared")
 			}
@@ -118,11 +122,38 @@ func TestFleetLandAndReturn(t *testing.T) {
 		t.Fatal("failed to moor")
 	}
 	rows := rt.AdvanceBoats(testDivision, clock.now.UnixMilli(), []simulation.SessionView{{DivisionID: testDivision, WorldInstance: domain.DefaultWorldInstance, CharacterID: c.ID, World: simulation.SeedWorldState(c)}})
-	if len(rows) != 1 || !bytes.Contains(rows[0].Frames[0].Payload, []byte(`"crew":[]`)) || !bytes.Contains(rows[0].Frames[0].Payload, []byte(`"board":true`)) {
+	if len(rows) != 1 || len(readTestShip(t, rows[0].Frames[0].Payload).Crew) != 0 || !readTestShip(t, rows[0].Frames[0].Payload).Board {
 		t.Fatalf("missing anchored ship %v", rows)
 	}
 	rt.HandlePortal(testDivision, c, wire.NewWriter(9).U32(gid).U8(plankReport).U32(gid).Payload())
 	if c.World.BoatMooring != nil || c.World.BoatVoyage != 100 || missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}).X != hull.X {
 		t.Fatal("failed to resume rental")
 	}
+}
+
+func readTestShip(t *testing.T, b []byte) visibleBoat {
+	t.Helper()
+	u16 := func() uint16 { v := binary.LittleEndian.Uint16(b); b = b[2:]; return v }
+	u32 := func() uint32 { v := binary.LittleEndian.Uint32(b); b = b[4:]; return v }
+	coord := func() float64 { return float64(math.Float32frombits(u32())) }
+	if u16() != 1 {
+		t.Fatal("expected one ship")
+	}
+	s := visibleBoat{GID: u32()}
+	n := u16()
+	s.Name = string(b[:n])
+	b = b[n:]
+	s.Pose = simulation.Spawn{RegionID: u16(), X: coord(), Y: coord(), Z: coord(), Angle: u16()}
+	flags := u16()
+	s.Board = flags&32768 != 0
+	for range int(flags & 32767) {
+		m := deckStep{GID: u32(), X: int(int16(u16())), Z: int(int16(u16()))}
+		state := u16()
+		m.Walking = state&256 != 0
+		s.Crew = append(s.Crew, m)
+	}
+	if len(b) != 0 {
+		t.Fatal("trailing fleet bytes")
+	}
+	return s
 }

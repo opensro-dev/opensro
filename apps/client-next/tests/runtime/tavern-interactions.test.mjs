@@ -2,7 +2,8 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { boardable, innMarkers, diningPage } = await import( "../../src/engine/runtime/ui/inn-interactions.ts" );
-const { seats } = await import( "../../src/engine/foundation/gameplay/tavern-dining.ts" );
+const { tableSeats } = await import( "../../src/engine/foundation/gameplay/tavern-dining.ts" );
+const seats = tableSeats();
 const matrix = new Float32Array( 16 );
 matrix[0] = matrix[9] = .001;
 matrix[14] = .5;
@@ -55,7 +56,10 @@ test("Seated player can call waitress and only order on their turn", () => {
 });
 
 test("Every gangway offers its own ship first and names its numbered berth", async () => {
-	const { berths, landingAt, innPoint } = await import( "../../src/engine/foundation/gameplay/tavern-walk.ts" );
+	const { berths: berthPositions, landingAt, innPoint } = await import(
+		"../../src/engine/foundation/gameplay/tavern-walk.ts"
+	);
+	const berths = berthPositions();
 	const ships = berths.map( ( pose, i ) => ({ gid: i + 2, name: "Captain" + i, board: true, pose }) );
 	assert.equal( ships.length, 10 );
 	assert.deepEqual( boardable( { ...game, pose: innPoint( -62, -17, 230 ), ships } ), [] );
@@ -64,7 +68,7 @@ test("Every gangway offers its own ship first and names its numbered berth", asy
 		const guest = { ...game, pose: landingAt( ship.pose ), ships };
 		const nearby = boardable( guest );
 		assert.equal( nearby[0].id, "boat-board:" + ship.gid );
-		assert.equal( nearby[0].label, "Board " + ship.name + "  (" + (i + 1) + ")" );
+		assert.equal( nearby[0].label, "Board " + ship.name + " (100 gold)  (" + (i + 1) + ")" );
 		assert.equal( boardable( { ...guest, localGid: ship.gid } )[0].label, "Return to ship  (" + (i + 1) + ")" );
 	}
 });

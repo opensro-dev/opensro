@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 const { innPoint, innLocal, innClip } = await import( "../../src/engine/foundation/gameplay/tavern-walk.ts" );
-const { seats, nearestSeat, tableRoute } = await import( "../../src/engine/foundation/gameplay/tavern-dining.ts" );
-const anim = await import( "../../src/engine/foundation/animation/tavern-dining.ts" );
-const { diners, dine, tableActor } = await import( "../../src/engine/runtime/dining.ts" );
+const { tableSeats, nearestSeat, tableRoute } = await import( "../../src/engine/foundation/gameplay/tavern-dining.ts" );
+const seats = tableSeats();
+const anim = (await import( "../../src/engine/foundation/animation/tavern-dining.ts" )).createDining();
+const { diners, dine, tableActor } = (await import( "../../src/engine/foundation/gameplay/diners.ts" )).createDiners(
+	anim
+);
 const { validateGeometry } = await import( "../../src/engine/foundation/rendering/geometry.ts" );
 const dir = join( process.env.SRO_GENERATED_ROOT ?? "", "client-public/assets" );
 const bake = join( dir, "black-gull-dining.bin" );

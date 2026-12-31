@@ -1,4 +1,5 @@
-import { dine } from "../dining";
+import { createHarbour } from "@/engine/foundation/gameplay/harbour";
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -166,6 +167,7 @@ required; an omitted optional port keeps its default.
 ================
 */
 export interface CharacterPorts {
+	harbour?: Harbour;
 	assets: AssetOwner;
 	renderer: Renderer;
 	// The page origin model and texture URLs resolve against.
@@ -213,6 +215,7 @@ needs its catalog admitted.
 ================
 */
 export function createCharacterPresentation( ports: CharacterPorts ) {
+	const harbour = ports.harbour ?? createHarbour();
 	// Plain property reads, not destructuring: the execution map follows them.
 	const assets = ports.assets, renderer = ports.renderer, origin = ports.origin, play = ports.play;
 	const random = ports.random, health = ports.health, soundEnabled = ports.soundEnabled, motion = ports.motion;
@@ -1023,7 +1026,8 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			},
 			output,
 			published,
-			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }
+			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots },
+			harbour
 		);
 		probe?.detailEnd( "presentation-finalize" );
 	}
@@ -1216,7 +1220,9 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			entities: readonly EntityState[]
 		) {
 			for ( const event of events ) {
-				if ( event.kind === "item-effect" ) dine( event.source.gid, event.item, performance.now() / 1000 );
+				if ( event.kind === "item-effect" ) {
+					harbour.dine( event.source.gid, event.item, performance.now() / 1000 );
+				}
 			}
 			receiveVisualFeedback( feedbackPorts, events, entities );
 		},

@@ -1,5 +1,5 @@
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 import type { AmountPaint } from "./hud/amount-box";
-import type { MapWindowPaint } from "./hud/world-map";
 import type { TrainingPaint } from "./hud/training-window";
 import type { WithdrawalConfirmPaint } from "./hud/withdrawal-window";
 import type { StandingsPaint } from "./hud/job-standings";
@@ -58,6 +58,7 @@ defaultUiPorts.
 ================
 */
 export interface UiPorts {
+	harbour?: Harbour;
 	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel" | "hdAvailable" | "installStatus">;
 	commands: ( command: SessionCommand ) => void;
 	publish: ( scene: UiScene | null ) => void;
@@ -95,7 +96,7 @@ defaulted parameters did before the record.
 ================
 */
 export function defaultUiPorts(): Required<
-	Omit<UiPorts, "assets" | "commands" | "publish" | "texture" | "base" | "apiBase">
+	Omit<UiPorts, "assets" | "commands" | "publish" | "texture" | "base" | "apiBase" | "harbour">
 > {
 	return {
 		innView: () => null,
@@ -144,7 +145,6 @@ export type WindowPaints =
 	& WithdrawalConfirmPaint
 	& TrainingPaint
 	& OptionPaint
-	& MapWindowPaint
 	& ItemCellPaint
 	& ItemMarkPaint
 	& CaravanHirePaint

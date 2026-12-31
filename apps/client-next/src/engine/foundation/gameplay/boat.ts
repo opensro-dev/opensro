@@ -18,7 +18,7 @@ export function boatOffer( ref: number | undefined, owned: boolean, otherFerryHi
 		case 2119:
 		case 2056:
 		case 2120:
-			return owned ? "Launch my boat (free)" : "Buy a boat (500 gold)";
+			return owned ? "Launch my boat (250 gold)" : "Buy a boat (500 gold)";
 		default:
 			return otherFerryHire ? "Hire a boat (500 gold)" : undefined;
 	}

@@ -346,7 +346,7 @@ judge the same band in cosTargetRefusal and petAttackBodyAllowed.
 ================
 */
 func (rt *Runtime) playerAttackRefusal(division string, caster, target *enterworld.Character, now int64, flags uint8) uint16 {
-	if caster.ID == target.ID {
+	if aboardShip(caster) || aboardShip(target) || caster.ID == target.ID {
 		return 0x3006
 	}
 	// A Battle Arena world answers with its own check alone: play, body

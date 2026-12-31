@@ -24,7 +24,7 @@ func (rt *Runtime) occupiedBerths(division string, f *boatFleet, gid uint32, now
 		owner := f.captains[r.captain]
 		// A new rental may still be loading and absent from the live roster.
 		if owner == nil && r.until > now && r.launch {
-			taken[i] = true
+			taken[i] = r.captain != gid
 			continue
 		}
 		if now >= r.until || owner == nil || owner.World == nil || owner.World.BoatDock == nil || owner.World.BoatVoyage != r.voyage || owner.World.BoatMooring != nil {
@@ -57,11 +57,17 @@ func (rt *Runtime) requestBerth(division string, c *enterworld.Character, serial
 	}
 	for i, r := range f.reservations {
 		if r.captain == gid {
+			if serial != 0 && r.voyage == c.World.BoatVoyage && now < r.until {
+				return berthReply(serial, i)
+			}
 			f.reservations[i] = reservation{}
 		}
 	}
 	if serial == 0 {
 		return OpResult{}
+	}
+	if now < f.retryAfter[gid] {
+		return berthReply(serial, -1)
 	}
 	p := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, now)
 	x, z := simulation.InnLocal(p)
@@ -98,8 +104,18 @@ func (rt *Runtime) requestBerth(division string, c *enterworld.Character, serial
 		break
 	}
 	if best >= 0 {
-		f.reservations[best] = reservation{captain: gid, voyage: c.World.BoatVoyage, until: now + 240000}
+		f.reservations[best] = reservation{captain: gid, voyage: c.World.BoatVoyage, until: now + 90000}
+		if f.retryAfter == nil {
+			f.retryAfter = make(map[uint32]int64)
+		}
+		f.retryAfter[gid] = now + 120000
+	} else if len(f.emptySince) > 0 {
+		f.demandUntil = now + 1000
 	}
+	return berthReply(serial, best)
+}
+
+func berthReply(serial uint32, best int) OpResult {
 	return OpResult{Frames: []wire.Frame{{Opcode: berthAnswer, Payload: wire.NewWriter(5).U32(serial).U8(byte(best + 1)).Payload()}}}
 }
 

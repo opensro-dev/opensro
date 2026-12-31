@@ -63,9 +63,7 @@ const PLACED_TITLES: readonly string[] = [ NPC_TALK_TITLE_ID, REBIRTH_TITLE_ID, 
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
-import { invited as kaliInvited } from "../dart-session";
 import { roomAt, innLocal } from "@/engine/foundation/gameplay/tavern-walk";
-import { waitressLine } from "../table-service";
 import { chatter, houseTime } from "@/engine/foundation/gameplay/tavern-crowd";
 
 import { tavernLine, tavernResident } from "@/engine/foundation/gameplay/tavern";
@@ -118,7 +116,7 @@ import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/mini
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
 import { drawGoldAmount, drawStackCount } from "./hud/amount-box";
 import { createMinimapResources } from "./hud/minimap";
-import { HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
+import { type MapWindowPaint, HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
 import { createTrainingHud } from "./hud/training-hud";
 import { drawTrainingWindow } from "./hud/training-window";
 import { masteryFace, skillFace } from "./hud/training-face";
@@ -2205,7 +2203,7 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
-	const winDraw: WindowPaints = {
+	const winDraw: WindowPaints & MapWindowPaint = {
 		unloadedImages: ( resources, paths, from ) => frameDraw.unloadedImages( resources, paths, from ),
 		beginWindow: frame => frameDraw.beginWindow( frame ),
 		endWindow: ( frame, mark, owner?: string, source?: UiRect ) =>
@@ -13507,7 +13505,7 @@ Only the original modal policy retires controls outside the question.
 							shopLabel: conversation.gid === 289601 ? "Order food and drinks" : menu.shopLabel,
 							canTalk: !lin && !innPage && menu.canTalk,
 							canPortal: !lin && menu.canPortal,
-							attendantRows: conversation.gid === 289602 && kaliInvited ?
+							attendantRows: conversation.gid === 289602 && ports.harbour?.scene?.invited ?
 								[ performanceChoice, ...(innPage?.rows ?? []) ] :
 								innPage?.rows ?? menu.attendantRows,
 							boatOffer: game.boat === 1 ?
@@ -14185,7 +14183,7 @@ Only the original modal policy retires controls outside the question.
 				const voices = place && game && Math.abs( place.x ) < 80 && Math.abs( place.z ) < 65 ?
 					chatter( roomAt( game.pose ), houseTime(), place.x, place.z ) :
 					[];
-				const greeting = waitressLine( performance.now() / 1000 );
+				const greeting = ports.harbour?.waitressLine( performance.now() / 1000 );
 				if ( greeting ) voices.splice( 0, voices.length, [ 289618, { text: greeting, channel: 0 } ] );
 				drawSpeechBoards(
 					drawFrame,

@@ -536,6 +536,9 @@ clock fields are the entry's and are left out.
 function everyField() {
 	/** @type {Required<Omit<import("../../src/engine/contracts/character").CharacterActor, "layers" | "modelAnimation" | "clock">>} */
 	const a = {
+		kaliDetail: new ArrayBuffer( 4 ),
+		kaliTextures: [],
+		silkOffset: [ 0, 0 ],
 		shadowSize: 1,
 		shadowAttachment: false,
 		modifierId: 1,
@@ -585,6 +588,9 @@ function everyField() {
 		scale: 1
 	};
 	const b = {
+		kaliDetail: new ArrayBuffer( 8 ),
+		kaliTextures: [],
+		silkOffset: [ 1, 2 ],
 		shadowSize: 2,
 		shadowAttachment: true,
 		modifierId: 2,

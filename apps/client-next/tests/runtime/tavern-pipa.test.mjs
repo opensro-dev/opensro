@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-const pipa = await import( "../../src/engine/foundation/animation/kali-pipa.ts" );
+const { harbour: { pipa } } = await import( "../../src/engine/runtime/harbour.ts" );
 const { validateGeometry } = await import( "../../src/engine/foundation/rendering/geometry.ts" );
 const { createTavernSounds } = await import( "../../src/engine/runtime/tavern-sounds.ts" );
 const { innPoint } = await import( "../../src/engine/foundation/gameplay/tavern-walk.ts" );

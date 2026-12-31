@@ -410,6 +410,9 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 				}
 			} else if kind == plankReport {
 				rt.crossPlank(division, c, data)
+				if data != 0 && c.World != nil && c.World.BoatCaptain == data {
+					return OpResult{Frames: []wire.Frame{goldFrame(c)}}
+				}
 			} else {
 				rt.recordDeck(division, c, data)
 			}

@@ -1,3 +1,4 @@
+import { fleetPacket } from "../helpers/fleet-packet.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +25,7 @@ test("boarding spots connect to the wheel without giving passengers control", ()
 test("the confirmed boarding spot remains stable before the next fleet update", () => {
 	const pose = { x: 10, y: 50, z: 10, angle: 0, regionId: 0x609c };
 	const fleet = createFleet();
-	fleet.receive( new TextEncoder().encode( JSON.stringify( [ { gid: 1, crew: [], pose } ] ) ) );
+	fleet.receive( fleetPacket( [ { gid: 1, crew: [], pose } ] ) );
 	fleet.transfer( 2, 1, pose, { x: -39, z: 66 } );
 	fleet.step( 100 );
 	const rider = fleet.snapshot()[0].crew[0];

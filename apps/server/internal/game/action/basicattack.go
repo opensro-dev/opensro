@@ -356,7 +356,7 @@ func (rt *Runtime) beginBasicAttack(divisionID string, character *enterworld.Cha
 		return OpResult{DiagnosticRefusal: "attack-context-unavailable"}
 	}
 	snapshot := rt.characterSnapshotCombat(divisionID, character)
-	if snapshot == nil || snapshot.DeletePending {
+	if snapshot == nil || aboardShip(snapshot) || snapshot.DeletePending {
 		return OpResult{DiagnosticRefusal: "character-unavailable"}
 	}
 	skill, loadout, refusal := rt.resolveBasicAttack(snapshot)

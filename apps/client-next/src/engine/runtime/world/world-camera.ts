@@ -1,3 +1,5 @@
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
+import { dartCamera } from "@/engine/foundation/gameplay/dart-geometry";
 /*
 ===========================================================================
 
@@ -13,8 +15,6 @@ free arm seeds from it and re-applies it until it moves.
 
 ===========================================================================
 */
-import { performanceStart, kaliCamera } from "../kali-scene";
-import { match as darts, focused, dartCamera } from "../dart-scene";
 import { innLocal, roomAt } from "@/engine/foundation/gameplay/tavern-walk";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { Pose, SpectatorFocus } from "@/engine/contracts/gameplay";
@@ -169,7 +169,7 @@ export type CameraStep = {
 createWorldCamera
 ================
 */
-export function createWorldCamera( renderer: Renderer, random: PresentationRandom ) {
+export function createWorldCamera( renderer: Renderer, random: PresentationRandom, harbour?: Harbour ) {
 	const scripts = createCameraScripts( random );
 	const zoomEase = createZoomEase();
 	const freeFly = createFreeFly();
@@ -345,8 +345,9 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 		camera: CameraInput | undefined,
 		offset: readonly [number, number]
 	) {
-		if ( performanceStart ) {
-			apply( kaliCamera( pose.regionId ) );
+		const { match: darts, focused } = harbour?.scene ?? {};
+		if ( harbour?.scene?.performanceStart ) {
+			apply( harbour.scene.kaliCamera( pose.regionId ) );
 			return;
 		}
 		if ( darts && focused ) {

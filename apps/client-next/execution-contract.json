@@ -7664,63 +7664,10 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/characters/characters.ts",
-			"provider": "src/engine/runtime/dining.ts",
-			"functions": [
-				"dine"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
-			"provider": "src/engine/runtime/table-service.ts",
-			"functions": [
-				"syncService",
-				"serviceFrame",
-				"shiftTime"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
-			"provider": "src/engine/runtime/dart-session.ts",
-			"functions": [
-				"syncBoard"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
-			"provider": "src/engine/runtime/dining.ts",
-			"functions": [
-				"diners",
-				"tableActor"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
-			"provider": "src/engine/runtime/kali-scene.ts",
-			"functions": [
-				"residentDetail"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/characters/presentation-finalize.ts",
-			"provider": "src/engine/runtime/dart-scene.ts",
-			"functions": [
-				"atOche"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/platform/black-gull-darts.ts",
 			"provider": "src/engine/runtime/ui/inn-hud.ts",
 			"functions": [
 				"callback:darts:2"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/dart-draw.ts",
-			"provider": "src/engine/runtime/dart-scene.ts",
-			"functions": [
-				"inWorld",
-				"trajectory"
 			]
 		},
 		{
@@ -7758,32 +7705,10 @@
 		},
 		{
 			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
-			"provider": "src/engine/runtime/table-service.ts",
-			"functions": [
-				"serviceFrame",
-				"shiftTime"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
 			"provider": "src/engine/runtime/renderer/serving.ts",
 			"functions": [
 				"placeDish",
 				"serveMatrices"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
-			"provider": "src/engine/runtime/renderer/characters/attachment-basis.ts",
-			"functions": [
-				"scaleBasis"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/dining-draw.ts",
-			"provider": "src/engine/runtime/dining.ts",
-			"functions": [
-				"served"
 			]
 		},
 		{
@@ -7793,13 +7718,6 @@
 				"createDiningDraw",
 				"clear",
 				"draw"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/renderer/renderer.ts",
-			"provider": "src/engine/runtime/renderer/characters/attachment-basis.ts",
-			"functions": [
-				"scaleBasis"
 			]
 		},
 		{
@@ -7867,23 +7785,9 @@
 		},
 		{
 			"consumer": "src/engine/runtime/ui/inn-hud.ts",
-			"provider": "src/engine/runtime/kali-scene.ts",
-			"functions": [
-				"meetKali"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/inn-hud.ts",
 			"provider": "src/engine/runtime/platform/black-gull-darts.ts",
 			"functions": [
 				"openDarts"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/inn-hud.ts",
-			"provider": "src/engine/runtime/dining.ts",
-			"functions": [
-				"finishingMeal"
 			]
 		},
 		{
@@ -7932,15 +7836,6 @@
 			]
 		},
 		{
-			"consumer": "src/engine/runtime/ui/inn-interactions.ts",
-			"provider": "src/engine/runtime/table-service.ts",
-			"functions": [
-				"serviceFrame",
-				"shiftTime",
-				"ticketFor"
-			]
-		},
-		{
 			"consumer": "src/engine/runtime/ui/ui.ts",
 			"provider": "src/engine/runtime/ui/ui-ports.ts",
 			"functions": [
@@ -7966,30 +7861,37 @@
 				"step",
 				"draw"
 			]
-		},
-		{
-			"consumer": "src/engine/runtime/ui/ui.ts",
-			"provider": "src/engine/runtime/table-service.ts",
-			"functions": [
-				"waitressLine"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/world/world-camera.ts",
-			"provider": "src/engine/runtime/kali-scene.ts",
-			"functions": [
-				"kaliCamera"
-			]
-		},
-		{
-			"consumer": "src/engine/runtime/world/world-camera.ts",
-			"provider": "src/engine/runtime/dart-scene.ts",
-			"functions": [
-				"dartCamera"
-			]
 		}
 	],
 	"boundaries": [
+		{
+			"file": "src/engine/runtime/characters/presentation-finalize.ts",
+			"expression": "scene?.syncBoard",
+			"function": "publishCharacters",
+			"kind": "callback",
+			"reason": "The runtime supplies this InnScene callback through harbour.ts to synchronize the dart board with the published hall."
+		},
+		{
+			"file": "src/engine/runtime/characters/presentation-finalize.ts",
+			"expression": "scene?.residentDetail",
+			"function": "publishCharacters",
+			"kind": "callback",
+			"reason": "The runtime supplies this InnScene callback through harbour.ts to read the resident mesh from the presentation assets."
+		},
+		{
+			"file": "src/engine/runtime/ui/inn-hud.ts",
+			"expression": "ports.harbour?.scene?.meetKali",
+			"function": "activate",
+			"kind": "callback",
+			"reason": "The runtime supplies this InnScene callback through harbour.ts to start the invited performance after player confirmation."
+		},
+		{
+			"file": "src/engine/runtime/world/world-camera.ts",
+			"expression": "harbour.scene.kaliCamera",
+			"function": "follow",
+			"kind": "callback",
+			"reason": "The runtime supplies this InnScene callback through harbour.ts to follow the active stage camera."
+		},
 		{
 			"file": "src/engine/foundation/gameplay/tavern.ts",
 			"expression": "random",

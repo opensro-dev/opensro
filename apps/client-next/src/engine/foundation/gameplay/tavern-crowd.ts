@@ -1,7 +1,7 @@
 import type { CharacterActor } from "@/engine/contracts/character";
 import { radians } from "../math/angles";
 import { innPoint } from "./tavern-walk";
-import { seats, guestSeats } from "./tavern-dining";
+import { tableSeats, guestSeats } from "./tavern-dining";
 
 // Use fully skinned visitors. Warehouse keepers include a fixed chest at their feet.
 // Model-space measurements from each seated rig: sole and seat contact.
@@ -84,7 +84,7 @@ export function chatter( room: number, t: number, x: number, z: number ) {
 	const rows: Array<[number, { text: string; channel: number; }]> = [];
 	const turn = t % 16;
 	const pair = room === 0 ? 0 : room === 2 ? 3 : turn < 8 ? 1 : 2;
-	const seat = seats[guestSeats[pair * 2]!]!;
+	const seat = tableSeats()[guestSeats[pair * 2]!]!;
 	const local = turn % 8;
 	if ( Math.hypot( x - seat.edge, z - seat.z ) > 49 || local % 4 > 3.25 || room !== 1 && turn >= 8 ) return rows;
 	const reply = local >= 4 ? 1 : 0;
@@ -98,6 +98,7 @@ export function tavernCrowd(
 	visit?: { room: number; frame: ReturnType<typeof service>; },
 	ambientTime = t
 ): CharacterActor[] {
+	const seats = tableSeats();
 	const actors: CharacterActor[] = [];
 	const person = ( i: number ) => ({
 		gid: first + i,

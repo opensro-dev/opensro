@@ -1,3 +1,4 @@
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 dart-draw.ts - Black Gull board, hand socket and steel darts.
@@ -11,7 +12,6 @@ import { identity } from "@/engine/foundation/rendering/world-math";
 import { worldDelta } from "@/engine/foundation/world/world-space";
 import {
 	faceRadius,
-	focused,
 	closeView,
 	roomView,
 	scoringRadius,
@@ -21,7 +21,7 @@ import {
 	trajectory,
 	type DartsScene,
 	type Vector
-} from "../dart-scene";
+} from "@/engine/foundation/gameplay/dart-geometry";
 
 const material = { color: [ 1, 1, 1, 1 ] as const, alphaCutoff: .5, blend: false, doubleSided: true, unlit: true };
 /*
@@ -123,7 +123,7 @@ function matrix( stage: DartsScene, region: number, point: Vector, axis: Vector,
 createDartDraw
 ================
 */
-export function createDartDraw() {
+export function createDartDraw( harbour?: Harbour ) {
 	let board: GeometryDraw | undefined, texture: ImageDraw | undefined, owner: DartsScene | undefined;
 	let darts: GeometryDraw[] = [], side = -1;
 	function clear( gpu?: GeometryCommands | null, images?: ImageCommands | null ) {
@@ -150,7 +150,7 @@ export function createDartDraw() {
 				texture = images.upload( stage.image );
 				board = gpu.upload( face(), texture );
 			}
-			const view = focused ? closeView : roomView;
+			const view = harbour?.scene?.focused ? closeView : roomView;
 			board = gpu.updateInstances( board, matrix( stage, region, [ 0, view.lift, 0 ], [ 0, 0, 1 ], view.scale ) );
 			rows.push( board );
 			if ( side !== stage.player ) {

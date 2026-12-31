@@ -1,11 +1,9 @@
+import { createHarbour } from "@/engine/foundation/gameplay/harbour";
 import { servings, serveMatrices, placeDish } from "./serving";
-import { serviceFrame, shiftTime } from "../table-service";
-import { served } from "../dining";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type { GeometryCommands, GeometryDraw } from "./internal/gpu-contract";
-import { utensils, diningControl } from "@/engine/foundation/animation/tavern-dining";
 import { placement } from "@/engine/foundation/rendering/world-math";
-import { scaleBasis } from "./characters/attachment-basis";
+import { scaleBasis } from "@/engine/foundation/rendering/world-math";
 
 // The service rig carries the tray 2.62–2.85 units forward, between both palms.
 // A socket from an earlier actor snapshot can trail a turning or walking server.
@@ -39,7 +37,8 @@ function heldTray(
 	return tray;
 }
 
-export function createDiningDraw() {
+export function createDiningDraw( harbour = createHarbour() ) {
+	const { serviceFrame, shiftTime, served, meals: { diningControl } } = harbour;
 	const draws = new Map<number, GeometryDraw[]>();
 	function clear( gpu?: GeometryCommands | null ) {
 		for ( const row of draws.values() ) for ( const draw of row ) gpu?.release( draw );
@@ -76,7 +75,9 @@ export function createDiningDraw() {
 						} );}
 					continue;
 				}
-				if ( !utensils.length || (actor.clip !== "inn-bench" && actor.clip !== "inn-cushion") ) continue;
+				if ( !harbour.meals.utensils.length || (actor.clip !== "inn-bench" && actor.clip !== "inn-cushion") ) {
+					continue;
+				}
 				live.add( actor.gid );
 				const t = actor.time, drink = t >= 4.4 && t < 6.8;
 				if ( !drink && (t < 1.27 || t >= 3.5) ) continue;
@@ -92,7 +93,7 @@ export function createDiningDraw() {
 				scaleBasis( matrix, actor.scale );
 				let parts = draws.get( actor.gid );
 				if ( !parts ) {
-					parts = utensils.map( g => gpu.upload( g ) );
+					parts = harbour.meals.utensils.map( g => gpu.upload( g ) );
 					draws.set( actor.gid, parts );
 				}
 				function show( i: number ) {

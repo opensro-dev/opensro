@@ -17,11 +17,12 @@ test("Bram explains the harbour and Kali offers match advice without spoiling he
 	function follow( gid, key, expected ) {
 		assert.ok( talk.choose( gid, "npc-inn:" + key ) );
 		const page = talk.page( gid );
+		assert.ok( page );
 		assert.match( page.prompt, expected );
 		assert.doesNotMatch( JSON.stringify( page ), /69|invitation/i );
 	}
 	talk.observe( BRAM );
-	follow( BRAM, "ferry", /four.*500 gold.*free/ );
+	follow( BRAM, "ferry", /four.*500 gold.*250 per launch.*100 gold/ );
 	follow( BRAM, "crew", /Board.*captain/ );
 	follow( BRAM, "dock", /Dock at Black Gull.*ten.*Walk ashore/ );
 	follow( BRAM, "tally", /watchman/ );

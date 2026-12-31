@@ -6,7 +6,7 @@ walkable deck and helm all use the same local coordinates. +Z is the bow.
 */
 import type { Geometry } from "@/engine/contracts/geometry";
 import { MASTS, WHEEL_Z, deckWidth, deckHeight } from "@/engine/foundation/gameplay/ship-deck";
-import { berthIndex, berths } from "@/engine/foundation/gameplay/tavern-walk";
+import { berthIndex, berths as berthPositions } from "@/engine/foundation/gameplay/tavern-walk";
 import { regionRelativeXZ } from "@/engine/foundation/world/world-space";
 import { shipMesh, type Point, type ShipMesh } from "./ship-mesh";
 import { multiply } from "@/engine/foundation/math/pose-math";
@@ -144,6 +144,7 @@ export function gangwayTransforms(
 	boats: readonly Parameters<typeof shipTransform>[0][],
 	origin: number
 ) {
+	const berths = berthPositions();
 	const transforms = new Float32Array( berths.length * 32 );
 	const k = Math.SQRT1_2;
 	for ( const [i, berth] of berths.entries() ) {

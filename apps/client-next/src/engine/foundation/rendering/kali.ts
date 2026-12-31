@@ -178,7 +178,6 @@ function settleTrack( side: number ) {
 		return samples[k]! + (samples[k + 1]! - samples[k]!) * (frame - k);
 	};
 }
-const leftMotion = settleTrack( 1 ), rightMotion = settleTrack( -1 );
 
 // Pull in the rib walls below the armpits. Use the original garment depth
 // to distinguish the sides from the bust, before sculpting the front.
@@ -211,14 +210,21 @@ function fitRibs( positions: number[] | Float32Array, normals: number[] | Float3
 
 // NPC_RM_YOUNGWOMAN1 carries a long-handled prop, split over two materials.
 // Leave the hand and every other accessory on the original skeleton.
-export function kaliGarment( original: Geometry, p: number, data?: ArrayBuffer, performing = true, playing = false ) {
+export function kaliGarment(
+	original: Geometry,
+	p: number,
+	data?: ArrayBuffer,
+	performing = true,
+	playing = false,
+	pipaCurl?: ( time: number, part: number, digit: number ) => number | undefined
+) {
 	const g = kaliDetail( original, p, data ), base = original.positions.length / 3, stride = g === original ? 3 : 48;
 	const cloth = silkCache( data );
 	const body = garment( original, p, g, base, stride, performing, cloth, playing );
 	if ( g === original || !cloth || (p !== 2 && p !== 3) ) return body;
 	// The loader reverses each child triangle when mirroring the GLB root.
 	const mirrored = g.indices[17] === original.indices[2];
-	return attachHand( body.mesh, p, cloth.hands, mirrored, performing, body.step, playing ) ?? body;
+	return attachHand( body.mesh, p, cloth.hands, mirrored, performing, body.step, playing, pipaCurl ) ?? body;
 }
 function garment(
 	original: Geometry,
@@ -230,6 +236,7 @@ function garment(
 	cloth: ReturnType<typeof silkCache>,
 	playing: boolean
 ) {
+	const leftMotion = settleTrack( 1 ), rightMotion = settleTrack( -1 );
 	const delta = new Float32Array( 3 );
 	const { positions: src, indices: idx, uvs: uv } = g, n = src.length / 3;
 	if ( (p === 1 && base === 73) || (p === 3 && base === 343) ) {

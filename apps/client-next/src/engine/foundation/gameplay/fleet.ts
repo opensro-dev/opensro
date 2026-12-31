@@ -54,8 +54,38 @@ export function createFleet() {
 	let ships: Vessel[] = [], goals: Vessel[] = [], last = 0;
 	const decoder = new TextDecoder();
 	function receive( payload: Uint8Array ) {
-		const rows = JSON.parse( decoder.decode( payload ) ) as Vessel[];
-		if ( !Array.isArray( rows ) ) throw Error( "Invalid fleet" );
+		const data = new DataView( payload.buffer, payload.byteOffset, payload.byteLength );
+		let at = 0;
+		function short() {
+			const value = data.getUint16( at, true );
+			at += 2;
+			return value;
+		}
+		function gid() {
+			const value = data.getUint32( at, true );
+			at += 4;
+			return value;
+		}
+		function coordinate() {
+			const value = data.getFloat32( at, true );
+			at += 4;
+			if ( !Number.isFinite( value ) ) throw Error( "Invalid fleet pose" );
+			return value;
+		}
+		const rows: Omit<Vessel, "yaw">[] = [];
+		for ( let n = short(); n > 0; n-- ) {
+			const id = gid(), size = short();
+			const name = decoder.decode( payload.subarray( at, at + size ) );
+			at += size;
+			const pose = { regionId: short(), x: coordinate(), y: coordinate(), z: coordinate(), angle: short() };
+			const flags = short(), crew: Member[] = [];
+			for ( let j = flags & 32767; j > 0; j-- ) {
+				const member = gid(), x = short() << 16 >> 16, z = short() << 16 >> 16, state = short();
+				crew.push( { gid: member, x, z, facing: (state & 255) * Math.PI / 128, walking: !!(state & 256) } );
+			}
+			rows.push( { gid: id, name, pose, board: !!(flags & 32768), crew } );
+		}
+		if ( at !== payload.byteLength ) throw Error( "Invalid fleet payload" );
 		goals = rows.map( row => ({ ...row, yaw: characterHeadingYaw( row.pose.angle ) }) );
 		ships = goals.map( goal => ships.find( s => s.gid === goal.gid ) ?? goal );
 	}

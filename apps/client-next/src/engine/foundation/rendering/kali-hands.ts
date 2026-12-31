@@ -1,5 +1,4 @@
 import type { Geometry } from "@/engine/contracts/geometry";
-import { pipaCurl } from "../animation/kali-pipa";
 import { phase } from "../animation/kali-motion";
 
 // Five Blender poses per digit in bind space. The regular wrist palette
@@ -11,7 +10,8 @@ export function attachHand(
 	mirrored: boolean,
 	performing: boolean,
 	bodyStep?: ( t: number, offset?: readonly [number, number] ) => Float32Array,
-	playing = false
+	playing = false,
+	pipaCurl?: ( time: number, part: number, digit: number ) => number | undefined
 ) {
 	if ( !mesh.normals || !mesh.uvs || !mesh.weights || !mesh.joints || bytes.length < 4 ) return;
 	const view = new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength );
@@ -93,7 +93,7 @@ export function attachHand(
 			if ( bodyStep ) positions.set( bodyStep( t, offset ) );
 			for ( let d = 1; d <= 5; d++ ) {
 				if ( playing ) {
-					curls[d] = 4 * (pipaCurl( t, part, d ) ?? .2);
+					curls[d] = 4 * (pipaCurl?.( t, part, d ) ?? .2);
 					continue;
 				}
 				const u = t - (part === 2 ? .18 : 0) - delays[d]!;

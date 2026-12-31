@@ -9,6 +9,7 @@ package action
 import (
 	"encoding/json"
 	"math"
+	"sort"
 	"sync/atomic"
 
 	"opensro.online/server/internal/domain"
@@ -30,6 +31,9 @@ const (
 )
 
 type boatFleet struct {
+	emptySince   map[uint32]int64
+	demandUntil  int64
+	retryAfter   map[uint32]int64
 	traffic      atomic.Pointer[[]harbourShip]
 	reservations [len(simulation.Berths)]reservation
 	voice        tableVoice
@@ -38,7 +42,7 @@ type boatFleet struct {
 	captains     map[uint32]*enterworld.Character
 	steps        map[uint32]deckStep
 	missing      map[uint32]int64
-	viewers      map[int64]bool
+	viewers      map[int64]fleetView
 	updated      int64
 }
 
@@ -167,7 +171,7 @@ func (rt *Runtime) boardShip(division string, c *enterworld.Character, gid uint3
 	if !wet || math.Abs(h-to.Y) >= 2 || !canBoard(from, to, owner) || from.RegionID&0x8000 != 0 {
 		return portalFailure(2)
 	}
-	if c.NativeTeleportMode != 0 || rt.characterRiding(division, c) || rt.hasOpenSkillCast(division, c.Name) || rt.hasSummonedTransportCOS(c) || rt.liveWorld(simulation.WorldKey(division, c.Name), c, now).Sitting {
+	if !rt.mayTransfer(division, c) || rt.liveWorld(simulation.WorldKey(division, c.Name), c, now).Sitting {
 		return portalFailure(0x14)
 	}
 	return rt.transferPassenger(division, c, to, worldSpawnFromMission(from), gid, owner.World.BoatVoyage)
@@ -199,7 +203,11 @@ func (rt *Runtime) transferPassenger(division string, c *enterworld.Character, t
 		delete(f.steps, gid)
 	}
 	delete(f.missing, gid)
-	return OpResult{Frames: []wire.Frame{{Opcode: passengerOpcode, Payload: body}}, Broadcast: []wire.Frame{sourceCorrectionFrame(c, to)}}
+	frames := []wire.Frame{{Opcode: passengerOpcode, Payload: body}}
+	if captain != 0 {
+		frames = append(frames, goldFrame(c))
+	}
+	return OpResult{Frames: frames, Broadcast: []wire.Frame{sourceCorrectionFrame(c, to)}}
 }
 
 /*
@@ -224,7 +232,9 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 	}
 	diners, visitors := map[uint32]patron{}, map[uint32]int64{}
 	rooms, people, ids := map[uint32]int{}, map[uint32]dartPlayer{}, map[uint32]int64{}
+	previousCaptains := f.captains
 	f.captains = make(map[uint32]*enterworld.Character)
+	sessions := make(map[int64]string)
 	online := make(map[uint32]*enterworld.Character)
 	poses := make(map[uint32]simulation.Spawn)
 	var traffic []harbourShip
@@ -240,6 +250,7 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 		}
 		gid := enterworld.ObjectIDForCharacter(c)
 		online[gid] = c
+		sessions[c.ID] = v.SessionID
 		poses[gid] = v.World.LiveSpawnAt(now)
 		if p := poses[gid]; p.RegionID&0x8000 == 0 && enterworld.CharacterAlive(c) && (c.World.BoatDock == nil || c.World.BoatMooring != nil) {
 			x, z := simulation.InnLocal(p)
@@ -316,6 +327,21 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 		ships[gid] = &visibleBoat{GID: gid, Name: c.Name, Pose: p, Crew: []deckStep{}}
 	}
 
+	for gid := range f.emptySince {
+		if online[gid] == nil {
+			delete(f.emptySince, gid)
+		}
+	}
+	for gid, until := range f.retryAfter {
+		if until <= now {
+			delete(f.retryAfter, gid)
+		}
+	}
+	for gid, captain := range previousCaptains {
+		if online[gid] == nil && captain.World != nil && captain.World.BoatDock != nil {
+			rt.holdSavedBerth(division, captain, now)
+		}
+	}
 	for gid := range f.steps {
 		if online[gid] == nil || online[gid].World.BoatDock == nil {
 			delete(f.steps, gid)
@@ -341,7 +367,8 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 					f.missing[gid] = now
 				}
 				if now-f.missing[gid] >= 5000 {
-					result := rt.boatTravel(division, c, gid, nil)
+					// Recovery is server initiated and cannot strand a passenger far from home.
+					result := rt.transferPassenger(division, c, missionSpawnFromWorld(c.World.BoatDock, simulation.Spawn{}), nil, 0, 0)
 					out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: simFrames(result.Frames)}, simulation.DivisionFrames{DivisionID: division, SourceGID: gid, ExceptCharacterID: c.ID, Frames: simFrames(result.Broadcast)})
 					delete(f.missing, gid)
 				}
@@ -375,7 +402,17 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 	// are attached, including those still on board while the owner is ashore.
 	for id, ship := range ships {
 		c := f.captains[id]
-		if len(ship.Crew) != 0 || c.World.BoatMooring == nil || now-c.World.BoatVoyage < voyageHourMs {
+		if len(ship.Crew) != 0 || c.World.BoatMooring == nil {
+			delete(f.emptySince, id)
+			continue
+		}
+		if f.emptySince == nil {
+			f.emptySince = make(map[uint32]int64)
+		}
+		if f.emptySince[id] == 0 {
+			f.emptySince[id] = now
+		}
+		if now-c.World.BoatVoyage < voyageHourMs && !(now < f.demandUntil && now-f.emptySince[id] >= 300000) {
 			continue
 		}
 		if rt.deps.Update(c, "boat-travel", func() bool {
@@ -384,6 +421,8 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 			c.World.BoatVoyage = 0
 			return true
 		}) {
+			delete(f.emptySince, id)
+			f.demandUntil = 0
 			delete(f.captains, id)
 			delete(ships, id)
 			delete(f.steps, id)
@@ -396,38 +435,50 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 		}
 	}
 	f.traffic.Store(&active)
-	viewers := make(map[int64]bool)
-	for gid, c := range online {
-		nearby := []visibleBoat{}
-		for owner, ship := range ships {
-			if simulation.WorldDistance2D(poses[gid], ship.Pose) > shipSight {
+	// Tavern updates still run in an empty harbour. Skip all ship interest work.
+	if len(ships) > 0 || len(f.viewers) > 0 {
+		owners := make([]uint32, 0, len(ships))
+		for id, s := range ships {
+			owners = append(owners, id)
+			sort.Slice(s.Crew, func(i, j int) bool { return s.Crew[i].GID < s.Crew[j].GID })
+		}
+		sort.Slice(owners, func(i, j int) bool { return owners[i] < owners[j] })
+		viewers := make(map[int64]fleetView)
+		for gid, c := range online {
+			nearby := []visibleBoat{}
+			for _, owner := range owners {
+				ship := ships[owner]
+				if simulation.WorldDistance2D(poses[gid], ship.Pose) > shipSight {
+					continue
+				}
+				row := *ship
+				row.Board = c.World.BoatDock == nil && canBoard(poses[gid], ship.Pose, f.captains[owner])
+				if parked(ship.Pose) && c.World.BoatDock == nil {
+					row.Board = true
+				}
+				if owner == gid && c.World.BoatMooring != nil {
+					row.Board = parked(ship.Pose)
+				}
+				nearby = append(nearby, row)
+			}
+			prev, seen := f.viewers[c.ID]
+			if len(nearby) == 0 && !seen {
 				continue
 			}
-			row := *ship
-			row.Board = c.World.BoatDock == nil && canBoard(poses[gid], ship.Pose, f.captains[owner])
-			if parked(ship.Pose) && c.World.BoatDock == nil {
-				row.Board = true
+			cur := fleetView{session: sessions[c.ID], ships: nearby}
+			if len(nearby) > 0 {
+				viewers[c.ID] = cur
 			}
-			if owner == gid && c.World.BoatMooring != nil {
-				row.Board = parked(ship.Pose)
+			if seen && prev.same(cur) {
+				continue
 			}
-			nearby = append(nearby, row)
+			out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: []simulation.Frame{{Opcode: fleetOpcode, Payload: fleetPacket(nearby)}}})
 		}
-		if len(nearby) == 0 && !f.viewers[c.ID] {
-			continue
-		}
-		if len(nearby) > 0 {
-			viewers[c.ID] = true
-		}
-		body, err := json.Marshal(nearby)
-		if err == nil {
-			out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: []simulation.Frame{{Opcode: fleetOpcode, Payload: body}}})
-		}
+		f.viewers = viewers
 	}
 	out = append(out, f.voice.flush(division, now, diners)...)
 	out = append(out, f.service.publish(division, now, visitors, diners)...)
 	out = append(out, f.hall.publish(division, now, rooms, people, ids)...)
-	f.viewers = viewers
 	return out
 }
 
@@ -439,7 +490,7 @@ func parked(p simulation.Spawn) bool { return simulation.BerthIndex(p) >= 0 }
 // Switch coordinate frames at the starboard rail. No gate travel, loading
 // screen or new session. The next fleet snapshot confirms the change.
 func (rt *Runtime) crossPlank(division string, c *enterworld.Character, target uint32) {
-	if c.World == nil || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance || !enterworld.CharacterAlive(c) || rt.characterRiding(division, c) || rt.hasOpenSkillCast(division, c.Name) {
+	if c.World == nil || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance || !rt.mayTransfer(division, c) {
 		return
 	}
 	key := simulation.WorldKey(division, c.Name)
@@ -514,6 +565,13 @@ func (rt *Runtime) moveBetweenDeckAndShore(division string, c *enterworld.Charac
 	key := simulation.WorldKey(division, c.Name)
 	now := rt.Now().UnixMilli()
 	return rt.deps.Update(c, "boat-travel", func() bool {
+		if captain != 0 && c.World.BoatCaptain == 0 {
+			if c.Gold == nil || *c.Gold < passengerFare {
+				return false
+			}
+			balance := *c.Gold - passengerFare
+			c.Gold = &balance
+		}
 		state := rt.Worlds.Update(key, func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
 			w.SettleLive(now)
 			w.Spawn = dest

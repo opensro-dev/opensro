@@ -3,7 +3,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const { boardChoices, boardProgress } = await import( "../../src/engine/runtime/platform/black-gull-darts.ts" );
 const a = { Name: "Host", GID: 1 }, b = { Name: "Guest", GID: 2 };
-const board = { People: [ a, b ], Room: 1, Game: null, Invite: null };
+const board = {
+	Mine: { Name: a.Name, Best: 0, Wins: 0, Losses: 0, Secret: false, Finished: false },
+	Solo: null,
+	Pvp: null,
+	People: [ a, b ],
+	Room: 1,
+	Game: null,
+	Invite: null
+};
 test("Open 501 offers withdrawal to the host and a join action to the guest", () => {
 	assert.equal( boardChoices( board, 1 ).host, true );
 	const open = { ...board, Host: a };
@@ -18,7 +26,22 @@ test("Direct challenges are addressed and a live match cannot be joined", () => 
 	assert.equal( boardChoices( direct, 1 ).invited, undefined );
 	assert.deepEqual( boardChoices( direct, 2 ).invited, a );
 	assert.equal( boardChoices( direct, 2 ).host, false );
-	const live = boardChoices( { ...board, Game: { Players: [ a, b ], Result: "" } }, 3 );
+	const live = boardChoices( {
+		...board,
+		Game: {
+			Scores: [ 501, 501 ],
+			Legs: /** @type {[number,number]} */ ([ 0, 0 ]),
+			LegWon: false,
+			Turn: 0,
+			Count: 0,
+			Visit: 0,
+			Hits: null,
+			Serial: 0,
+			Thrower: 0,
+			Players: [ a, b ],
+			Result: ""
+		}
+	}, 3 );
 	assert.equal( live.host, false );
 	assert.equal( live.join, undefined );
 	assert.deepEqual( live.rivals, [] );
@@ -36,7 +59,9 @@ test("Diners can watch, but cannot take a turn or receive a challenge", () => {
 });
 
 test("501 shows a fresh visit after a two-dart checkout even if the winner opens again", () => {
+	/** @type {import("../../src/engine/foundation/gameplay/darts").Round} */
 	const game = {
+		Serial: 1,
 		Players: [ a, b ],
 		Turn: 1,
 		Count: 25,
@@ -45,7 +70,7 @@ test("501 shows a fresh visit after a two-dart checkout even if the winner opens
 		LegWon: true,
 		Thrower: 2,
 		Result: "",
-		Hits: [ { Label: "20" }, { Label: "D8" } ],
+		Hits: [ { X: 0, Y: 0, Points: 20, Label: "20" }, { X: 0, Y: 0, Points: 16, Label: "D8" } ],
 		Visit: 36
 	};
 	const winner = boardProgress( game, b.GID );
@@ -56,13 +81,21 @@ test("501 shows a fresh visit after a two-dart checkout even if the winner opens
 	const spectator = boardProgress( game, 3 );
 	assert.equal( spectator.transition, "Guest won leg 1" );
 	assert.equal( spectator.status, "Guest opens leg 2 · 3 left" );
-	const next = boardProgress( { ...game, LegWon: false, Count: 26, Hits: [ { Label: "20" } ], Visit: 20 }, 3 );
+	const next = boardProgress( {
+		...game,
+		LegWon: false,
+		Count: 26,
+		Hits: [ { X: 0, Y: 0, Points: 20, Label: "20" } ],
+		Visit: 20
+	}, 3 );
 	assert.equal( next.transition, "" );
 	assert.equal( next.remaining, 2 );
 });
 
 test("501 shows the deciding leg, preserves final results, and leaves solo visits unchanged", () => {
+	/** @type {import("../../src/engine/foundation/gameplay/darts").Round} */
 	const game = {
+		Serial: 1,
 		Players: [ a, b ],
 		Turn: 0,
 		Count: 53,
@@ -71,7 +104,7 @@ test("501 shows the deciding leg, preserves final results, and leaves solo visit
 		LegWon: true,
 		Thrower: 2,
 		Result: "",
-		Hits: [ { Label: "Bull" } ],
+		Hits: [ { X: 0, Y: 0, Points: 50, Label: "Bull" } ],
 		Visit: 50
 	};
 	const deciding = boardProgress( game, 3 );
@@ -80,7 +113,7 @@ test("501 shows the deciding leg, preserves final results, and leaves solo visit
 	assert.equal( deciding.status, "Host opens leg 3 · 3 left" );
 	for ( const legs of [ [ 2, 0 ], [ 2, 1 ] ] ) {
 		const result = "Host won " + legs.join( "-" );
-		const end = boardProgress( { ...game, Legs: legs, Scores: [ 0, 40 ], Result: result }, 3 );
+		const end = boardProgress( { ...game, Legs: [ legs[0], legs[1] ], Scores: [ 0, 40 ], Result: result }, 3 );
 		assert.equal( end.status, result );
 		assert.equal( end.transition, "" );
 		assert.equal( end.heading, legs[1] ? "501 · Deciding leg" : "501 · Leg 2 of 3" );

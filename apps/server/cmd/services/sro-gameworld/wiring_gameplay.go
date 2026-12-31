@@ -661,6 +661,7 @@ func newGameplayPlane(
 	if os.Getenv("SRO_FERRY_BOATS") == "1" {
 		deps.BoatSurface = water.BoatSurface
 		items.BoatSurface = water.BoatSurface
+		items.PrepareBoatLaunches()
 		movementRuntime.BoatSurface = water.BoatSurface
 		movementRuntime.ClearBerthLane = items.ClearBerthLane
 	}

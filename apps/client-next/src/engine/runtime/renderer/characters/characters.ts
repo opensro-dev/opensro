@@ -1,3 +1,4 @@
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -104,7 +105,7 @@ createOwners
 Every owner of the renderer's state, wired to the owners it reads.
 ================
 */
-function createOwners( random: PresentationRandom | undefined ) {
+function createOwners( random: PresentationRandom | undefined, harbour?: Harbour ) {
 	const hooks = createRenderHooks(), publication = createActorPublication();
 	// Per-clip and per-primitive-list pose charges: re-planning every assembly
 	// of a body when a clip is admitted reads each clip's key times and each
@@ -117,7 +118,7 @@ function createOwners( random: PresentationRandom | undefined ) {
 	// that fit the existing draw budget. Actor snapshots bound both arrays.
 	const rowStreams: RowStreams = {};
 	const batches = createCharacterBatches( hooks );
-	const models = createCharacterModels( { planCaches, batches, publication, materialClocks } );
+	const models = createCharacterModels( { planCaches, batches, publication, materialClocks }, harbour );
 	const poses = createCharacterPoses( models, planCaches, hooks );
 	const sockets = createGpuSockets( poses );
 	// The drawn actors' one persistent scene: every GPU subsystem's records.
@@ -129,6 +130,7 @@ function createOwners( random: PresentationRandom | undefined ) {
 	const plan = createBatchPlan( { models, batches, poses, emitters, frameActors, materialClocks, hooks } );
 	const rows = createCharacterRows( publication, poses, transforms, hooks );
 	const draws = createCharacterDraws( {
+		pipaCurl: harbour?.pipa.pipaCurl,
 		models,
 		batches,
 		plan,
@@ -186,8 +188,8 @@ read the doll's actor records (the player vanished with the inventory
 open).
 ================
 */
-export function createCharacters( random?: PresentationRandom, { world = true } = {} ) {
-	const owners = createOwners( random );
+export function createCharacters( random?: PresentationRandom, { world = true } = {}, harbour?: Harbour ) {
+	const owners = createOwners( random, harbour );
 	const { hooks, publication, materialClocks, deferred, hierarchy, rowStreams, batches, models } = owners;
 	const scene = owners.scene;
 	let pending = false;

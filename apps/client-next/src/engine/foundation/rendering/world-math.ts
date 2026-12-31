@@ -437,3 +437,14 @@ export function visibleFrustumBox(
 	}
 	return true;
 }
+
+/*
+================
+scaleBasis
+
+matrix's basis columns (not its translation) times scale.
+================
+*/
+export function scaleBasis( matrix: Float32Array, scale: number ) {
+	for ( let n = 0; n < 12; n++ ) matrix[n] = matrix[n]! * scale;
+}

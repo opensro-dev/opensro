@@ -1,3 +1,4 @@
+import { harbour } from "./harbour";
 /*
 ===========================================================================
 
@@ -227,7 +228,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			null :
 			gid;
 	};
-	const renderer = own( createRenderer( canvas, random, audio.enqueue, diagnostics ) );
+	const renderer = own( createRenderer( canvas, random, audio.enqueue, diagnostics, harbour ) );
 	// Port-only: the asset owner learns the device's texture features once,
 	// to serve re-encoded textures where BC is missing (texture-variants.ts).
 	void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
@@ -366,6 +367,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	);
 	const ui = own(
 		createUi( {
+			harbour,
 			assets,
 			commands: sessionCommand,
 			publish: renderer.setUi,
@@ -485,7 +487,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		presentCursor: cursor => platform.presentWorldCursor( cursor ),
 		pointerMoved: point => frontend.pointer( point )
 	} );
-	const world = own( createWorldStream( assets, renderer, origin, random ) );
+	const world = own( createWorldStream( assets, renderer, origin, random, harbour ) );
 	const navigation = own(
 		createNavigationStream(
 			assets,
@@ -501,6 +503,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	} );
 	const characters = own(
 		createCharacterPresentation( {
+			harbour,
 			assets,
 			renderer,
 			origin,

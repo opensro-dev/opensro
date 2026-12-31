@@ -1,3 +1,4 @@
+import { createHarbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -16,8 +17,6 @@ itself (BUG-070); the GPU half waits for the next visible frame.
 
 ===========================================================================
 */
-import { withDining } from "@/engine/foundation/animation/tavern-dining";
-import { withPipa } from "@/engine/foundation/animation/kali-pipa";
 import { withSilkMotion } from "@/engine/foundation/animation/kali-motion";
 import { withDartThrow } from "@/engine/foundation/animation/dart-throw";
 import type { CharacterActor, CharacterAttachment, CharacterModel } from "@/engine/contracts/character";
@@ -82,7 +81,8 @@ export type ModelPorts = {
 createCharacterModels
 ================
 */
-export function createCharacterModels( ports: ModelPorts ) {
+export function createCharacterModels( ports: ModelPorts, harbour = createHarbour() ) {
+	const { meals: { withDining }, pipa: { withPipa } } = harbour;
 	const { planCaches, batches, publication, materialClocks } = ports;
 	const models = new Map<string, ModelResource>();
 	const textures = new Map<WorldTexture, ImageDraw>();

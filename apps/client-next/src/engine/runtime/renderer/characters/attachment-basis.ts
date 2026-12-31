@@ -300,13 +300,4 @@ export function setBasis( matrix: Float32Array, basis: ArrayLike<number> ) {
 	}
 }
 
-/*
-================
-scaleBasis
-
-matrix's basis columns (not its translation) times scale.
-================
-*/
-export function scaleBasis( matrix: Float32Array, scale: number ) {
-	for ( let n = 0; n < TRANSLATION; n++ ) matrix[n] = matrix[n]! * scale;
-}
+export { scaleBasis } from "@/engine/foundation/rendering/world-math";

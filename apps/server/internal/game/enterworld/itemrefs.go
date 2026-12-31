@@ -89,11 +89,7 @@ ItemRefByCodename implements ItemRefSource.
 */
 func (t *TextdataItems) ItemRefByCodename(codename string) (*ItemRef, bool) {
 	if strings.HasPrefix(codename, TavernPrefix) {
-		for _, d := range TavernMenu {
-			if codename == TavernPrefix+d.Code {
-				return t.dish(d)
-			}
-		}
+		return t.menuItem(codename)
 	}
 	t.once.Do(t.load)
 	if t.archive != nil {

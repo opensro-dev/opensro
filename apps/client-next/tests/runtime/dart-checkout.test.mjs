@@ -32,7 +32,16 @@ test("Black Gull shows the shortest legal finish within the remaining throws", (
 });
 test("the public board offers joining to other players and cancellation only to its host", () => {
 	const a = { GID: 11, Name: "Kresko" }, b = { GID: 12, Name: "Deckhand" }, c = { GID: 13, Name: "Patron" };
-	const room = { People: [ a, b, c ], Game: null, Invite: null, Host: null };
+	const room = {
+		Mine: { Name: a.Name, Best: 0, Wins: 0, Losses: 0, Secret: false, Finished: false },
+		Solo: null,
+		Pvp: null,
+		Room: 1,
+		People: [ a, b, c ],
+		Game: null,
+		Invite: null,
+		Host: null
+	};
 	const menu = boardChoices( room, a.GID );
 	assert.equal( menu.host, true );
 	assert.equal( menu.solo, true );
@@ -49,9 +58,39 @@ test("the public board offers joining to other players and cancellation only to 
 	assert.equal( boardChoices( challenge, a.GID ).invited, b );
 	assert.equal( boardChoices( challenge, c.GID ).invited, undefined );
 	assert.equal( boardChoices( challenge, c.GID ).host, false );
-	const solo = { ...room, Game: { Players: [ a ], Result: "" } };
+	const solo = {
+		...room,
+		Game: {
+			Scores: [ 501, 501 ],
+			Legs: /** @type {[number,number]} */ ([ 0, 0 ]),
+			LegWon: false,
+			Turn: 0,
+			Count: 0,
+			Visit: 0,
+			Hits: null,
+			Serial: 0,
+			Thrower: 0,
+			Players: [ a ],
+			Result: ""
+		}
+	};
 	assert.deepEqual( boardChoices( solo, c.GID ).rivals, [ a ] );
-	const occupied = { ...room, Game: { Players: [ a, b ], Result: "" } };
+	const occupied = {
+		...room,
+		Game: {
+			Scores: [ 501, 501 ],
+			Legs: /** @type {[number,number]} */ ([ 0, 0 ]),
+			LegWon: false,
+			Turn: 0,
+			Count: 0,
+			Visit: 0,
+			Hits: null,
+			Serial: 0,
+			Thrower: 0,
+			Players: [ a, b ],
+			Result: ""
+		}
+	};
 	assert.deepEqual( boardChoices( occupied, c.GID ).rivals, [] );
 	assert.equal( boardChoices( occupied, c.GID ).host, false );
 	assert.ok( boardChoices( { ...occupied, Game: { ...occupied.Game, Result: "Won" } }, c.GID ).host );

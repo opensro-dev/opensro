@@ -4,9 +4,10 @@ import type { WorldViewSnapshot } from "@/engine/contracts/runtime";
 import type { UiRect } from "@/engine/contracts/ui";
 import { regionRelativeXZ, worldDelta } from "@/engine/foundation/world/world-space";
 import { innPoint, roomAt, innLocal, pierAt, berthIndex } from "@/engine/foundation/gameplay/tavern-walk";
-import { seats, guestSeats, nearestSeat, dishes } from "@/engine/foundation/gameplay/tavern-dining";
+import { tableSeats, guestSeats, nearestSeat, dishes } from "@/engine/foundation/gameplay/tavern-dining";
+const seats = tableSeats();
 import { service } from "@/engine/foundation/gameplay/tavern-crowd";
-import { serviceFrame, shiftTime, ticketFor, menu } from "../table-service";
+import { ticketFor, menu, createService } from "@/engine/foundation/gameplay/table-service";
 
 export function screenPoint(
 	p: Pick<Pose, "regionId" | "x" | "y" | "z">,
@@ -34,7 +35,7 @@ export function boardable( game: GameplayState ) {
 		if ( slot >= 0 && (!pierAt( p ) || innLocal( p ).z < (s.gid === game.localGid ? -3 : 32)) ) return [];
 		const local = innLocal( s.pose );
 		const point = slot >= 0 ? innPoint( local.x, local.z - 17, 78 ) : s.pose;
-		const name = s.gid === game.localGid ? "Return to ship" : "Board " + s.name;
+		const name = s.gid === game.localGid ? "Return to ship" : "Board " + s.name + " (100 gold)";
 		return [ {
 			id: "boat-board:" + s.gid,
 			label: slot < 0 ? name : name + "  (" + (slot + 1) + ")",
@@ -53,7 +54,8 @@ export function innMarkers(
 	h: number,
 	invited: boolean,
 	now: number,
-	ships = boardable( game )
+	ships = boardable( game ),
+	{ serviceFrame, shiftTime } = createService()
 ) {
 	const markers: { id: string; label: string; rect: UiRect; body?: UiRect; }[] = [];
 	const p = game.pose, room = roomAt( p );

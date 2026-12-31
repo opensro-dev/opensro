@@ -1,7 +1,10 @@
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { berths, innPoint, innLocal, landingAt } = await import( "../../src/engine/foundation/gameplay/tavern-walk.ts" );
+const { berths: berthPositions, innPoint, innLocal, landingAt } = await import(
+	"../../src/engine/foundation/gameplay/tavern-walk.ts"
+);
+const berths = berthPositions();
 const { gangwayTransforms, shipTransform } = await import( "../../src/engine/foundation/rendering/ferry-boat.ts" );
 const { regionRelativeXZ } = await import( "../../src/engine/foundation/world/world-space.ts" );
 

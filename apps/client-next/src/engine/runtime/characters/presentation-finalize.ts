@@ -1,3 +1,5 @@
+import { createHarbour } from "@/engine/foundation/gameplay/harbour";
+import { atOche } from "@/engine/foundation/gameplay/dart-geometry";
 /*
 ===========================================================================
 
@@ -8,14 +10,7 @@ The shared output owner retains the camera target and fade between frames.
 
 ===========================================================================
 */
-import { diners, tableActor } from "../dining";
-import { pipaTime } from "@/engine/foundation/animation/kali-pipa";
-import { performanceStart, residentDetail, residentSilks, silkTouch } from "../kali-scene";
-import { syncBoard } from "../dart-session";
-import { match as darts, atOche, focused } from "../dart-scene";
-import { syncService, serviceFrame, shiftTime } from "../table-service";
 import { tavernCrowd, houseTime } from "@/engine/foundation/gameplay/tavern-crowd";
-import { diningReady } from "@/engine/foundation/animation/tavern-dining";
 import { roomAt, innLocal } from "@/engine/foundation/gameplay/tavern-walk";
 import { shipPose } from "@/engine/foundation/gameplay/ship-deck";
 import type { ActorClocks, CharacterActor, CharacterSlots } from "@/engine/contracts/character";
@@ -562,8 +557,19 @@ export function publishCharacters(
 	frame: PortraitFrame,
 	output: Pick<PresentationOutput, "displayed" | "displayedClocks">,
 	published: PortraitCatalog,
-	bindings: PortraitBindings
+	bindings: PortraitBindings,
+	harbour = createHarbour()
 ) {
+	const {
+		scene,
+		diners,
+		tableActor,
+		syncService,
+		serviceFrame,
+		shiftTime,
+		meals: { diningReady },
+		pipa: { pipaTime }
+	} = harbour;
 	const { local, gameplay, next, seconds, blindHeld, reservedActors, spectating } = frame;
 	const { catalog, dress, manifest } = published;
 	const { renderer, resources, mallPreview, costumeDoll, portraitEmission } = bindings;
@@ -719,12 +725,13 @@ export function publishCharacters(
 	// alone; any other actor is validated and copied in full. A steady
 	// character is its kept actor again, its clocks in the frame's table.
 	const { clocks, republish } = frame;
-	syncBoard(
+	scene?.syncBoard(
 		gameplay?.boat === 1 && gameplay.darts?.Room === roomAt( gameplay.pose ) ? gameplay.darts : undefined,
 		performance.now(),
 		gameplay?.localGid
 	);
 	const mealTime = performance.now() / 1000;
+	const { performanceStart, match: darts, focused, residentSilks } = scene ?? {};
 	const dining = diners(
 		frame.entities ?? [],
 		local?.gid,
@@ -734,7 +741,7 @@ export function publishCharacters(
 		mealTime
 	);
 	for ( const resident of next.values() ) {
-		const detail = resident.gid === 289602 && visitor ? residentDetail() : undefined;
+		const detail = resident.gid === 289602 && visitor ? scene?.residentDetail() : undefined;
 		const actor = detail ?
 			Object.freeze( { ...resident, kaliDetail: detail, kaliTextures: residentSilks } ) :
 			resident;
@@ -748,7 +755,7 @@ export function publishCharacters(
 						...actor,
 						pose: { ...actor.pose, yaw: radians( -Math.PI / 4 ) },
 						clip: "kali-silk",
-						silkOffset: silkTouch.sample( performance.now() / 1000 ),
+						silkOffset: scene?.silkTouch.sample( performance.now() / 1000 ),
 						// Balance the lantern fill across the frontal pose.
 						pointLight: {
 							pose: {

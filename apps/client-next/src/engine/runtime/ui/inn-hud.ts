@@ -1,7 +1,4 @@
-import { invited as kaliInvited } from "../dart-session";
-import { meetKali } from "../kali-scene";
 import { roomAt, innLocal, parked, pierAt } from "@/engine/foundation/gameplay/tavern-walk";
-import { finishingMeal } from "../dining";
 import { npcGid } from "@/engine/foundation/gameplay/npc-dialogue";
 import { badgePath } from "./inn-badges";
 import { boardable, innMarkers, diningPage } from "./inn-interactions";
@@ -44,11 +41,11 @@ export function createInnHud(
 			sound( "open" );
 			return true;
 		}
-		if ( id === "inn-show" && kaliInvited ) {
+		if ( id === "inn-show" && !!ports.harbour?.scene?.invited ) {
 			innDialog = undefined;
 			if ( view?.gameplay?.npcConversation?.phase === "menu" ) sendGameplay( { kind: "npc-close" } );
 			invalidate();
-			meetKali( true );
+			ports.harbour?.scene?.meetKali( true );
 			return true;
 		}
 		if (
@@ -102,7 +99,7 @@ export function createInnHud(
 			const game = view.gameplay, ref = Number( id.slice( 9 ) );
 			const row = game?.inventory.find( item => item.slot >= 13 && item.refObjId === ref && item.quantity > 0 );
 			if (
-				row && game?.pose && !finishingMeal( game.localGid, performance.now() / 1000 ) &&
+				row && game?.pose && !ports.harbour?.finishingMeal( game.localGid, performance.now() / 1000 ) &&
 				nearestSeat( game.pose ) >= 0 && dishes.some( d => d.id === ref ) &&
 				view.entities.some( e => e.gid === game.localGid && e.movementMode === 4 ) && !game.inventoryPending
 			) {
@@ -171,7 +168,7 @@ export function createInnHud(
 			!house?.pose ||
 			(!roomAt( house.pose ) && !pierAt( house.pose ) && !house.ships?.some( s => s.board )) ||
 			inn && inn.phase !== "closed" ||
-			innDialog === "kali" && !kaliInvited
+			innDialog === "kali" && !!!ports.harbour?.scene?.invited
 		) {
 			if ( innDialog ) {
 				innDialog = undefined;
@@ -209,9 +206,10 @@ export function createInnHud(
 					snapshot,
 					w,
 					h,
-					kaliInvited,
+					!!ports.harbour?.scene?.invited,
 					performance.now() / 1000,
-					ships
+					ships,
+					ports.harbour
 				);
 				if ( ships[0] && !markers.some( m => m.id.startsWith( "boat-board:" ) ) ) {
 					button( ships[0].id, ships[0].label, Math.floor( w / 2 ) - 104, 56, 208 );

@@ -1,3 +1,4 @@
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -42,6 +43,7 @@ The owners a batch's draws are built from.
 ================
 */
 export type DrawPorts = {
+	pipaCurl?: Harbour["pipa"]["pipaCurl"];
 	models: CharacterModels;
 	batches: CharacterBatches;
 	plan: BatchPlan;
@@ -66,7 +68,17 @@ createCharacterDraws
 export function createCharacterDraws( ports: DrawPorts ) {
 	const { models, batches, plan, poses, rows: rowWriter, emitters, ribbons, cloth, modifiers } = ports;
 	const { rowStreams, materialClocks, hooks, sockets, scene } = ports;
-	const mesh = createMeshDraws( { batches, rows: rowWriter, cloth, modifiers, rowStreams, hooks, scene, sockets } );
+	const mesh = createMeshDraws( {
+		pipaCurl: ports.pipaCurl,
+		batches,
+		rows: rowWriter,
+		cloth,
+		modifiers,
+		rowStreams,
+		hooks,
+		scene,
+		sockets
+	} );
 	const particles = createParticleDraws( { poses, emitters, sockets, hooks, modifiers, mesh } );
 	// A row's skeletal pose revision this frame (rowSample), undefined
 	// when it holds no pose.

@@ -1,3 +1,4 @@
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -58,6 +59,7 @@ streams' scratch, the frame probe and the actor scene's slots.
 ================
 */
 export type MeshDrawPorts = {
+	pipaCurl?: Harbour["pipa"]["pipaCurl"];
 	batches: CharacterBatches;
 	rows: CharacterRows;
 	cloth: CharacterCloth;
@@ -198,7 +200,8 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 				p,
 				rows[0].kaliDetail,
 				rows[0].clip === "kali-silk",
-				rows[0].clip === "kali-pipa"
+				rows[0].clip === "kali-pipa",
+				ports.pipaCurl
 			);
 			parts.set( p, part );
 			mesh = part.mesh;

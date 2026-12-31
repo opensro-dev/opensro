@@ -38,6 +38,8 @@ func TestBoatFerryTransaction(t *testing.T) {
 	rt.BoatSurface = func(p simulation.Spawn) (float64, bool) { return dock.Y - 10, p.X > dock.X+20 }
 	deps := rt.deps.(*enterworld.Deps)
 	deps.BoatSurface = rt.BoatSurface
+	rt.portals.links = map[[2]uint32]portalLink{{3, 4}: {}}
+	rt.PrepareBoatLaunches()
 	c.Gold = testInt64(499)
 	rt.HandlePortal(testDivision, c, hire)
 	if *c.Gold != 499 || c.World.BoatDock != nil {
@@ -74,7 +76,7 @@ func TestBoatFerryTransaction(t *testing.T) {
 		rt.NpcRoster[0].RefObjID = ref
 		rt.portals.sources[ref] = 3
 		rt.Selected.Set(testDivision, c.Name, 2001)
-		c.Gold = testInt64(0)
+		c.Gold = testInt64(ownerFare)
 		rt.HandlePortal(testDivision, c, hire)
 		if c.World.BoatDock == nil || *c.Gold != 0 || !c.World.BoatOwned {
 			t.Fatalf("owner launch failed at %d", ref)
@@ -109,6 +111,7 @@ func TestHarbourmasterAndOccupiedExpiry(t *testing.T) {
 	c.Gold = testInt64(1000)
 	dock := missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{})
 	rider := rebirthTestCharacter(20, 100)
+	rider.Gold = testInt64(1000)
 	rider.Name = "Shipmate"
 	rider.ID = 2
 	rider.World.Spawn = worldSpawnFromMission(gullPlank)

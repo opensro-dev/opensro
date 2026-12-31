@@ -1,8 +1,10 @@
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { seats } = await import( "../../src/engine/foundation/gameplay/tavern-dining.ts" );
-const { syncService, serviceFrame, ticketFor } = await import( "../../src/engine/runtime/table-service.ts" );
+const { tableSeats } = await import( "../../src/engine/foundation/gameplay/tavern-dining.ts" );
+const seats = tableSeats();
+const { createService, ticketFor } = await import( "../../src/engine/foundation/gameplay/table-service.ts" );
+const { syncService, serviceFrame } = createService();
 const trip = {
 	Start: 10000,
 	Due: 15000,

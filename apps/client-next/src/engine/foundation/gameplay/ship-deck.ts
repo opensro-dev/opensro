@@ -13,7 +13,7 @@ import { normalizeRegionXZ, regionRelativeXZ, worldDelta } from "@/engine/founda
 
 export const DECK_HEIGHT = 28;
 export const HELM_Z = -141;
-export const WHEEL_Z = HELM_Z + 8;
+export const WHEEL_Z = -133;
 export const MASTS = [ -191, -69, 12, 95, 184 ] as const;
 export const FRAMES = [ [ -200, 45 ], [ -160, 54 ], [ -90, 59 ], [ 0, 60 ], [ 90, 56 ], [ 145, 48 ], [ 185, 32 ], [
 	210,
@@ -54,15 +54,22 @@ export function deckWidth( z: number ) {
 
 // Leave space for the actor's shoulders around the furniture.
 const obstacles = [
-	...MASTS.map( z => ({ x: 0, z, w: 10, d: 10 }) ),
-	...[ -39, 39 ].flatMap( x => [ 122, -26 ].map( z => ({ x, z, w: 10, d: 10 }) ) ),
+	{ x: 0, z: -191, w: 10, d: 10 },
+	{ x: 0, z: -69, w: 10, d: 10 },
+	{ x: 0, z: 12, w: 10, d: 10 },
+	{ x: 0, z: 95, w: 10, d: 10 },
+	{ x: 0, z: 184, w: 10, d: 10 },
+	{ x: -39, z: 122, w: 10, d: 10 },
+	{ x: -39, z: -26, w: 10, d: 10 },
+	{ x: 39, z: 122, w: 10, d: 10 },
+	{ x: 39, z: -26, w: 10, d: 10 },
 	{ x: 0, z: -167, w: 30, d: 20 },
 	// The two gaps alongside the bulkhead line up with the stair runs.
 	{ x: 0, z: -109, w: 30, d: 17 },
 	{ x: -53, z: -109, w: 13, d: 17 },
 	{ x: 53, z: -109, w: 13, d: 17 },
-	{ x: 0, z: WHEEL_Z, w: 10, d: 5 }
-];
+	{ x: 0, z: -133, w: 10, d: 5 }
+] as const;
 
 /*
 ================
@@ -337,7 +344,7 @@ export function gangwayPose( p: Pose, ships: readonly Vessel[] | undefined, seco
 	if ( p.y !== 78 || !ships?.length ) return p;
 	const k = Math.SQRT1_2;
 	for ( const ship of ships ) {
-		const berth = berths[berthIndex( ship.pose )];
+		const berth = berths()[berthIndex( ship.pose )];
 		const yaw = ship.yaw - Math.PI / 4;
 		if ( !berth || Math.cos( yaw ) <= .9998 ) continue;
 		const [dx, dz] = worldDelta( berth, p );

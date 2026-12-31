@@ -1,3 +1,4 @@
+import { createHarbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -5,11 +6,8 @@ renderer.ts - GPU resource lifetime and ordered scene, character and UI passes
 
 ===========================================================================
 */
-import { pipaMesh } from "@/engine/foundation/animation/kali-pipa";
 import { placement as pipaPlacement } from "@/engine/foundation/rendering/world-math";
-import { scaleBasis } from "./characters/attachment-basis";
-import { performanceStart } from "../kali-scene";
-import { match as darts, focused } from "../dart-scene";
+import { scaleBasis } from "@/engine/foundation/rendering/world-math";
 import { createDiningDraw } from "./dining-draw";
 import { createDartDraw } from "./dart-draw";
 import { tavernArt, teaSteam } from "@/engine/foundation/rendering/tavern";
@@ -282,7 +280,8 @@ export function createRenderer(
 	canvas: HTMLCanvasElement,
 	random?: PresentationRandom,
 	sound?: ( event: import("@/engine/contracts/audio").SoundEvent ) => void,
-	diagnostics: import("@/engine/contracts/runtime").RuntimeDiagnostics = {}
+	diagnostics: import("@/engine/contracts/runtime").RuntimeDiagnostics = {},
+	harbour = createHarbour()
 ): Renderer {
 	let video = defaultVideoOptions();
 	// Experimental > Video, all off (native) until the saved preference arrives.
@@ -388,7 +387,7 @@ export function createRenderer(
 	let damageRows: readonly import("@/engine/contracts/damage-text").DamageText[] = [];
 	const damageTextures = damageTextAssets();
 	const world = createWorldRenderer( undefined, readPickAlpha, random, sound ),
-		characters = createCharacters( random );
+		characters = createCharacters( random, {}, harbour );
 	// Stale-draw release stacks cost an Error per released draw: a probe only.
 	const releaseStacks = diagnostics.drawReleaseStacks === true;
 	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, false, false, releaseStacks );
@@ -419,8 +418,8 @@ export function createRenderer(
 	})[] = [];
 	const ship = shipArt();
 	const tavern = tavernArt();
-	const dartDraw = createDartDraw();
-	const diningDraw = createDiningDraw();
+	const dartDraw = createDartDraw( harbour );
+	const diningDraw = createDiningDraw( harbour );
 	let steam: ReturnType<typeof teaSteam> | undefined, steamDraw: GeometryDraw | null = null;
 	let pipaDraw: GeometryDraw | null = null;
 	let tavernImage: ImageDraw | null = null;
@@ -1217,6 +1216,7 @@ export function createRenderer(
 					gangwayDraw = gpu.updateInstances( gangwayDraw, gangwayTransforms( boats, region ) );
 					characterDraws.push( gangwayDraw );
 				}
+				const { match: darts, performanceStart } = harbour.scene ?? {}, { pipaMesh } = harbour.pipa;
 				if ( region && activeRoom === 1 && pipaMesh && !performanceStart ) {
 					const player = characters.currentActors().find( a => a.gid === 289602 && a.clip === "kali-pipa" );
 					if ( player && player.opacity !== 0 ) {
@@ -1507,7 +1507,7 @@ export function createRenderer(
 				worldDraws.length = drawCount;
 				probe?.detailBegin?.( "ui-pack" );
 				const interfaceDraws = device.ui(
-					focused || performanceStart ? null : projectedUi,
+					harbour.scene?.focused || harbour.scene?.performanceStart ? null : projectedUi,
 					viewport.width,
 					labelProjection.anchors()
 				);

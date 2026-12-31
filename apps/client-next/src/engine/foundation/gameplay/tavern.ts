@@ -106,7 +106,7 @@ function conversationPages() {
 			BACK
 		),
 		ferry: talkPage(
-			"Lin on the veranda hires ships for an hour. At the four China ferries, pay 500 gold once and launch for free after that. Empty ships are reclaimed after an hour.",
+			"Lin on the veranda hires ships for an hour. At the four China ferries, pay 500 gold to buy, then 250 per launch. Passengers pay 100 gold. Empty ships are reclaimed after an hour.",
 			{ crew: "Can I bring friends?", dock: "Where do I moor her?", ...BACK }
 		),
 		crew: talkPage(

@@ -34,3 +34,12 @@ func (t *TextdataItems) dish(d Dish) (*ItemRef, bool) {
 	}
 	return &item, true
 }
+
+func (t *TextdataItems) menuItem(codename string) (*ItemRef, bool) {
+	for _, d := range TavernMenu {
+		if codename == TavernPrefix+d.Code {
+			return t.dish(d)
+		}
+	}
+	return nil, false
+}

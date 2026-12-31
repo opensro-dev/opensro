@@ -66,8 +66,9 @@ barrier.
 ==================
 */
 type Runtime struct {
-	fleets      sync.Map // division -> *boatFleet, guarded by lockDivision
-	BoatSurface func(simulation.Spawn) (float64, bool)
+	fleets       sync.Map // division -> *boatFleet, guarded by lockDivision
+	BoatSurface  func(simulation.Spawn) (float64, bool)
+	boatLaunches map[uint32]simulation.Spawn
 	// NonlethalActors is confined to the isolated GM load-test runtime.
 	NonlethalActors bool
 	// ServerActorHit reports a player strike on a RuntimeOnly actor; fatal is

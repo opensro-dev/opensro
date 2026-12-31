@@ -11,6 +11,7 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
+	"strings"
 )
 
 // Reserved targets never enter the ordinary teleport link table.
@@ -19,8 +20,47 @@ const (
 	returnBoat    = 0xffffffff
 	boatFare      = 500
 	harbourmaster = 289603
+	ownerFare     = 250
+	passengerFare = 100
 	voyageHourMs  = 60 * 60 * 1000
 )
+
+/*
+================
+PrepareBoatLaunches
+
+Run after portals and collision load, before any division starts serving.
+An absent launch is a negative result, never a request to rescan the river.
+================
+*/
+func (rt *Runtime) PrepareBoatLaunches() {
+	rt.boatLaunches = make(map[uint32]simulation.Spawn)
+	if rt.portals == nil || rt.BoatSurface == nil {
+		return
+	}
+	for _, npc := range rt.NpcRoster {
+		if !npc.AuthoredSpawn || npc.ObjectID == harbourmaster {
+			continue
+		}
+		source := rt.portals.destinations[rt.portals.sources[npc.RefObjID]]
+		if !source.building && strings.Contains(source.code, "_FERRY") {
+			if p, ok := rt.boatLaunch(npc.Spawn); ok {
+				rt.boatLaunches[npc.ObjectID] = p
+			}
+		}
+	}
+}
+
+// Aboard is a live voyage, excluding an owner dining ashore.
+func aboardShip(c *enterworld.Character) bool {
+	return c != nil && c.World != nil && c.World.BoatDock != nil && c.World.BoatMooring == nil
+}
+
+func (rt *Runtime) mayTransfer(division string, c *enterworld.Character) bool {
+	return enterworld.CharacterAlive(c) && !c.DeletePending && c.NativeTeleportMode == 0 &&
+		!inBattleState(c, rt.Now().UnixMilli()) && !rt.hasOpenSkillCast(division, c.Name) &&
+		!rt.characterRiding(division, c) && !rt.hasSummonedTransportCOS(c)
+}
 
 /*
 ================
@@ -76,7 +116,7 @@ the same rollback boundary as the fare and the re-entry placement.
 ================
 */
 func (rt *Runtime) boatTravel(division string, c *enterworld.Character, gid uint32, npc *simulation.NpcDef) OpResult {
-	if c.World == nil || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+	if c.World == nil || !rt.mayTransfer(division, c) || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
 		return portalFailure(2)
 	}
 	travel := gateTravel{division: division, character: c, world: instance.ID(domain.DefaultWorldInstance), reason: "boat-travel"}
@@ -85,15 +125,18 @@ func (rt *Runtime) boatTravel(division string, c *enterworld.Character, gid uint
 	height, wet := rt.BoatSurface(live)
 	aboard := c.World.BoatDock != nil && wet && math.Abs(live.Y-height) < 2
 	if npc == nil {
-		if c.World.BoatDock == nil || gid != enterworld.ObjectIDForCharacter(c) || !simulation.CompleteWorldSpawn(c.World.BoatDock) {
+		if !aboard || !aboardShip(c) || gid != enterworld.ObjectIDForCharacter(c) || !simulation.CompleteWorldSpawn(c.World.BoatDock) {
 			return portalFailure(2)
 		}
 		travel.destination = missionSpawnFromWorld(c.World.BoatDock, simulation.Spawn{})
+		if simulation.WorldDistance2D(live, travel.destination) > launchReach {
+			return portalFailure(4)
+		}
 		if c.World.BoatCaptain != 0 {
 			return rt.transferPassenger(division, c, travel.destination, nil, 0, 0)
 		}
 	} else {
-		if c.World.BoatMooring != nil || aboard || !npc.AuthoredSpawn || !simulation.CompleteWorldSpawn(c.World.Spawn) {
+		if c.World.BoatDock != nil || aboard || !npc.AuthoredSpawn || !simulation.CompleteWorldSpawn(c.World.Spawn) {
 			return portalFailure(2)
 		}
 		// The harbourmaster shares the ferryman model, never his ownership sale.
@@ -126,11 +169,14 @@ func (rt *Runtime) boatTravel(division string, c *enterworld.Character, gid uint
 					f.captains[id] = c
 					f.reservations[index] = reservation{captain: id, voyage: now, until: now + 30000, launch: true}
 				}
-				return rt.commitBoat(travel, boatFare)
+				return rt.commitBoat(travel, boatFare, 0)
+			}
+			if len(f.emptySince) > 0 && goldOf(c) >= boatFare {
+				f.demandUntil = now + 1000
 			}
 			return portalFailure(4)
 		}
-		destination, ok := rt.boatLaunch(npc.Spawn)
+		destination, ok := rt.boatLaunches[npc.ObjectID]
 		if !ok {
 			return portalFailure(4)
 		}
@@ -143,20 +189,43 @@ func (rt *Runtime) boatTravel(division string, c *enterworld.Character, gid uint
 		switch npc.RefObjID {
 		case 2011, 2119, 2056, 2120:
 			if c.World.BoatOwned {
-				fee = 0
+				fee = ownerFare
 			} else {
 				travel.buyBoat = true
 			}
 		}
 	}
-	return rt.commitBoat(travel, fee)
+	sourceID := uint32(0)
+	if npc != nil {
+		sourceID = rt.portals.sources[npc.RefObjID]
+	}
+	return rt.commitBoat(travel, fee, sourceID)
 }
 
-func (rt *Runtime) commitBoat(travel gateTravel, fee int64) OpResult {
+func (rt *Runtime) commitBoat(travel gateTravel, fee int64, sourceID uint32) OpResult {
 	division, c := travel.division, travel.character
 	return rt.commitGateTravel(travel, func() (int64, OpResult, bool) {
-		if c.NativeTeleportMode != 0 || rt.hasOpenSkillCast(division, c.Name) || rt.characterRiding(division, c) || rt.hasSummonedTransportCOS(c) {
+		if !rt.mayTransfer(division, c) {
 			return 0, portalFailure(0x14), false
+		}
+		if sourceID != 0 {
+			// A steerable ship has no fixed destination. Apply every outbound
+			// restriction so a second route cannot bypass the first one's gate.
+			found := false
+			source := rt.portals.destinations[sourceID]
+			for key, link := range rt.portals.links {
+				if key[0] != sourceID {
+					continue
+				}
+				found = true
+				link.fee = fee
+				if failure := portalAdmission(c, source, link, portalTraveller{}); failure != 0 {
+					return 0, portalFailure(failure), false
+				}
+			}
+			if !found {
+				return 0, portalFailure(2), false
+			}
 		}
 		if refusal := portalAdmission(c, portalDestination{}, portalLink{fee: fee}, portalTraveller{}); refusal != 0 {
 			return 0, portalFailure(refusal), false
