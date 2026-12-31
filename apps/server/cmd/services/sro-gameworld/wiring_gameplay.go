@@ -107,6 +107,9 @@ type gameplayPlane struct {
 	// (wiring_servermission.go; port-only, SRO_SERVER_MISSIONS; nil while
 	// off).
 	serverMissions *serverMissions
+	// fireworks is the division's firework shows (wiring_fireworks.go), nil
+	// while SRO_FIREWORKS is off.
+	fireworks *fireworkShows
 	// honorNextTickMs, honorNextErrorLogMs and honorReconciledGeneration pace
 	// the activity schedule's frame and its one reconcile per evaluation
 	// (activityHonorTick; only used while honorEngine is set).
@@ -907,5 +910,8 @@ func newGameplayPlane(
 	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items, newServerMissionWorlds(
 		newEnragedWorld(game.deps.MonsterState, game.items, game.textdataDir),
 		newTreasureWorld(game.deps.MonsterState, game.items, game.water, game.textdataDir)))
+	if game.fireworks, err = openFireworks(game.divisionID); err != nil {
+		return nil, err
+	}
 	return game, nil
 }

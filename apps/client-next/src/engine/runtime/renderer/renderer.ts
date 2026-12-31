@@ -6,6 +6,7 @@ renderer.ts - GPU resource lifetime and ordered scene, character and UI passes
 ===========================================================================
 */
 import { pickVolumeDepth } from "@/engine/foundation/rendering/pick-volume";
+import { createFireworksStage } from "./fireworks-stage";
 import { shownWeather } from "@/engine/foundation/rendering/shown-weather";
 import {
 	backgroundDrawDistance,
@@ -273,6 +274,7 @@ export function createRenderer(
 	// one display-class reader the UI runtime also uses: the display class
 	// does not change while the page lives.
 	const phone = phoneDisplay( browserDisplayClass() );
+	const fireworks = createFireworksStage( phone );
 	const portrait = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	// A released draw never reaches a submit; the report names who kept it.
 	// The character owner publishes a fresh array on a rebuild. A retained
@@ -877,6 +879,7 @@ export function createRenderer(
 		audioListener: () => soundListener,
 		// Experimental > Hide weather draws the world clear (shown-weather.ts).
 		setWeather: value => world.weather( shownWeather( value, experimental.hideWeather ) ),
+		setFireworks: value => fireworks.set( value ),
 		setWorldLayers: value => world.worldLayers( value ),
 		setWorldClock: value => world.clock( value ),
 		setCharacterModel: characters.model,
@@ -1406,6 +1409,10 @@ export function createRenderer(
 								...(preview ? [] : liveCharacters.filter( draw => !draw.blended ))
 							] :
 							[],
+						fireworks: device.fireworks(
+							preview ? null : fireworks.frame( scene, sceneWidth, sceneHeight ),
+							fireworks.stars
+						),
 						// Ambient occlusion (experimental, port-only; #2094):
 						// prepared against the scene and camera like the
 						// bloom stage; preview frames never arm it.

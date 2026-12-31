@@ -104,6 +104,8 @@ export const OFF = Object.freeze( {
 	questMarkerColors: true,
 	// On by default: the Enraged uniques' Berserk aura (custom).
 	enragedBerserkAura: true,
+	// On by default: a firework show nearby is drawn and heard (custom).
+	fireworkShows: true,
 	// Off by default (#4527): the quiver reloads from the native lowest
 	// bag slot; on, the server takes the smallest matching stack.
 	smallestAmmoStack: false,

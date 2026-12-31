@@ -602,6 +602,7 @@ import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./t
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
 import { createBerserkLooks } from "./berserk-look/berserk-look";
+import { createFireworks } from "./fireworks/fireworks";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
 	REVERSE_RETURN_ENROLL,
@@ -1133,6 +1134,7 @@ export function createGameplay(
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
 		berserkLooks = createBerserkLooks(),
+		fireworks = createFireworks(),
 		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
@@ -3057,6 +3059,7 @@ clears it when another character enters.
 		mostWanted.clear();
 		hwanLevel.clear();
 		berserkLooks.clear();
+		fireworks.clear();
 		reverseUserPoint.clear();
 		reverseFlight = 0;
 		petTraining.clear();
@@ -6647,6 +6650,12 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				if ( fireworks.receive( frame, now ) ) {
+					const lit = fireworks.notice( movement.state().pose, now );
+					if ( lit ) notices = [ ...notices.slice( -99 ), { ...lit, sequence: ++noticeSequence } ];
+					dirty = true;
+					return true;
+				}
 				if ( hwanLevel.receive( frame ) || berserkLooks.receive( frame ) ) {
 					dirty = true;
 					return true;
@@ -9145,6 +9154,7 @@ The published plane when something changed since the last take, else null.
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),
 				berserkLooks: berserkLooks.all(),
+				fireworks: fireworks.all(),
 				petTraining: petTraining.state(),
 				fellowLoadout,
 				petTailwind: petTraining.tailwind(),
