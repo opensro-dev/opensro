@@ -56,6 +56,10 @@ const (
 	// pacer alone lets rotating addresses write without bound.
 	refusalLinesPerWindow = 120
 	refusalWindow         = time.Minute
+	// startupWait is how long after the Agent's own start a shard that is
+	// not up yet is the restart itself: a release starts the Agent about half
+	// a minute before the GameWorld, and every waiting client asks meanwhile.
+	startupWait = 2 * time.Minute
 	// anonymousIncidentsPerWindow bounds the pre-login incident reports the
 	// whole Agent keeps per refusalWindow (client_incident.go), apart from
 	// the refusal lines' budget.
@@ -162,9 +166,26 @@ func (server *Server) clientTag(r *http.Request) string {
 
 /*
 ================
+refusalLevel
+
+A shard that has not come up behind an Agent that just started is expected
+and goes to the log as a note. Any later, and for every other code, a
+refusal is a warning.
+================
+*/
+func (server *Server) refusalLevel(code string) log.Level {
+	waiting := code == "SHARD_OFFLINE" || code == "PROCESS_STARTING"
+	if waiting && server.now().Sub(server.startedAt) < startupWait {
+		return log.InfoLevel
+	}
+	return log.WarnLevel
+}
+
+/*
+================
 logRefusal
 
-Writes the refusal's warning line and, when it names a history kind, its
+Writes the refusal's line at its level (refusalLevel) and, when it names a history kind, its
 history event. Paced per client address, then bounded shard-wide
 (refusalCeiling): past either allowance the line and event are dropped,
 never the refusal itself, and a dropped window is summed in one line.
@@ -194,7 +215,7 @@ func (server *Server) logRefusal(r *http.Request, entry refusal) {
 		"shard":   strings.ToValidUTF8(entry.Shard, "?"),
 		"client":  server.clientTag(r),
 		"source":  source,
-	}).Warn("agent: request refused")
+	}).Log(server.refusalLevel(entry.Code), "agent: request refused")
 	if entry.Kind == "" || server.history == nil {
 		return
 	}

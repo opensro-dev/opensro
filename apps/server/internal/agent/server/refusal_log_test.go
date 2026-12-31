@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/releaseprotocol"
 
@@ -104,6 +105,32 @@ func TestLoginRefusalsAreLoggedWithTheirCode(t *testing.T) {
 				t.Fatalf("account = %v, want %q", line.Data["account"], want)
 			}
 		})
+	}
+}
+
+/*
+================
+TestAShardStillStartingIsANoteAtFirst
+
+The same refusal is a note right after the Agent's start and a warning once
+the shard should be up.
+================
+*/
+func TestAShardStillStartingIsANoteAtFirst(t *testing.T) {
+	fixture := newAgentFixture(t, http.NotFoundHandler(), http.NotFoundHandler())
+	started := *fixture.now
+	for _, c := range []struct {
+		after time.Duration
+		level log.Level
+	}{{startupWait - time.Second, log.InfoLevel}, {startupWait, log.WarnLevel}} {
+		*fixture.now = started.Add(c.after)
+		hook := logtest.NewGlobal()
+		performJSON(t, fixture.handler, http.MethodPost, loginPath, `{"id":"tester","password":"123123","serverId":"alpha"}`, "")
+		lines := refusalLines(hook)
+		if len(lines) != 1 || lines[0].Data["code"] != "SHARD_OFFLINE" || lines[0].Level != c.level {
+			t.Fatalf("%s after the start: %+v, want one %s line", c.after, lines, c.level)
+		}
+		hook.Reset()
 	}
 }
 
