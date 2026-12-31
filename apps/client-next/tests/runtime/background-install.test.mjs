@@ -17,7 +17,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const {
-	StoreFullError,
 	backgroundInstallPaths,
 	createBackgroundInstaller,
 	BACKGROUND_INSTALL_FORMAT,
@@ -462,7 +461,7 @@ test("a full store ends the whole-game pass; the essentials never ask, and turni
 	let full = true;
 	source.install = async ( url, signal, options ) => {
 		asked.push( [ url.pathname, options.spare ] );
-		if ( full && url.pathname === "/assets/world/d.dds" ) throw new StoreFullError( url.pathname );
+		if ( full && url.pathname === "/assets/world/d.dds" ) return "full";
 		return install( url );
 	};
 	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );

@@ -30,7 +30,6 @@ import {
 	untilCancelled
 } from "./state";
 import { residentMember, SMALL_PACK_BYTES } from "./whole-packs";
-import { StoreFullError } from "../../install";
 
 const TEXTURE_SUFFIX = ".texture";
 const JSON_SUFFIX = ".json";
@@ -314,8 +313,8 @@ already persisted, otherwise read silently and written through before
 returning, so the persistence queue never drops it. Returns whether bytes
 were fetched. An unanswerable store (suspended, saturated) skips the
 file: a fetch could not be stored, and its first play fetches it on
-demand anyway. A spare file is refused (StoreFullError) before it is
-fetched when only another file's place could hold it.
+demand anyway. A spare file is answered "full" before it is fetched
+when only another file's place could hold it.
 ================
 */
 export async function install(
@@ -323,13 +322,13 @@ export async function install(
 	url: URL,
 	signal: AbortSignal,
 	{ report = false, spare = false }: { report?: boolean; spare?: boolean; } = {}
-): Promise<boolean> {
+): Promise<boolean | "full"> {
 	if ( state.disposed || signal.aborted ) return false;
 	const registry = await untilCancelled( manifest( state, url.origin ), signal );
 	const pathname = decodeURIComponent( url.pathname ).toLowerCase();
 	const served = await untilCancelled( servedEntry( state, url.origin, registry, pathname ), signal );
 	if ( !served || await installed( state, url.origin, served, signal ) !== false ) return false;
-	if ( spare && !state.persistent.hasSpareRoom( served.entry.length ) ) throw new StoreFullError( url.pathname );
+	if ( spare && !state.persistent.hasSpareRoom( served.entry.length ) ) return "full";
 	await readVerified( state, url, served.entry.length, signal, report );
 	await state.persistent.flush();
 	return true;

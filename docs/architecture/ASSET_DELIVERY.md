@@ -515,7 +515,7 @@ startup count are in the store's `stats()`.
 
 "Download the whole game" never makes the store trade one file of this release
 for another: once only that would make room, the download stops and its row says
-that there is not enough storage room (`hasSpareRoom`, `StoreFullError`).
+that there is not enough storage room (`hasSpareRoom`).
 
 Each worker lifetime rebuilds the store's inventory (every stored key and
 its size) before its first write, and writes wait behind it. The sizes come

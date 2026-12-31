@@ -72,28 +72,14 @@ const SLOW_EFFECTIVE_TYPES: readonly string[] = [ "slow-2g", "2g" ];
 
 /*
 ================
-StoreFullError
-
-A spare install found no room: the store could take the file only in the
-place of another this release serves, which would then be fetched again.
-================
-*/
-export class StoreFullError extends Error {
-	constructor( pathname: string ) {
-		super( `No spare room in the asset store: ${pathname}` );
-		this.name = "StoreFullError";
-	}
-}
-
-/*
-================
 InstallSource
 ================
 */
 export interface InstallSource {
 	read( url: URL, limit: number, signal: AbortSignal, report?: boolean ): Promise<Uint8Array<ArrayBuffer>>;
-	// spare: only into free room, never in another file's place (StoreFullError).
-	install( url: URL, signal: AbortSignal, options?: { spare?: boolean; } ): Promise<boolean>;
+	// Whether bytes were fetched. spare: only into free room; "full" when
+	// just another file's place could hold it.
+	install( url: URL, signal: AbortSignal, options?: { spare?: boolean; } ): Promise<boolean | "full">;
 }
 
 /*
@@ -307,10 +293,11 @@ a spare file, a full store stopped the walk; a failed file never stops it
 		await foregroundIdle();
 		if ( lifetime.signal.aborted ) return false;
 		try {
-			if ( await source.install( new URL( path, listUrl! ), lifetime.signal, { spare } ) ) fetched++;
+			const result = await source.install( new URL( path, listUrl! ), lifetime.signal, { spare } );
+			if ( result === "full" ) return false;
+			if ( result ) fetched++;
 			else skipped++;
-		} catch ( error ) {
-			if ( error instanceof StoreFullError ) return false;
+		} catch {
 			failed++;
 		}
 		report();
