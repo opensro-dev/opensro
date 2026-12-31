@@ -9216,6 +9216,10 @@ export function createUi( ports: UiPorts ) {
 				dirty = true;
 				return;
 			}
+			if ( view && questDetailsHud.pointer( event, controls, view ) ) {
+				dirty = true;
+				return;
+			}
 			if ( panel === "Quests" ) {
 				const scroller = questList ?
 					{ owner: questList, bounds: windowPlacement.read( "quest-list" ) } :
@@ -9224,10 +9228,6 @@ export function createUi( ports: UiPorts ) {
 					dirty = true;
 					return;
 				}
-			}
-			if ( view && questDetailsHud.pointer( event, controls, view ) ) {
-				dirty = true;
-				return;
 			}
 			if ( event.kind === "key" && panel === "Option" && optionTab === 3 && bindingSelected >= 0 ) {
 				if ( event.code === "Escape" ) {

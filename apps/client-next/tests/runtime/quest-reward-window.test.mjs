@@ -45,6 +45,7 @@ const CONTENTS_TOP = 74;
 const CONTENTS_HEIGHT = 247;
 const BODY_HEIGHT = 84;
 const FULL_DRAG = 1000;
+const SCROLL_QUESTS = 20;
 const QUEST_DATA_PATH = "/assets/data/questData.json";
 
 /*
@@ -183,6 +184,33 @@ function rewardWindow( t, preferences = {}, u10 = READY_TO_CLAIM, world = {} ) {
 			sent.map( row => row.command ).filter( command => /^quest-(reward|abandon)$/.test( command?.kind ?? "" ) )
 	};
 }
+
+test("quest details take the wheel over a covered quest row", t => {
+	const hud = rewardWindow( t );
+	const quests = Array.from( { length: SCROLL_QUESTS }, ( _, i ) => quest( FIRST_QUEST + i, READY_TO_CLAIM ) );
+	hud.f.state.gameplay = { ...hud.f.state.gameplay, quests };
+	hud.settle();
+	const id = "quest-list-content:" + FIRST_QUEST;
+	const [left, top, width, height] = hud.control( id ).rect;
+	const x = left + width / 2, y = top + height / 2;
+	hud.press( id );
+	const [ox, oy, w, h] = hud.control( "quest-detail-drag" ).rect;
+	hud.f.ui.event( { kind: "drag", id: "quest-detail-drag", dx: x - ox - w / 2, dy: y - oy - h / 2 } );
+	hud.settle();
+	const [dx, dy] = hud.control( "quest-detail-drag" ).rect;
+	assert.ok( x >= dx && x < dx + w && y >= dy && y < dy + h, "the details cover the row" );
+	const first = hud.bodyLines();
+	hud.f.ui.event( { kind: "scroll", x, y, delta: 1 } );
+	hud.settle();
+	assert.deepEqual( hud.bodyLines()[0], first[1], "the details scroll over the list" );
+	assert.ok( hud.has( id ), "the covered list did not move" );
+	hud.f.ui.event( { kind: "drag", id: "quest-detail-drag", dx: x >= w ? -FULL_DRAG : FULL_DRAG, dy: 0 } );
+	hud.settle();
+	hud.f.ui.event( { kind: "scroll", x, y, delta: 1 } );
+	hud.settle();
+	assert.equal( hud.has( id ), false, "the exposed list scrolls instead" );
+	assert.deepEqual( hud.bodyLines()[0], first[1] );
+});
 
 test("the full reward description scrolls before the item list and choices stay on the parchment", t => {
 	const hud = rewardWindow( t );
