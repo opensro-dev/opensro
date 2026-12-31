@@ -9,7 +9,9 @@ CIFFortressMap (65E330) embeds a world map page (worldmap_mapinfo.txt ids
 marker per event zone of that world (CIFWorldMap_RefreshFortressOverlays
 57E250). The zones are eventzonedata.txt rows; their positions come from the
 Map.pk2 ObjectString.ifo the client world loads (SWorld_LoadMapInfo 8B63F2),
-which is why a zone that file does not place has no marker. Each marker and
+which is why a zone that file does not place has no marker. The later
+fortresses' zones stand in the port-only placement files beside the
+server's copy of it (structureZones.mjs), not native. Each marker and
 the status panel (65D970) read the standing structure's RefObjChar fields:
 
 	column  5 -> +0x060 name symbol (the zone record's +0x24)
@@ -32,15 +34,16 @@ structures }.
 
 ===========================================================================
 */
-import { parseObjectStringIfo } from "../server/structureZones.mjs";
+import { NAVMESH_FOLDER } from "../server/aiNavProjection.mjs";
+import { portOnlyObjectStringFiles, readObjectPlacements } from "../server/structureZones.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
-import { buildGameTree, TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
+import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
 import { publicRoot } from "../world/paths.mjs";
 
 const FORMAT = "sro-fortress-map";
 const VERSION = 1;
-// The world's object placements (structureZones.mjs parseObjectStringIfo).
+// The client's object placements (structureZones.mjs readObjectPlacements).
 const OBJECT_STRING_PATH = "Map/ObjectString.ifo";
 
 // worldmap_mapinfo.txt: ids 1000 and up are fortress and arena pages.
@@ -247,7 +250,7 @@ export function fortressMapImageReferences( structures ) {
 readFortressMapSources
 ================
 */
-export function readFortressMapSources() {
+export async function readFortressMapSources() {
 	const characterRows = [];
 	for ( const shard of listGameTextDataShards( TEXTDATA_FOLDER, /^characterdata.*\.txt$/i ) ) {
 		characterRows.push( ...readGameTextDataRows( `${TEXTDATA_FOLDER}/${shard}` ) );
@@ -257,7 +260,7 @@ export function readFortressMapSources() {
 		zoneRows: readGameTextDataRows( `${TEXTDATA_FOLDER}/eventzonedata.txt` ),
 		upgradeRows: readGameTextDataRows( `${TEXTDATA_FOLDER}/siegestructupgradedata.txt` ),
 		characterRows,
-		placements: parseObjectStringIfo( buildGameTree().read( OBJECT_STRING_PATH ).toString( "latin1" ) )
+		placements: readObjectPlacements( OBJECT_STRING_PATH, await portOnlyObjectStringFiles( NAVMESH_FOLDER ) )
 	};
 }
 
@@ -267,7 +270,7 @@ buildFortressMapAsset
 ================
 */
 export async function buildFortressMapAsset( options = {} ) {
-	const sources = options.sources ?? readFortressMapSources();
+	const sources = options.sources ?? await readFortressMapSources();
 	const pages = fortressMapPages( sources.mapRows );
 	const zones = fortressMapZones( sources.zoneRows, sources.placements, new Set( pages.map( page => page.world ) ) );
 	const structures = fortressStructures( sources.characterRows, sources.upgradeRows );

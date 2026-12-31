@@ -51,6 +51,10 @@ What a source authors, and what the engine does with it:
 	          and the charge, glory and revival gates, with their
 	          buildings and links. Without them nobody enters the
 	          fortress, and a holder revives nowhere (later_fortress_gates.py).
+	upgrades  the levels above each zone structure's first, and the
+	          siegestructupgradedata.txt rows that lead to them. Without
+	          them a holder's gates and stone stay at level 1
+	          (later_fortress_upgrades.py).
 	flags     the source's force_addobject.txt crest banners on the
 	          fortress's and its town's walls, which show the holder's
 	          crest.
@@ -80,6 +84,7 @@ from pathlib import Path
 from typing import Callable
 
 from content import later_fortress_gates
+from content import later_fortress_upgrades
 from content import later_sectors
 from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as monsters
@@ -116,6 +121,11 @@ FORTRESS_ID_COLUMN = 1
 # skilldata's codename column.
 SKILL_CODE_COLUMN = 3
 LOCALINFO_TABLE = "worldmap_localinfo.txt"
+# Its row kinds a page draws: a name text, whose third cell is the text's
+# symbol, and an icon, whose third cell is the picture.
+LOCALINFO_LABEL = "1"
+LOCALINFO_ICON = "2"
+LOCALINFO_KINDS = (LOCALINFO_LABEL, LOCALINFO_ICON)
 # The crest banners the client adds to the world, and their fortress
 # codename column.
 FLAG_TABLE = "force_addobject.txt"
@@ -212,11 +222,13 @@ def fortress_zones(spec, eventzone_rows):
 #
 # The fortress's world-map page in the native table shapes: the
 # source's worldmap_mapinfo row for the page trimmed to the native
-# width, and the worldmap_localinfo icon rows that name the page (the
-# world page's destination icons, then the page's own markers) with
+# width, and the worldmap_localinfo rows that name the page (the world
+# page's destination icons, then the page's own markers and labels) with
 # the source tables' leading service column and trailing cell dropped,
 # the conversion the Alexandria map merge makes. A page the source
-# does not carry is a data-contract break, refused by name.
+# does not carry is a data-contract break, refused by name. A label the
+# source has no text for shows nothing there and is left out (v1.188's
+# Bandit page names its pulleys and defence posts so).
 # ================
 def map_page_rows(spec, read):
 	if spec.map_page is None:
@@ -228,11 +240,19 @@ def map_page_rows(spec, read):
 		raise ValueError(f"{spec.source_label} worldmap_mapinfo names {len(pages)} rows "
 			f"for page {page}, expected 1")
 	pins = [row[1:1 + LOCALINFO_COLUMNS] for row in tables.table_rows(read("worldmap_localinfo.txt"))
-		if len(row) == LOCALINFO_COLUMNS + 2 and row[0] == "1" and row[2] == "2"
+		if len(row) == LOCALINFO_COLUMNS + 2 and row[0] == "1" and row[2] in LOCALINFO_KINDS
 		and page in (row[7], row[8])]
-	if not pins:
+	if not any(row[1] == LOCALINFO_ICON for row in pins):
 		raise ValueError(f"{spec.source_label} worldmap_localinfo names no icon of page {page}")
-	return pages, pins
+	unnamed = label_symbols(pins) - {row[1] for row in (spec.object_texts or sky.later_object_texts)(read)}
+	return pages, [row for row in pins if row[2] not in unnamed]
+
+
+# ================
+# label_symbols
+# ================
+def label_symbols(pin_rows):
+	return {row[2] for row in pin_rows if row[1] == LOCALINFO_LABEL}
 
 
 # ================
@@ -245,7 +265,7 @@ def map_page_rows(spec, read):
 # ================
 def map_art_paths(page_rows, pin_rows, fortress_row):
 	paths = {page_rows[0][3].replace("\\", "/")}
-	paths |= {row[2].replace("\\", "/") for row in pin_rows}
+	paths |= {row[2].replace("\\", "/") for row in pin_rows if row[1] == LOCALINFO_ICON}
 	if len(fortress_row) > 12:
 		paths.add("icon/" + fortress_row[12].replace("\\", "/"))
 	return sorted(paths)
@@ -402,6 +422,7 @@ def remove_owned(spec, variant, prior):
 	sky.keep_rows(variant, FLAG_TABLE,
 		lambda row: len(row) <= FLAG_FORTRESS_COLUMN or not prior.get("flags") or row[FLAG_FORTRESS_COLUMN] != spec.fortress_code)
 	later_fortress_gates.remove_gates(variant, prior.get("gates", {}))
+	later_fortress_upgrades.remove_upgrades(variant, set(prior.get("upgrades", [])))
 	page_ids = {str(page) for page in prior.get("mapPageIds", [])}
 	sky.keep_rows(variant, MAPINFO_TABLE, lambda row: not row or row[0] not in page_ids)
 	pin_ids = {str(pin) for pin in prior.get("localInfoIds", [])}
@@ -491,8 +512,9 @@ def fortress_source(spec, read):
 	if fortress_row is None:
 		raise ValueError(f"{spec.source_label} siegefortress.txt names no {spec.fortress_code}")
 	page_rows, pin_rows = map_page_rows(spec, read)
+	upgrades = later_fortress_upgrades.upgrade_levels(read, needed, later)
 	return {"later": later, "regions": regions, "zones": zones, "zoneNames": {row[2].strip() for row in zones},
-		"laterNpcpos": later_npcpos, "needed": needed, "fortressRow": fortress_row,
+		"laterNpcpos": later_npcpos, "needed": sorted({*needed, *upgrades}), "upgrades": upgrades, "fortressRow": fortress_row,
 		"pageRows": page_rows, "pinRows": pin_rows, "gates": later_fortress_gates.gate_source(spec, read)}
 
 
@@ -505,6 +527,7 @@ def fortress_source(spec, read):
 # including the native sectors a later fortress replaces.
 # ================
 def write_provisional(spec, variant, prior, source, sectors, standings):
+	shipped_codes = {row[2] for row in monsters.tree_characters(variant, spec.character_shard) if len(row) > 2}
 	planned = {f"{later_sectors.MAP_ARCHIVE}/{y}/{x}{extension}" for x, y in sectors for extension in tables.MAP_EXTENSIONS}
 	provisional = {
 		"enabled": True,
@@ -519,6 +542,7 @@ def write_provisional(spec, variant, prior, source, sectors, standings):
 		"npcStandings": standings,
 		"flags": True,
 		"gates": source["gates"],
+		"upgrades": sorted(set(source["needed"]) - shipped_codes),
 		"files": sorted(set(prior.get("files", [])) | planned),
 	}
 	provisional.update(page_ids(source))
@@ -858,6 +882,7 @@ def stage_fortress(spec, variant, run):
 	owned_standings = staff_owned(spec, variant, source, run.prior)
 	write_provisional(spec, variant, run.prior, source, later_sectors.region_sectors(source["regions"]), owned_standings)
 	refs, shipped_chars = stage_characters(spec, variant, source, run.prior, read)
+	upgrade_count = later_fortress_upgrades.stage_upgrades(variant, source["upgrades"], refs)
 	stage_zone_rows(spec, variant, source)
 	summon_fortress = stage_summons(spec, variant, read, source, shipped_chars)
 	forge_fortress, forge_skipped = stage_forge(spec, variant, read, source)
@@ -865,7 +890,9 @@ def stage_fortress(spec, variant, run):
 		append_new_rows(variant, MAPINFO_TABLE, source["pageRows"])
 		append_new_rows(variant, LOCALINFO_TABLE, source["pinRows"])
 	stage_staff(variant, owned_standings)
-	gate_links = later_fortress_gates.stage_gates(spec, variant, read, source["gates"])
+	data_archive = sky.source_archive(run.open("Data"), spec.source_label)
+	gate_links = later_fortress_gates.stage_gates(spec, variant, read, source["gates"],
+		later_fortress_gates.region_grounds(variant, data_archive, source["regions"]))
 	flags = stage_flags(spec, variant, read)
 	sky.merge_regions(variant, tables.table_rows(read(sky.REGION_TABLE)), source["regions"])
 	sky.merge_zone_names(variant, read, source["regions"], ())
@@ -873,12 +900,12 @@ def stage_fortress(spec, variant, run):
 	# table; a wanted symbol the source never wrote is a data-contract
 	# break. Only the rows this import writes need names - the shipped
 	# characters' names ship with them.
-	wanted_symbols = {spec.name_symbol} | {row[5] for row in refs.values()}
+	wanted_symbols = {spec.name_symbol} | {row[5] for row in refs.values()} | label_symbols(source["pinRows"])
 	texts = sky.stage_names(variant, (spec.object_texts or sky.later_object_texts)(read), wanted_symbols, run.prior)
 	map_archive = sky.source_archive(run.open("Map"), spec.source_label)
 	archive_hashes["Map"] = tables.sha256_of(map_archive.data)
 	terrain = later_sectors.stage_map(variant, map_archive, later_sectors.region_sectors(source["regions"]), spec.label)
-	data_archive, particles = sky.source_archive(run.open("Data"), spec.source_label), run.open("Particles")
+	particles = run.open("Particles")
 	archive_hashes["Data"] = tables.sha256_of(data_archive.data)
 	archive_hashes["Particles"] = tables.sha256_of(particles)
 	refuse_shipped_fallbacks(spec, data_archive.index)
@@ -905,6 +932,8 @@ def stage_fortress(spec, variant, run):
 		"gates": source["gates"],
 		"gateLinks": gate_links,
 		"flags": flags,
+		"upgrades": sorted(refs),
+		"upgradeRows": upgrade_count,
 		"regions": sorted(source["regions"]),
 		"sectors": [[x, y] for x, y in terrain["sectors"]],
 		"tileRemap": {str(k): v for k, v in sorted(terrain["tileRemap"].items())},

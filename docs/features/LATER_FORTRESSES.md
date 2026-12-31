@@ -76,7 +76,10 @@ now uses too. Each import stages:
 - the fortress staff's v1.188 `npcpos` standings, by the shipped character ids, and with them the pulleys
   that open the fortress's gates;
 - the fortress's gates with their buildings and links: the field gates that lead in, the fortress gates
-  behind them, and the charge, glory and revival gates. The names ship with v1.150;
+  behind them, and the charge, glory and revival gates. The names ship with v1.150. A field gate stands on
+  v1.150's own land, which v1.188 reshaped near Hotan, so the import moves it by the difference of the two
+  grounds; as authored, one gate would hang 32 units in the air;
+- the upgrade levels of its gates and stone (levels 2 to 4) with their `siegestructupgradedata` rows;
 - the crest banners on the fortress's and its town's walls (`force_addobject.txt`);
 - the zones' placements as `Data_extracted/navmesh/objectstring.<fortress>.portonly.ifo`.
 
@@ -87,7 +90,8 @@ pulley, fort and glory gate icons - thirteen rows name the page in all, and the 
 one), and the Media art the native tree lacks (`map_fort_bijuckdan.ddj`,
 `fort_small_worldmap.ddj`, the fortress crest). The M map opens the page from those icons, as it opens
 Jangan's page 1001, and the battle aide's fortress map reads the same page row. Hotan's is page 1003 with
-its seventeen icon rows (91011-91013 and 95027-95040) and `map_fort_hotan.ddj`.
+its seventeen icon rows (91011-91013 and 95027-95040), its twelve labels (14092-14103) and `map_fort_hotan.ddj`.
+Bandit's page has ten labels (14075-14085, of those v1.188 names). A label without a text is left out.
 
 The server bundle's structure-zones projection merges every `objectstring.*portonly.ifo` beside the native
 `objectstring.ifo`. A zone two files place differently stops the build.
@@ -109,7 +113,7 @@ while it stands built and passes once it is destroyed or before it is built. Lea
 | Characters | `STRUCTURE_FORT_STONE_BJ_01`, `STRUCTURE_SMALL_GATE_BJ_01` in `characterdata_290000.txt` | `STRUCTURE_BIG_GATE_HT_01`, `STRUCTURE_FORT_STONE_HT_01` in `characterdata_300000.txt` |
 | Gates | 8: two in the field, three into the fortress, charge, glory, revival | 10: three in the field, four into the fortress, charge, glory, revival |
 | Pulleys and banners | 2 and 8 | 3 and 12 |
-| Staff | `NPC_CH_FORTRESS_MANAGER2`, `_BATTLEAIDE2`, `_SMITH2` | `NPC_KT_FORTRESS_OFFICIAL` (in Hotan town), `_MANAGER`, `_BATTLEAIDE`, `_SMITH`, `_TRAINER` |
+| Staff | `NPC_CH_FORTRESS_MANAGER2`, `_BATTLEAIDE2`, `_SMITH2` (v1.188 stands no `_TRAINER2`) | `NPC_KT_FORTRESS_OFFICIAL` (in Hotan town), `_MANAGER`, `_BATTLEAIDE`, `_SMITH`, `_TRAINER` |
 | Registration | siegefortress id 6, fee 500,000, tax targets 96; world-map page 1002 | siegefortress id 3, fee 1,000,000, tax targets 63; world-map page 1003 |
 
 The Hotan off path is exact. It removes every row the marker (`.opensro-hotan-fortress.json`) names, and
@@ -117,6 +121,10 @@ puts back the native bytes of every file it replaced. A marker is written before
 run that stops partway still leaves the off path what it needs. The Bandit off path
 (`.opensro-bandit-fortress.json`) is the same, and puts back the native bytes of the 16 sectors it
 replaced.
+
+`apps/server/internal/game/action/later_fortress_war_e2e_test.go` plays each fortress's war on a tree built
+with it: the guild applies at the town's official, walks through every gate, breaks the towers and the
+stone, revives, works the pulleys and upgrades a gate. It also checks that everything stands on a floor.
 
 The fortresses then run on the port's existing fortress line. The authority catalog binds each siege world
 to its fortress by the world's first string column, `appendFortressStructures` stands each zone's default

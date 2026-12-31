@@ -36,6 +36,8 @@ from content import constantinople_import as constantinople
 from content import hotan_fortress_import as hotan
 from content import later_fortress_gates as gates
 from content import later_fortress_import as fortress
+from content import later_fortress_upgrades as upgrades
+from content import later_sectors
 from content import alexandria_npcs as characters
 from cap110 import cap110_monsters as monsters
 from vsro import import_vsro_alexandria as tables
@@ -204,7 +206,7 @@ class InterruptedRunTest(unittest.TestCase):
 		spec = dataclasses.replace(hotan.SPEC, staff_codes=("NPC_KT_FORTRESS_OFFICIAL",))
 		own, staff = ["1", "100", "1.0", "2.0", "3.0"], ["22456", "24199", "154.38", "151.53", "811.03998"]
 		source = {"later": {"NPC_KT_FORTRESS_OFFICIAL": ["1", "9001"]}, "laterNpcpos": [["9001"] + staff[1:]],
-			"zones": [], "fortressRow": ["1", "3"], "regions": set(), "gates": {}, "pageRows": []}
+			"zones": [], "needed": [], "fortressRow": ["1", "3"], "regions": set(), "gates": {}, "pageRows": []}
 		row = ["1", "22456", "NPC_KT_FORTRESS_OFFICIAL"]
 		native = {text("npcpos.txt"): monsters.encode_rows([own])}
 		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant, \
@@ -219,6 +221,36 @@ class InterruptedRunTest(unittest.TestCase):
 			variant.write(text("characterdata.txt"), monsters.encode_rows([["characterdata_5000.txt"]]))
 			fortress.remove_owned(spec, variant, marker)
 			self.assertEqual(tables.table_rows(variant.read(text("npcpos.txt"))), [own])
+
+
+class UpgradesTest(unittest.TestCase):
+	"""
+	================
+	UpgradesTest
+
+	A zone names its structure's first level; the table leads to the rest.
+	A structure v1.150 ships keeps its native rows, a level nobody ships
+	is left out, and the off path takes exactly the imported ones.
+	================
+	"""
+
+	GATE = "STRUCTURE_BIG_GATE_HT_0"
+	NATIVE = ["1", "STRUCTURE_GUARD_TOWER_01", "STRUCTURE_GUARD_TOWER_01", "STRUCTURE_GUARD_TOWER_02", "xxx"]
+
+	def test_the_levels_join_and_leave(self):
+		rows = [["1", self.GATE + str(level), self.GATE + "1", self.GATE + str(level + 1), "xxx"] for level in range(1, 5)]
+		table = text("siegestructupgradedata.txt")
+		read = later_tables.Archive.of({"siegestructupgradedata.txt": monsters.encode_rows(rows + [self.NATIVE])})
+		later = {self.GATE + str(level) for level in range(1, 5)} | {"STRUCTURE_GUARD_TOWER_01"}
+		levels = upgrades.upgrade_levels(read, [self.GATE + "1", "STRUCTURE_GUARD_TOWER_01"], later)
+		self.assertEqual(sorted(levels), sorted(later))
+		imported = {code for code in later if code.startswith(self.GATE)}
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, {table: monsters.encode_rows([self.NATIVE])}) as variant:
+			for _ in range(2):
+				self.assertEqual(upgrades.stage_upgrades(variant, levels, imported), 4)
+			self.assertEqual(tables.table_rows(variant.read(table)), [self.NATIVE] + rows)
+			upgrades.remove_upgrades(variant, imported)
+			self.assertEqual(tables.table_rows(variant.read(table)), [self.NATIVE])
 
 
 class NativeIdsTest(unittest.TestCase):
@@ -367,6 +399,9 @@ class MapPageTest(unittest.TestCase):
 		sources = {
 			"worldmap_mapinfo.txt": monsters.encode_rows(pages),
 			"worldmap_localinfo.txt": monsters.encode_rows(pins),
+			"textdataname.txt": monsters.encode_rows([]),
+			"textdata_object.txt": monsters.encode_rows(
+				[["1", "SN_ZONE_14075", "kr", "0", "0", "0", "0", "0", "Fortress Heart", "0"]]),
 		}
 		return later_tables.Archive.of(sources)
 
@@ -378,7 +413,9 @@ class MapPageTest(unittest.TestCase):
 			vsro_localinfo_row("91009", "2", r"interface\worldmap\map\fort_small_worldmap.ddj", "1002", "0"),
 			vsro_localinfo_row("95017", "2", r"icon\npc\fortress_manager.ddj", "0", "1002"),
 			vsro_localinfo_row("95028", "2", r"icon\npc\fortress_manager.ddj", "0", "1003"),
-			vsro_localinfo_row("99999", "1", "", "1002", "0"),
+			vsro_localinfo_row("14075", "1", "SN_ZONE_14075", "0", "1002"),
+			vsro_localinfo_row("14086", "1", "SN_ZONE_14086", "0", "1002"),
+			vsro_localinfo_row("99999", "3", "", "1002", "0"),
 			["0"] + vsro_localinfo_row("95018", "2", r"icon\npc\fortress_battleaide.ddj", "0", "1002")[1:]]
 		return pages, pins
 
@@ -387,7 +424,8 @@ class MapPageTest(unittest.TestCase):
 		self.assertEqual([row[0] for row in pages], ["1002"])
 		self.assertEqual(len(pages[0]), 19)
 		self.assertEqual(pages[0][18], "INS_FORT_BJ")
-		self.assertEqual([row[0] for row in pins], ["91009", "95017"])
+		self.assertEqual([row[0] for row in pins], ["91009", "95017", "14075"])
+		self.assertEqual(fortress.label_symbols(pins), {"SN_ZONE_14075"})
 		for row in pins:
 			self.assertEqual(len(row), 20)
 		self.assertEqual(pins[0][1], "2")
@@ -422,14 +460,29 @@ class MapPageTest(unittest.TestCase):
 			self.assertEqual([row[0] for row in tables.table_rows(variant.read(text("worldmap_localinfo.txt")))], ["91006"])
 
 
+# The region a field gate stands in, one inside the fortress, and the
+# height both gates are authored at.
+FIELD_REGION, INNER_REGION, GATE_HEIGHT = 24710, 14661, 80
+
+
 def gate_row(identity, code, building, world="1"):
-	return ["1", identity, code, building, "SN_" + code, "1", "0", "0", "0", "100", "0", "0", world]
+	region = FIELD_REGION if world == "1" else INNER_REGION
+	return ["1", identity, code, building, "SN_" + code, str(region), "30", str(GATE_HEIGHT), "50", "100", "0", "0", world]
 
 
 def building_row(identity, code):
 	row = ["0"] * 58
 	row[0], row[1], row[2], row[5] = "1", identity, code, "SN_" + code
+	row[41] = str(INNER_REGION if code.endswith("INNER") else FIELD_REGION)
+	row[43:46] = "30", str(GATE_HEIGHT), "50"
 	return row
+
+
+# A region navmesh whose ground is flat at height.
+def flat_navmesh(height):
+	corners = later_sectors.NVM_GROUND_CORNERS ** 2
+	return (later_sectors.NVM_SIGNATURE + b"\0\0" + later_sectors.NVM_GROUND.pack(*[height] * corners)
+		+ bytes(later_sectors.NVM_SURFACE_BYTES))
 
 
 def link_row(near, far):
@@ -472,12 +525,18 @@ class GatesTest(unittest.TestCase):
 			"force_addobject.txt": [banner_row("FORTRESS_JANGAN"), banner_row("FORTRESS_HOTAN"), banner_row("FORTRESS_HOTAN")],
 		}.items()})
 
+	# The field gate's region is the variant's own and lies 30 units lower
+	# there; the inner gate's region comes with the fortress.
+	@staticmethod
+	def grounds(region):
+		return (flat_navmesh(50), flat_navmesh(20)) if region == FIELD_REGION else None
+
 	def rows(self, variant, name):
 		return tables.table_rows(variant.read(text(name)))
 
 	def stage(self, variant):
 		owned = gates.gate_source(self.SPEC, self.source)
-		return {"gates": owned, "links": gates.stage_gates(self.SPEC, variant, self.source, owned),
+		return {"gates": owned, "links": gates.stage_gates(self.SPEC, variant, self.source, owned, self.grounds),
 			"flags": fortress.stage_flags(self.SPEC, variant, self.source)}
 
 	def test_gates_and_banners_join_once_and_leave_whole(self):
@@ -490,6 +549,9 @@ class GatesTest(unittest.TestCase):
 			placed = {row[2]: row for row in self.rows(variant, "teleportdata.txt")}
 			self.assertEqual(sorted(placed), ["GATE_FIELD", "GATE_INNER", "GATE_OTHER", "GATE_TOWN"])
 			self.assertEqual(placed["GATE_INNER"][12], "4")
+			self.assertEqual((placed["GATE_FIELD"][7], placed["GATE_INNER"][7]), (str(GATE_HEIGHT - 30), str(GATE_HEIGHT)))
+			heights = {row[2]: row[44] for row in self.rows(variant, "teleportbuilding.txt")}
+			self.assertEqual((heights["STORE_FIELD"], heights["STORE_INNER"]), (str(GATE_HEIGHT - 30), str(GATE_HEIGHT)))
 			buildings = {row[1]: row[2] for row in self.rows(variant, "teleportbuilding.txt")}
 			self.assertEqual(buildings[placed["GATE_FIELD"][3]], "STORE_FIELD")
 			links = {tuple(row[1:3]) for row in self.rows(variant, "teleportlink.txt")}
@@ -501,6 +563,12 @@ class GatesTest(unittest.TestCase):
 			fortress.remove_owned(self.SPEC, variant, staged)
 			for name, rows in self.native.items():
 				self.assertEqual(self.rows(variant, name), rows, name)
+
+	def test_the_ground_is_read_between_a_tiles_corners(self):
+		slope = [column * 10.0 for _row in range(97) for column in range(97)]
+		navmesh = (later_sectors.NVM_SIGNATURE + b"\0\0" + later_sectors.NVM_GROUND.pack(*slope)
+			+ bytes(later_sectors.NVM_SURFACE_BYTES))
+		self.assertAlmostEqual(later_sectors.nvm_ground_height(navmesh, 45.0, 1000.0), 22.5)
 
 	def test_a_gate_the_source_lacks_is_refused(self):
 		spec = dataclasses.replace(self.SPEC, gate_codes=("GATE_FIELD", "GATE_GONE"))
@@ -514,7 +582,7 @@ class GatesTest(unittest.TestCase):
 		read = lambda name: monsters.encode_rows(named) if name == "textdata_object.txt" else self.source(name)
 		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant:
 			with self.assertRaisesRegex(ValueError, "gate names"):
-				gates.stage_gates(self.SPEC, variant, read, gates.gate_source(self.SPEC, self.source))
+				gates.stage_gates(self.SPEC, variant, read, gates.gate_source(self.SPEC, self.source), self.grounds)
 
 
 class ShippedClosureTest(unittest.TestCase):
