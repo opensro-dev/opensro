@@ -331,6 +331,8 @@ type BootstrapResult struct {
 	// ChatItemLinks tells the client how many item links one chat line
 	// may carry (port-only, not native: SRO_CHAT_ITEM_LINKS; 0 is native).
 	ChatItemLinks int64
+	BoatOwned     bool
+	Boat          uint8
 	// FastDenReturn tells the client's delay bar that the Bandit Den scroll
 	// counts down half its Param1 (port-only, not native; false is native).
 	FastDenReturn bool
@@ -471,6 +473,8 @@ type bootstrapSuccessView struct {
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
+	Boat                    uint8                    `json:"boat,omitempty"`
+	BoatOwned               bool                     `json:"boatOwned,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
 	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
 	Consignment             bool                     `json:"consignment,omitempty"`
@@ -582,6 +586,8 @@ type bootstrapBlobSuccessView struct {
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
+	Boat                    uint8                    `json:"boat,omitempty"`
+	BoatOwned               bool                     `json:"boatOwned,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
 	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
 	Consignment             bool                     `json:"consignment,omitempty"`
@@ -650,6 +656,8 @@ type bootstrapReferenceBlobSuccessView struct {
 	EquipmentSets           []SetPublication         `json:"equipmentSets,omitempty"`
 	StorageAutoStack        bool                     `json:"storageAutoStack,omitempty"`
 	ChatItemLinks           int64                    `json:"chatItemLinks,omitempty"`
+	Boat                    uint8                    `json:"boat,omitempty"`
+	BoatOwned               bool                     `json:"boatOwned,omitempty"`
 	FastDenReturn           bool                     `json:"fastDenReturn,omitempty"`
 	TradeTiers              bool                     `json:"tradeTiers,omitempty"`
 	Consignment             bool                     `json:"consignment,omitempty"`
@@ -746,6 +754,8 @@ func (r *BootstrapResult) blobView() any {
 		EquipmentSets:             r.EquipmentSets,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
+		Boat:                      r.Boat,
+		BoatOwned:                 r.BoatOwned,
 		FastDenReturn:             r.FastDenReturn,
 		TradeTiers:                r.TradeTiers,
 		Consignment:               r.Consignment,
@@ -831,6 +841,8 @@ func (r *BootstrapResult) referenceBlobView() any {
 		EquipmentSets:             r.EquipmentSets,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
+		Boat:                      r.Boat,
+		BoatOwned:                 r.BoatOwned,
 		FastDenReturn:             r.FastDenReturn,
 		TradeTiers:                r.TradeTiers,
 		Consignment:               r.Consignment,
@@ -930,6 +942,8 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		EquipmentSets:             r.EquipmentSets,
 		StorageAutoStack:          r.StorageAutoStack,
 		ChatItemLinks:             r.ChatItemLinks,
+		Boat:                      r.Boat,
+		BoatOwned:                 r.BoatOwned,
 		FastDenReturn:             r.FastDenReturn,
 		TradeTiers:                r.TradeTiers,
 		Consignment:               r.Consignment,

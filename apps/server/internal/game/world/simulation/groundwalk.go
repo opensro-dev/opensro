@@ -26,7 +26,8 @@ GroundWalkConfig
 ================
 */
 type GroundWalkConfig struct {
-	Now func() int64
+	BoatSurface func(Spawn) (float64, bool)
+	Now         func() int64
 	// Step is the per-step clip seam; StepFor is the same seam with the
 	// actor's world-store key, for a clip that needs the mover (the
 	// event-zone doorway rule, event_zone_gate.go). StepFor wins when set.
@@ -409,7 +410,21 @@ func (st *WorldStore) stepGroundWalkTo(key string, w *WorldState, now int64) {
 		st.groundUpdates[key] = GroundUpdate{Key: key, Revision: w.groundRevision, Stopped: true, Tether: tether.Reason}
 		return
 	}
-	accepted, owner, blocked := st.groundConfig.step(key, g.Pose, g.owner, goal)
+	// Port-only, not native. The route was sampled at admission. Recheck the
+	// actual step too, since time can pass before the segment commits.
+	accepted, owner, blocked := goal, NavOwner{}, false
+	if w.MoveSegment.Sailing {
+		blocked = true
+		accepted = g.Pose
+		if surface := st.groundConfig.BoatSurface; surface != nil {
+			if h, ok := surface(goal); ok && math.Abs(h-g.Pose.Y) <= 1 {
+				accepted, blocked = goal, false
+				accepted.Y = h
+			}
+		}
+	} else {
+		accepted, owner, blocked = st.groundConfig.step(key, g.Pose, g.owner, goal)
+	}
 	g.Pose, g.owner, g.At = accepted, owner, now
 	w.Ground = &g
 	if blocked || arrives {

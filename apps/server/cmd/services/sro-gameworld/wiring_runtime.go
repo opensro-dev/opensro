@@ -232,6 +232,16 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			return game.uniqueStatusTick(ticker, nowMs)
 		}})
 	}
+	if game.items.BoatSurface != nil {
+		var nextFleet int64
+		hooks = append(hooks, simulation.NamedTickHook{Name: "ferry-boats", Hook: func(nowMs int64) []simulation.DivisionFrames {
+			if nowMs < nextFleet {
+				return nil
+			}
+			nextFleet = nowMs + 100
+			return game.items.AdvanceBoats(game.divisionID, nowMs, sessionViews(ticker.Source))
+		}})
+	}
 	if game.caravanAgents != nil {
 		hooks = append(hooks, simulation.NamedTickHook{Name: "caravan-ai", Hook: func(nowMs int64) []simulation.DivisionFrames {
 			return game.caravanAgentsTick(ticker, nowMs)

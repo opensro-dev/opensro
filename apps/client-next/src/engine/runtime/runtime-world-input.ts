@@ -16,6 +16,7 @@ native: the v1.696 interface, #5118).
 
 ===========================================================================
 */
+import { roomAt } from "@/engine/foundation/gameplay/tavern-walk";
 import type { GameplayCommand, GameplayState, Pose } from "@/engine/contracts/gameplay";
 import type { WorldClickInput } from "@/engine/contracts/input";
 import type { GroundPickQuery } from "@/engine/contracts/navigation";
@@ -245,7 +246,7 @@ export function createWorldInput( ports: WorldInputPorts ) {
 		if ( !query || !game.pose ) return;
 		const seq = ports.command( { kind: "ground-move", query } );
 		const drawn = seq !== undefined ? ports.drawnPose( game.localGid ) : undefined;
-		if ( seq !== undefined && drawn ) ports.walk( seq, query, drawn, now );
+		if ( game.boat !== 2 && seq !== undefined && drawn ) ports.walk( seq, query, drawn, now );
 	}
 
 	/*
@@ -268,6 +269,10 @@ export function createWorldInput( ports: WorldInputPorts ) {
 		}
 		if ( game.summonFlowerPlacement || game.siegeGroundPlacement ) {
 			flowerPress( x, y, doubleClick, game.siegeGroundPlacement != null );
+			return;
+		}
+		if ( game.deck || game.boat === 1 && roomAt( game.pose ) ) {
+			if ( !doubleClick ) groundPress( x, y, game, performance.now() );
 			return;
 		}
 		const gid = ports.pickEntity( x, y, game.localGid, input.shift ?? false );

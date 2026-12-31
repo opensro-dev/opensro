@@ -15,6 +15,7 @@ make their draw through it once.
 
 ===========================================================================
 */
+import { kaliGarment } from "@/engine/foundation/rendering/kali";
 import { identity } from "@/engine/foundation/rendering/world-math";
 import { NO_ACTOR_SLOT } from "@/engine/foundation/rendering/actor-scene-layout";
 import type { GeometryDraw } from "../internal/gpu-contract";
@@ -137,6 +138,7 @@ createMeshDraws
 ================
 */
 export function createMeshDraws( ports: MeshDrawPorts ) {
+	const wardrobe = new WeakMap<GroupFrame["batch"], Map<number, ReturnType<typeof kaliGarment>>>();
 	const { batches, rows: rowWriter, cloth, modifiers, rowStreams, hooks, scene } = ports;
 	let boneUploadBytes = 0;
 	// One primitive's stream record, refilled per draw: drawCloth and
@@ -175,9 +177,24 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 			...fadeMaterial( fading, authored?.blend ),
 			...(preview ? { fogDisabled: true } : {})
 		};
+		let mesh = primitive.geometry;
+
+		if ( rows[0]?.gid === 289602 && (rows[0].kaliDetail || rows[0].clip === "kali-silk") ) {
+			const parts = wardrobe.get( group.batch ) ?? new Map<number, ReturnType<typeof kaliGarment>>();
+			wardrobe.set( group.batch, parts );
+			const part = kaliGarment(
+				mesh,
+				p,
+				rows[0].kaliDetail,
+				rows[0].clip === "kali-silk",
+				rows[0].clip === "kali-pipa"
+			);
+			parts.set( p, part );
+			mesh = part.mesh;
+		}
 		const draw = frame.geometry.upload(
 			{
-				...primitive.geometry,
+				...mesh,
 				world: !preview,
 				material,
 				instances,
@@ -187,7 +204,7 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 				...(group.plan.dynamicMaterials[p] ? { dynamicMaterial: true } : {}),
 				...(rowStates ? { rowStates: true } : {})
 			},
-			resource.textures[primitive.image],
+			(rows[0]?.kaliTextures && resource.kaliDraws || resource.textures)[primitive.image],
 			paletteOffsets,
 			secondImage( group, p )
 		);
@@ -468,7 +485,22 @@ export function createMeshDraws( ports: MeshDrawPorts ) {
 			primitiveStreams.instances = batches.drawnInstances( group.batch, group.rows.length );
 			primitiveStreams.pointLights = group.pointLights;
 			if ( primitive.cloth ) return drawCloth( frame, group, p );
-			return drawSkinned( frame, group, p );
+			const draw = drawSkinned( frame, group, p );
+			if ( group.rows[0]?.gid === 289602 ) {
+				const update = wardrobe.get( group.batch )?.get( p )?.step;
+				if ( update ) {
+					frame.geometry.updatePositions(
+						draw,
+						update(
+							group.rows[0].clip === "kali-silk" || group.rows[0].clip === "kali-pipa" ?
+								group.rows[0].time :
+								7 + frame.seconds % 4,
+							group.rows[0].silkOffset
+						)
+					);
+				}
+			}
+			return draw;
 		},
 		/*
 		================

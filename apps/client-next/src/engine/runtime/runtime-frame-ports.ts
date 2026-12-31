@@ -263,6 +263,7 @@ AudioPort
 ================
 */
 export interface AudioPort {
+	enqueue( event: import("@/engine/contracts/audio").SoundEvent ): void;
 	error(): string | null;
 	music( value: boolean, inWorld?: boolean ): void;
 	musicStatus(): ReturnType<StatusPorts["musicStatus"]>;

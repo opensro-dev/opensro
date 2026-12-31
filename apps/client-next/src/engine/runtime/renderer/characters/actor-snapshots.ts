@@ -311,6 +311,9 @@ export function createActorSnapshots() {
 	*/
 	function copy( target: Actor, source: CharacterActor, clock: ActorClock ) {
 		copyModelAnimation( target, clock );
+		target.silkOffset = source.silkOffset;
+		target.kaliDetail = source.kaliDetail;
+		target.kaliTextures = source.kaliTextures;
 		target.animationLod = source.animationLod ? { ...source.animationLod } : undefined;
 		target.deferredParticle = source.deferredParticle ? { ...source.deferredParticle } : undefined;
 		target.holderVisible = source.holderVisible;

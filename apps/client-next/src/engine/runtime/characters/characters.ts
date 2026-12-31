@@ -1,3 +1,4 @@
+import { dine } from "../dining";
 /*
 ===========================================================================
 
@@ -1127,7 +1128,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		for ( const gid of avatarOverrides.keys() ) if ( !active.has( gid ) ) avatarOverrides.delete( gid );
 		sounds.retain( active );
 		posePresentation.retain( active );
-		selectCameraTarget( { local, gameplay, next, entitiesByGid }, output, published );
+		selectCameraTarget( { local, gameplay, next, entitiesByGid, seconds }, output, published );
 		applyCharacterVisibility(
 			{ entities, next, clocks, republish, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod },
 			output
@@ -1148,7 +1149,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			}
 		);
 		publishCharacters(
-			{ local, gameplay, next, clocks, republish, seconds, blindHeld, reservedActors },
+			{ local, gameplay, next, clocks, republish, seconds, blindHeld, reservedActors, entities },
 			output,
 			published,
 			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }
@@ -1294,8 +1295,10 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			for ( let eventIndex2 = 0, eventList2 = events; eventIndex2 < eventList2.length; eventIndex2++ ) {
 				const event = eventList2[eventIndex2]!;
 				if ( event.kind === "pet-crow-effect" ) effects.crowEffect( event.source, event.cue, event.book );
-				else if ( event.kind === "item-effect" ) effects.item( event );
-				else if ( event.kind === "spirit-effect" ) {
+				else if ( event.kind === "item-effect" ) {
+					dine( event.source.gid, event.item, performance.now() / 1000 );
+					effects.item( event );
+				} else if ( event.kind === "spirit-effect" ) {
 					// Port-only (SRO_NASRUN): the Spirit's record for this transition
 					// (spirit-effects.ts), played as the item effects are.
 					const source = entities.find( e => e.gid === event.gid ),

@@ -85,6 +85,13 @@ ItemRefByCodename implements ItemRefSource.
 ================
 */
 func (t *TextdataItems) ItemRefByCodename(codename string) (*ItemRef, bool) {
+	if strings.HasPrefix(codename, TavernPrefix) {
+		for _, d := range TavernMenu {
+			if codename == TavernPrefix+d.Code {
+				return t.dish(d)
+			}
+		}
+	}
 	t.once.Do(t.load)
 	if t.archive != nil {
 		key, ok := t.nameKeys[codename]
@@ -103,6 +110,9 @@ ItemRefByID
 ================
 */
 func (t *TextdataItems) ItemRefByID(id uint32) (*ItemRef, bool) {
+	if id >= 61001 && id <= 61004 {
+		return t.dish(TavernMenu[id-61001])
+	}
 	t.once.Do(t.load)
 	if t.archive != nil {
 		key, ok := t.idKeys[id]

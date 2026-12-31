@@ -258,6 +258,9 @@ Per-instance render state referencing a resident model rather than owning one.
 ================
 */
 export interface CharacterActor {
+	readonly kaliDetail?: ArrayBuffer;
+	readonly silkOffset?: readonly [number, number];
+	readonly kaliTextures?: ImageBitmap[];
 	/** Native reference field +0x110; absent for non-character effects/items. */
 	readonly shadowSize?: number;
 	readonly shadowAttachment?: boolean;

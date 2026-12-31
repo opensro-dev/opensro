@@ -1,0 +1,166 @@
+/*
+===========================================================================
+boat.go - ferry boat hire and return (port-only, not native)
+===========================================================================
+*/
+package action
+
+import (
+	"math"
+	"opensro.online/server/internal/domain"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/simulation"
+)
+
+// Reserved targets never enter the ordinary teleport link table.
+const (
+	hireBoat      = 0xfffffffe
+	returnBoat    = 0xffffffff
+	boatFare      = 500
+	harbourmaster = 289603
+	voyageHourMs  = 60 * 60 * 1000
+)
+
+/*
+================
+boatLaunch
+
+Search outward from the pier, keeping the launch within sight of the ferry.
+================
+*/
+func (rt *Runtime) boatLaunch(pier simulation.Spawn) (simulation.Spawn, bool) {
+	for radius := 200.0; radius <= 1240; radius += 40 {
+		for a := 0.0; a < 2*math.Pi; a += 40 / radius {
+			p := pier
+			p.X += radius * math.Cos(a)
+			p.Z += radius * math.Sin(a)
+			p = simulation.NormalizeSpawnFrame(p)
+			if height, ok := rt.BoatSurface(p); ok && math.Abs(height-pier.Y) < 150 && rt.launchClear(p, height) {
+				p.Y = height
+				p.Angle, _ = simulation.HeadingFromMovement(pier, p)
+				return p, true
+			}
+		}
+	}
+	return simulation.Spawn{}, false
+}
+
+/*
+================
+launchClear
+
+Leave room to turn in either direction at the dock.
+================
+*/
+func (rt *Runtime) launchClear(p simulation.Spawn, height float64) bool {
+	for i := range 24 {
+		angle := float64(i) * math.Pi / 12
+		q := p
+		q.X += 242 * math.Cos(angle)
+		q.Z += 242 * math.Sin(angle)
+		h, ok := rt.BoatSurface(simulation.NormalizeSpawnFrame(q))
+		if !ok || math.Abs(h-height) > 1 {
+			return false
+		}
+	}
+	return true
+}
+
+/*
+================
+boatTravel
+
+Only the server chooses both endpoints. Keep the saved shore position in
+the same rollback boundary as the fare and the re-entry placement.
+================
+*/
+func (rt *Runtime) boatTravel(division string, c *enterworld.Character, gid uint32, npc *simulation.NpcDef) OpResult {
+	if c.World == nil || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+		return portalFailure(2)
+	}
+	travel := gateTravel{division: division, character: c, world: instance.ID(domain.DefaultWorldInstance), reason: "boat-travel"}
+	fee := int64(0)
+	live := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, rt.Now().UnixMilli())
+	height, wet := rt.BoatSurface(live)
+	aboard := c.World.BoatDock != nil && wet && math.Abs(live.Y-height) < 2
+	if npc == nil {
+		if c.World.BoatDock == nil || gid != enterworld.ObjectIDForCharacter(c) || !simulation.CompleteWorldSpawn(c.World.BoatDock) {
+			return portalFailure(2)
+		}
+		travel.destination = missionSpawnFromWorld(c.World.BoatDock, simulation.Spawn{})
+		if c.World.BoatCaptain != 0 {
+			return rt.transferPassenger(division, c, travel.destination, nil, 0, 0)
+		}
+	} else {
+		if c.World.BoatMooring != nil || aboard || !npc.AuthoredSpawn || !simulation.CompleteWorldSpawn(c.World.Spawn) {
+			return portalFailure(2)
+		}
+		// The harbourmaster shares the ferryman model, never his ownership sale.
+		if npc.ObjectID == harbourmaster {
+			if npc.Codename != "NPC_TAVERN_LIN" || c.World.BoatDock != nil || !enterworld.CharacterAlive(c) ||
+				simulation.WorldDistance2D(live, npc.Spawn) > 75 || math.Abs(live.Y-npc.Spawn.Y) > 5 {
+				return portalFailure(4)
+			}
+			f := rt.fleet(division)
+			id := enterworld.ObjectIDForCharacter(c)
+			now := rt.Now().UnixMilli()
+			taken := rt.occupiedBerths(division, f, id, now)
+			for index := range simulation.Berths {
+				if taken[index] {
+					continue
+				}
+				p := simulation.MarinaPoint(index, false)
+				h, ok := rt.BoatSurface(p)
+				if !ok || math.Abs(h-p.Y) >= 2 || !rt.ClearBerthLane(division, id, p, p) {
+					continue
+				}
+				travel.destination = p
+				travel.boatDock = worldSpawnFromMission(live)
+				travel.boatVoyage = now
+				travel.settled = func() {
+					// Protect same-tick hires and the short scene re-entry gap.
+					if f.captains == nil {
+						f.captains = make(map[uint32]*enterworld.Character)
+					}
+					f.captains[id] = c
+					f.reservations[index] = reservation{captain: id, voyage: now, until: now + 30000, launch: true}
+				}
+				return rt.commitBoat(travel, boatFare)
+			}
+			return portalFailure(4)
+		}
+		destination, ok := rt.boatLaunch(npc.Spawn)
+		if !ok {
+			return portalFailure(4)
+		}
+		travel.destination = destination
+		travel.boatDock = worldSpawnFromMission(live)
+		travel.boatVoyage = rt.Now().UnixMilli()
+		fee = boatFare
+		// Both banks of the two Yellow River crossings sell the same ship.
+		// The other routes still charge a per-trip hire.
+		switch npc.RefObjID {
+		case 2011, 2119, 2056, 2120:
+			if c.World.BoatOwned {
+				fee = 0
+			} else {
+				travel.buyBoat = true
+			}
+		}
+	}
+	return rt.commitBoat(travel, fee)
+}
+
+func (rt *Runtime) commitBoat(travel gateTravel, fee int64) OpResult {
+	division, c := travel.division, travel.character
+	return rt.commitGateTravel(travel, func() (int64, OpResult, bool) {
+		if c.NativeTeleportMode != 0 || rt.hasOpenSkillCast(division, c.Name) || rt.characterRiding(division, c) || rt.hasSummonedTransportCOS(c) {
+			return 0, portalFailure(0x14), false
+		}
+		if refusal := portalAdmission(c, portalDestination{}, portalLink{fee: fee}, portalTraveller{}); refusal != 0 {
+			return 0, portalFailure(refusal), false
+		}
+		return fee, OpResult{}, true
+	})
+}

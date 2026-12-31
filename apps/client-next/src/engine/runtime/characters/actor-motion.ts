@@ -13,6 +13,8 @@ that order, for every actor every frame.
 
 ===========================================================================
 */
+import { innSurface } from "@/engine/foundation/gameplay/tavern-walk";
+import { captainPose, gangwayPose } from "@/engine/foundation/gameplay/ship-deck";
 import { actorQueryRows } from "@/engine/foundation/animation/actor-query-rows";
 import { movementEntryRate, transitionActionStates } from "@/engine/foundation/animation/action-refresh";
 import { selectAvatarOverride } from "@/engine/foundation/animation/avatar-override";
@@ -368,6 +370,21 @@ export function createActorMotion( owner: ActorOwner ) {
 		// 85C590 writes +0xB9 from the FZ bit with no hp test.
 		// Death selects its own clip; it does not clear the lock.
 		const poseFrozen = statusView.poseLocked;
+		const ship = gameplay?.ships?.find( s => s.crew.some( m => m.gid === entity.gid ) );
+		const member = ship?.crew.find( m => m.gid === entity.gid );
+		const own = entity.gid === gameplay?.localGid;
+		const sameShip = ship?.crew.some( m => m.gid === gameplay?.localGid );
+		const deck = own ?
+			gameplay?.deck :
+			ship && member ?
+			{
+				...member,
+				yaw: sameShip && gameplay?.deck ? gameplay.deck.yaw : ship.yaw,
+				wheel: 0,
+				mode: "walk" as const
+			} :
+			undefined;
+		if ( deck ) moving = deck.walking;
 		if ( poseFrozen || stall ) moving = false;
 		if ( poseFrozen || statusView.rate !== 1 ) steady = false;
 		const requestedMoving = moving;
@@ -583,7 +600,7 @@ export function createActorMotion( owner: ActorOwner ) {
 			"ride" :
 			sitting ?
 			sittingClip :
-			(moving || !state.navigationHold && posePresentation.moving( entity.gid )) ?
+			(moving || !deck && !state.navigationHold && posePresentation.moving( entity.gid )) ?
 			movementGait( entity.movementMode ) :
 			combatIdle?.clip ?? gate?.base ?? "stand";
 		let clip = baseRole === stallClip || baseRole === combatIdle?.clip || clips.has( baseRole ) ?
@@ -982,6 +999,23 @@ export function createActorMotion( owner: ActorOwner ) {
 				)
 			);
 		}
+		if ( deck ) {
+			const origin = (own || sameShip) && gameplay?.pose ? gameplay.pose : ship?.pose;
+			renderPose = captainPose( origin ?? renderPose, deck, seconds );
+			steady = false;
+		}
+		if ( gameplay?.boat && (entity.gid === 289601 || entity.gid === 289602) ) {
+			renderPose = { ...renderPose, y: entity.gid === 289602 ? 234.3 : 230 };
+		}
+		if ( gameplay?.boat === 1 && !deck && (own || entity.kind === "player") ) {
+			const supported = own && gameplay.pose ?
+				innSurface( gameplay.pose ) :
+				innSurface( renderPose, nativePose.y );
+			if ( supported ) {
+				renderPose = gangwayPose( supported, gameplay.ships, seconds );
+				steady = false;
+			}
+		}
 		if ( sampleActorDetails ) probe?.detailEnd( "actor-motion" );
 		return {
 			state,
@@ -1114,7 +1148,10 @@ export function createActorMotion( owner: ActorOwner ) {
 			// The rule sees every presented entity; one with nothing retained
 			// is always due. A retained decision also ends when its clips
 			// left the body's admitted catalogue (decisionAdmitted).
-			const reused = !!previous && !owner.due.motion( previous, stamp ) &&
+			// Boarding changes the pose even when the actor was standing still on shore.
+			const onDeck = previous &&
+				frame.gameplay?.ships?.some( ship => ship.crew.some( m => m.gid === entity.gid ) );
+			const reused = !!previous && !onDeck && !owner.due.motion( previous, stamp ) &&
 				decisionAdmitted( previous.decision, resolved.resource, frame.seconds );
 			// A steady decide reads what the stamp reads and changes none of
 			// it, so the stamp taken before it stands for it.

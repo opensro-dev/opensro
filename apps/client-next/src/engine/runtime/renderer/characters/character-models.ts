@@ -16,6 +16,10 @@ itself (BUG-070); the GPU half waits for the next visible frame.
 
 ===========================================================================
 */
+import { withDining } from "@/engine/foundation/animation/tavern-dining";
+import { withPipa } from "@/engine/foundation/animation/kali-pipa";
+import { withSilkMotion } from "@/engine/foundation/animation/kali-motion";
+import { withDartThrow } from "@/engine/foundation/animation/dart-throw";
 import type { CharacterActor, CharacterAttachment, CharacterModel } from "@/engine/contracts/character";
 import type { WorldTexture } from "@/engine/contracts/texture";
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
@@ -349,7 +353,7 @@ export function createCharacterModels( ports: ModelPorts ) {
 			resource.closureHeld = false;
 			shiftClosure( resource, -1 );
 		}
-		for ( const image of new Set( resource.images ) ) {
+		for ( const image of new Set( resource.images.concat( resource.kaliImages ?? [] ) ) ) {
 			const count = (textureHolds.get( image ) ?? 0) - 1;
 			if ( count > 0 ) textureHolds.set( image, count );
 			else textureHolds.delete( image );
@@ -488,6 +492,25 @@ export function createCharacterModels( ports: ModelPorts ) {
 
 	return {
 		get: ( id: string ) => models.get( id ),
+		ensureTavernClip( id: string, clip: string ) {
+			const row = models.get( id );
+			if ( !row || row.plan.clips.has( clip ) ) return [];
+			const source = row.dependencies?.[0] ?? id, base = models.get( source );
+			if ( !base?.owned || base.model.clips.length >= MAX_CLIPS ) return [];
+			const model = clip === "inn-service" || clip === "inn-bench" || clip === "inn-cushion" ?
+				withDining( base.model, clip ) :
+				clip === "kali-pipa" ?
+				withPipa( base.model ) :
+				clip === "kali-silk" ?
+				withSilkMotion( base.model ) :
+				withDartThrow( base.model );
+			if ( model === base.model ) return [];
+			const bytes = characterBytes( model, base.images );
+			if ( residentBytes + bytes - base.bytes > CHARACTER_RESIDENT_BYTES ) return [];
+			residentBytes += bytes - base.bytes;
+			base.bytes = bytes;
+			return refreshRows( source, model.clips );
+		},
 		has: ( id: string ) => models.has( id ),
 		values: () => models.values(),
 		dirty: () => residencyDirty,
@@ -549,16 +572,23 @@ export function createCharacterModels( ports: ModelPorts ) {
 		Uploads a model's images once; later batches share the draws.
 		================
 		*/
-		residentTextures( resource: ModelResource, images: ImageCommands ) {
-			if ( resource.textures.length ) return;
-			resource.textures = resource.images.map( image => {
+		residentTextures( resource: ModelResource, images: ImageCommands, kali?: ImageBitmap[] ) {
+			const upload = ( image: WorldTexture ) => {
 				let draw = textures.get( image );
 				if ( !draw ) {
 					draw = images.upload( image );
 					textures.set( image, draw );
 				}
 				return draw;
-			} );
+			};
+			if ( !resource.textures.length ) resource.textures = resource.images.map( upload );
+			if ( kali && !resource.kaliDraws ) {
+				if ( !resource.kaliImages ) {
+					resource.kaliImages = kali;
+					for ( const image of kali ) textureHolds.set( image, (textureHolds.get( image ) ?? 0) + 1 );
+				}
+				resource.kaliDraws = resource.kaliImages.map( upload );
+			}
 		},
 		/*
 		================
@@ -716,7 +746,10 @@ export function createCharacterModels( ports: ModelPorts ) {
 		*/
 		invalidate() {
 			textures.clear();
-			for ( const resource of models.values() ) resource.textures = [];
+			for ( const resource of models.values() ) {
+				resource.textures = [];
+				resource.kaliDraws = undefined;
+			}
 		},
 		/*
 		================

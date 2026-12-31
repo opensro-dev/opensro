@@ -312,9 +312,10 @@ func applyMotionCode(world *simulation.WorldState, code uint8, nowMs int64) (val
 	// segment, the same pairing rule every Spawn write keeps.
 	if changed && world.MovingAt(nowMs) {
 		live := world.LiveSpawnAt(nowMs)
-		angular := world.MoveSegment.GroundAngular
+		angular, sailing := world.MoveSegment.GroundAngular, world.MoveSegment.Sailing
 		world.MoveSegment = world.TravelSegment(live, world.Spawn, code, nowMs)
 		if world.MoveSegment != nil {
+			world.MoveSegment.Sailing = sailing
 			world.MoveSegment.GroundAngular = angular
 			world.MoveSegment.GroundContinuation = true
 		}

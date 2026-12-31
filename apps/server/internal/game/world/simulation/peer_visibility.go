@@ -374,6 +374,13 @@ func peerSpawnFrames(peer *SessionSnapshot, pose Spawn, nowMs int64) []Frame {
 		frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{Gid: gid, StateType: wire.StateChannelBody, Value: peer.NativeBodyStatus}).Encode()})
 	}
 	if !peer.World.MovingAt(nowMs) {
+		// Port-only tavern benches. The spawn row has no sit flag and
+		// a new viewer missed the original motion broadcast.
+		if peer.World.Sitting && DiningSeat(pose) >= 0 {
+			frames = append(frames, Frame{Opcode: wire.OpObjectStateRefresh, Payload: (wire.ObjectStateRefresh{
+				Gid: gid, StateType: wire.StateChannelMove, Value: wire.MoveStateSit,
+			}).Encode()})
+		}
 		return frames
 	}
 	source := MovementSourceFromSpawn(pose)

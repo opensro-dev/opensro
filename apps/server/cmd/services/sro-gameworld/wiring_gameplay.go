@@ -197,6 +197,9 @@ func newGameplayPlane(
 	if err != nil {
 		return nil, err
 	}
+	if os.Getenv("SRO_FERRY_BOATS") == "1" {
+		deps.NpcSpawns.Roster = tavernRoster(deps.NpcSpawns.Roster)
+	}
 	items := action.NewRuntime(deps, deps.MonsterState)
 	items.ConfigureSookArena(os.Getenv(sookarena.Env))
 	// SRO_STYRIA_CLASH (port-only, not native): the Styria Clash
@@ -551,6 +554,13 @@ func newGameplayPlane(
 	}
 	movementRuntime := movement.NewRuntime(deps, items.Worlds)
 	movementRuntime.Validator = water
+	// Port-only, not native. One surface authority for entry, hire and steering.
+	if os.Getenv("SRO_FERRY_BOATS") == "1" {
+		deps.BoatSurface = water.BoatSurface
+		items.BoatSurface = water.BoatSurface
+		movementRuntime.BoatSurface = water.BoatSurface
+		movementRuntime.ClearBerthLane = items.ClearBerthLane
+	}
 	// SRO_POSITION_STREAM (port-only, not native): the ticker reads the
 	// same switch (worldsession.NewTicker).
 	movementRuntime.PositionStream = simulation.PositionStreamFromEnv()

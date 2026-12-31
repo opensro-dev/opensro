@@ -13,6 +13,9 @@ free arm seeds from it and re-applies it until it moves.
 
 ===========================================================================
 */
+import { performanceStart, kaliCamera } from "../kali-scene";
+import { match as darts, focused, dartCamera } from "../dart-scene";
+import { innLocal, roomAt } from "@/engine/foundation/gameplay/tavern-walk";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { CameraInput } from "@/engine/contracts/input";
@@ -36,6 +39,27 @@ import { type CameraWaypointSample, createWaypointPlayer } from "./waypoint-play
 const DEFAULT_FOLLOW_DISTANCE = 80;
 // The follow camera's eye height above the pose before the pitch lifts it.
 const FOLLOW_EYE_HEIGHT = 20;
+const hallColumns = [
+	[ -24, -4 ], [ -24, -24 ], [ 9, -4 ], [ 9, -24 ], [ 6, -3 ], [ 22, -3 ],
+	[ -55, -10 ], [ -55, -23 ], [ 55, -10 ], [ 55, -23 ]
+] as const;
+
+// Intersect the horizontal camera arm with the timber posts. Feather the
+// outer edge so orbiting past a column doesn't snap between zoom levels.
+function clearColumns( pose: Pose, yaw: number, pitch: number, zoom: number ) {
+	const { x, z } = innLocal( pose );
+	const u = Math.cos( yaw - Math.PI / 4 ), v = -Math.sin( yaw - Math.PI / 4 );
+	const horizontal = Math.max( .01, Math.cos( pitch ) );
+	let distance = zoom;
+	for ( const [cx, cz] of hallColumns ) {
+		const along = (cx - x) * u + (cz - z) * v;
+		const across = Math.abs( (cx - x) * v - (cz - z) * u );
+		if ( along <= 0 || across >= 2.4 ) continue;
+		const near = Math.max( 13, (along - 1.65) * 5 / horizontal );
+		distance = Math.min( distance, near + Math.max( 0, across - 1.4 ) * (zoom - near) );
+	}
+	return distance;
+}
 // Every world camera's clip planes.
 const CAMERA_NEAR = 1;
 const CAMERA_FAR = 3500;
@@ -151,8 +175,29 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 		target: FollowCameraTarget | undefined,
 		offset: readonly [number, number]
 	): WorldCamera {
-		const yaw = camera?.yaw ?? initialCameraYaw(), pitch = camera?.pitch ?? initialCameraPitch();
-		const distance = camera?.distance ?? DEFAULT_FOLLOW_DISTANCE;
+		const inside = pose.y >= 123 ? roomAt( pose ) : 0;
+		const helm = target?.boatView === "helm";
+		const yaw = camera?.yaw ?? initialCameraYaw(),
+			pitch = Math.max(
+				inside ? .16 : helm ? .41 : target?.boatView ? .22 : -Infinity,
+				camera?.pitch ?? initialCameraPitch()
+			);
+		const zoom = camera?.distance ?? DEFAULT_FOLLOW_DISTANCE;
+		let distance = inside ? Math.max( 22, Math.min( 350, zoom ) ) : helm ? 305 + zoom * 2.45 : zoom;
+		if ( inside === 1 ) distance = clearColumns( pose, yaw, pitch, distance );
+		// Slip beneath the veranda sign and eaves as the player approaches.
+		if ( !inside && pose.y >= 220 && pose.y <= 231 && !(pose.regionId & 0x8000) ) {
+			const { x, z } = innLocal( pose );
+			if ( x <= -55 && x >= -85 && Math.abs( z + 17 ) <= 7 ) {
+				// Don't back through the solid west facade when leaving the hall.
+				const inward = Math.cos( yaw - Math.PI / 4 ) * Math.cos( pitch );
+				if ( inward > 0 ) distance = Math.min( distance, Math.max( 13, (-57 - x) * 5 / inward ) );
+			}
+			if ( Math.abs( x ) < 57 && z >= -3 && z < 40 ) {
+				const cap = 14 / Math.max( .15, Math.sin( pitch ) );
+				distance = Math.min( distance, cap + Math.max( 0, z - 27 ) ** 2 );
+			}
+		}
 		return {
 			dungeonBlock,
 			originRegion: pose.regionId,
@@ -242,6 +287,14 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 		camera: CameraInput | undefined,
 		offset: readonly [number, number]
 	) {
+		if ( performanceStart ) {
+			apply( kaliCamera( pose.regionId ) );
+			return;
+		}
+		if ( darts && focused ) {
+			apply( dartCamera( darts, pose.regionId ) );
+			return;
+		}
 		const target = input.target ?? undefined, followed = target?.pose ?? pose;
 		const live = followCamera( followed, camera, target, offset );
 		if ( freeFly.active() ) stepFreeFly( followed, live, input.nowMs );

@@ -34,6 +34,9 @@ file builds:
 ===========================================================================
 */
 
+import { createTableVoice } from "./platform/table-voice";
+import { nearestSeat } from "@/engine/foundation/gameplay/tavern-dining";
+import { openDarts } from "./platform/black-gull-darts";
 import { createLifetime, disposeAfterFailure, type Lifetime } from "./runtime-lifetime";
 import { createRuntimeErrors } from "./runtime-errors";
 import { createIncidents, type IncidentFacts } from "./runtime-incidents";
@@ -182,7 +185,22 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		camera: { read: () => input.camera(), observe: observer => input.observeCamera( observer ) },
 		entities: () => presentation.entities()
 	} ) );
-	const simulation = own( createSimulationHost( event => replay.receive( event ) ) );
+	const simulation = own( createSimulationHost( event => replay.receive( event ), audio => voice.receive( audio ) ) );
+	const voice = own( createTableVoice(
+		() => {
+			const game = presentation.gameplay();
+			if (
+				game?.boat !== 1 || !game.pose || state.session?.phase !== "world" ||
+				presentation.read( game.localGid )?.movementMode !== 4
+			) return -1;
+			return nearestSeat( game.pose );
+		},
+		() => ui.editingText(),
+		gid => presentation.read( gid )?.name,
+		( seat, audio ): void => {
+			simulation.session( { kind: "gameplay", command: { kind: "table-voice", seat, audio } } );
+		}
+	) );
 	// Port-only, custom (owner 2026-12-11): the minute presence report the
 	// server's beta silk rule reads (SRO_BETA_SILK_PRESENCE); only counts.
 	own( createPresenceReporter( { session: command => simulation.session( command ) } ) );
@@ -345,6 +363,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			texture: renderer.setUiTexture,
 			base: origin,
 			apiBase,
+			darts: openDarts,
+			innView: () => renderer.worldView(),
 			clickSound: audio.uiClick,
 			sound: audio.uiSound,
 			loadingVariant: () => random.range( 1, 3 ),

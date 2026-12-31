@@ -183,7 +183,8 @@ export async function collectAssetPackGroups( {
 			publicRoot,
 			roots: [ "/assets" ],
 			extensions: IMAGE_ASSET_EXTENSIONS,
-			exclude: [ ...uiImagePreloadPaths, ...missionMinimapTilePaths ]
+			// The optional Black Gull streams its atlas directly alongside the room binaries.
+			exclude: [ ...uiImagePreloadPaths, ...missionMinimapTilePaths, "/assets/black-gull-surfaces.png" ]
 		} )
 	).filter( ( publicPath ) => !isOutdoorWorldAsset( publicPath ) );
 	// These families remain readable on demand, including during title loading.

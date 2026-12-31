@@ -227,6 +227,13 @@ operations carry identities and choices, never client-calculated rewards.
 ================
 */
 export type GameplayCommand =
+	| { readonly kind: "dock"; readonly target?: number; }
+	| { readonly kind: "darts"; readonly op: number; readonly data: number; }
+	| { readonly kind: "table-voice"; readonly seat: number; readonly audio: Uint8Array; }
+	| { readonly kind: "inn-service"; readonly data: number; }
+	| { readonly kind: "inn-seat"; readonly seat: number; }
+	| { readonly kind: "inn-walk"; readonly passage: "west" | "front" | "stairs"; }
+	| { readonly kind: "boat-helm"; }
 	| { readonly kind: "berserk"; }
 	// A native refusal the UI raised itself (a typed guild name), shown as a notice.
 	| {
@@ -985,6 +992,22 @@ export interface PetRecipientBuffs {
 	readonly guidance?: PetTraining["guidance"];
 	readonly howl?: PetTraining["howl"];
 }
+export type WaitressKey = [number, number, number, number, number];
+export type ServiceState = {
+	Now: number;
+	Idle: number;
+	Position: number;
+	received: number;
+	Trip: null | {
+		Stage: "call" | "menu" | "pickup" | "return" | "pay" | "served" | "failed" | "leave";
+		Start: number;
+		Due: number;
+		GID: number;
+		Seat: number;
+		Slot: number;
+		Keys: WaitressKey[];
+	};
+};
 export interface GameplayState extends MoverPublication {
 	readonly petRecipientBuffs?: readonly PetRecipientBuffs[];
 	readonly itemMall?: import("./item-mall").MallState;
@@ -1123,6 +1146,14 @@ export interface GameplayState extends MoverPublication {
 	readonly storageAutoStack?: boolean;
 	// The server's port-only SRO_CHAT_ITEM_LINKS rule as its per-line link
 	// limit, published at world entry; absent is off (chat-item-links.ts).
+	readonly boat?: 1 | 2;
+	readonly boatOwned?: boolean;
+	readonly berth?: number;
+	readonly passenger?: boolean;
+	readonly waitress?: ServiceState;
+	readonly darts?: import("@/engine/foundation/gameplay/darts").Hall;
+	readonly ships?: readonly import("@/engine/foundation/gameplay/fleet").Vessel[];
+	readonly deck?: import("@/engine/foundation/gameplay/ship-deck").DeckState;
 	readonly chatItemLinks?: number;
 	// The shard's client tuning from the world-entry bootstrap (port-only, ui-tuning.ts).
 	readonly uiTuning?: import("@/engine/foundation/ui/ui-tuning").UiTuning;

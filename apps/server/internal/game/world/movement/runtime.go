@@ -20,6 +20,7 @@ package movement
 
 import (
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -45,8 +46,11 @@ independently; the shared WorldStore protects cross-lane reads.
 ==================
 */
 type Runtime struct {
-	deps   Dependencies
-	Worlds *simulation.WorldStore
+	sailingMu      sync.Mutex
+	ClearBerthLane func(string, uint32, simulation.Spawn, simulation.Spawn) bool
+	BoatSurface    func(simulation.Spawn) (float64, bool)
+	deps           Dependencies
+	Worlds         *simulation.WorldStore
 	// PositionStream is SRO_POSITION_STREAM (simulation/position_stream.go):
 	// port-only, not native. True adds the 0xB2F5 at a destination walk's
 	// arrival; false, the default, sends nothing there, as the original.
@@ -546,6 +550,18 @@ func (rt *Runtime) handleMoveLocked(divisionID string, character *enterworld.Cha
 	if decodeErr != nil {
 		return refusedMove(decodeErr)
 	}
+	sailing := false
+	if admission.boatDock != nil && !admission.moored {
+		p := admission.world.LiveSpawnAt(rt.Now().UnixMilli())
+		h, ok := rt.BoatSurface(p)
+		sailing = ok && math.Abs(h-p.Y) < 2
+		if !sailing {
+			return refusedMove(&simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "boatWaterRequired"})
+		}
+		if admission.passenger || sailing && (request.IsDirectionWalk() || cosGID != 0) {
+			return refusedMove(&simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "boatDestinationRequired"})
+		}
+	}
 	if request.IsDirectionWalk() {
 		return rt.startDirectionWalk(divisionID, character, cosGID, admission, request)
 	}
@@ -553,12 +569,18 @@ func (rt *Runtime) handleMoveLocked(divisionID string, character *enterworld.Cha
 	// The deep-water gate (port-only, SRO_DEEP_WATER_REFUSAL, off by
 	// default): refuse mode-1 destinations submerged past the wade depth.
 	// A nil validator accepts, as does an unreadable surface.
-	if rt.Validator != nil {
+	if !sailing && rt.Validator != nil {
 		if refusal := rt.Validator.ValidateMovement(request); refusal != nil {
 			return refusedMove(refusal)
 		}
 	}
 
+	// Serialize conflicting helm checks through commit, so two captains
+	// cannot both claim a crossing from the same previous fleet tick.
+	if sailing && rt.ClearBerthLane != nil {
+		rt.sailingMu.Lock()
+		defer rt.sailingMu.Unlock()
+	}
 	nowMs := rt.Now().UnixMilli()
 
 	// The path-walkability guard classifies the chord the accepted move
@@ -603,7 +625,24 @@ func (rt *Runtime) handleMoveLocked(divisionID string, character *enterworld.Cha
 				Reason:          "arenaLeash",
 			})
 		}
-		committed, committedWalk, refusal := rt.AdmitGroundWalk(character.Name, live, state.LiveOwnerAt(nowMs), goal)
+		var committed simulation.Spawn
+		var committedWalk simulation.NavWalk
+		if sailing {
+			committed, committedWalk, refusal = rt.sail(live, goal)
+			if refusal == nil && rt.ClearBerthLane != nil && !rt.ClearBerthLane(divisionID, enterworld.ObjectIDForCharacter(character), live, committed) {
+				return refusedMove(&simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "occupiedBerth"})
+			}
+		} else {
+			if rt.BoatSurface != nil {
+				if clipped, handled, stop := innClip(live, goal); handled {
+					if stop && simulation.WorldDistance2D(live, clipped) < 1 {
+						return refusedMove(&simulation.MoveError{NativeErrorCode: simulation.NativeErrorInvalidRequest, Reason: "tavernWall"})
+					}
+					goal = clipped
+				}
+			}
+			committed, committedWalk, refusal = rt.AdmitGroundWalk(character.Name, live, state.LiveOwnerAt(nowMs), goal)
+		}
 		if refusal != nil {
 			return refusedMove(refusal)
 		}
@@ -632,6 +671,9 @@ func (rt *Runtime) handleMoveLocked(divisionID string, character *enterworld.Cha
 		// commit re-samples the same clock, so it departs from the same
 		// point. Anything else leaves ownership to the teleport rule rather
 		// than attaching spans to a different chord.
+		if sailing && walked && world.MoveSegment != nil {
+			world.MoveSegment.Sailing = true
+		}
 		if walked && result.LiveBefore == walkFrom {
 			world.CommitWalk(walk.Spans, walk.Rest)
 		}
@@ -660,8 +702,11 @@ is built for them (#1820 part C).
 ==================
 */
 type moveAdmission struct {
-	worldKey string
-	world    simulation.WorldState
+	passenger bool
+	moored    bool
+	boatDock  *enterworld.WorldSpawn
+	worldKey  string
+	world     simulation.WorldState
 }
 
 /*
@@ -684,6 +729,11 @@ func (rt *Runtime) admitMove(divisionID string, character *enterworld.Character,
 			if cos.GID == cosGID {
 				riding = true
 			}
+		}
+		if rt.BoatSurface != nil && character.World != nil {
+			admission.moored = character.World.BoatMooring != nil
+			admission.boatDock = character.World.BoatDock
+			admission.passenger = character.World.BoatCaptain != 0
 		}
 		deletePending = character.DeletePending
 		teleportCasting = character.NativeTeleportMode == 1
@@ -752,6 +802,10 @@ func (rt *Runtime) commitMove(character *enterworld.Character, admission moveAdm
 			return false
 		}
 		current := rt.Worlds.Snapshot(admission.worldKey, func() simulation.WorldState { return simulation.SeedWorldState(character) })
+		if rt.BoatSurface != nil && character.World != nil && (character.World.BoatDock != admission.boatDock || (character.World.BoatMooring != nil) != admission.moored) {
+			reason = "boatChanged"
+			return false
+		}
 		if current.LifeRevision != admission.world.LifeRevision {
 			reason = "characterLifeChanged"
 			return false

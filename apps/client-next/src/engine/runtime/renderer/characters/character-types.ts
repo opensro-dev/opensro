@@ -58,6 +58,8 @@ export type ModelResource = {
 	effect: boolean;
 	images: WorldTexture[];
 	textures: ImageDraw[];
+	kaliImages?: ImageBitmap[];
+	kaliDraws?: ImageDraw[];
 	owned: boolean;
 	bytes: number;
 	radius: number;

@@ -10,6 +10,7 @@ geometry: the conversation itself belongs to the gameplay worker.
 
 ===========================================================================
 */
+import { HIRE_BOAT } from "@/engine/foundation/gameplay/boat";
 import { textLines, textBoxParagraphs } from "./text-lines";
 import { chatScrollbar } from "./chat-scrollbar";
 import type { NpcConversation } from "@/engine/foundation/gameplay/npc-dialogue";
@@ -179,9 +180,11 @@ export interface NpcTalkInput {
 	readonly pressed: string | null;
 	readonly top: number;
 	readonly canShop?: boolean;
+	readonly shopLabel?: string;
 	readonly branches?: readonly MerchantBranch[];
 	readonly choiceColor?: ( symbol: string ) => UiQuad["color"];
 	readonly canPortal?: boolean;
+	readonly boatOffer?: string;
 	readonly portalRows?: readonly { id: string; label: string; }[] | null;
 	readonly canTalk?: boolean;
 	// Port-only, not native: the caravan hire row (caravan-hire.ts), listed
@@ -322,9 +325,12 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 						(branches.length ?
 							branches.map( branch => ({
 								id: branches.length === 1 ? "shop-open" : "shop-group:" + branch.id,
-								label: npcBranchLabel( branch, branches, copy )
+								label: input.shopLabel ?? npcBranchLabel( branch, branches, copy )
 							}) ) :
-							[ { id: "shop-open", label: copy( "UIIT_STT_NPC_CHATTING_WND_SHOP" ) } ]) :
+							[ {
+								id: "shop-open",
+								label: input.shopLabel ?? copy( "UIIT_STT_NPC_CHATTING_WND_SHOP" )
+							} ]) :
 						[]),
 					...(input.canStorage ?
 						[ { id: "storage-open", label: copy( "UIIT_STT_UNITY_SERVER_USE_STORAGEROOM" ) } ] :
@@ -353,6 +359,9 @@ export function npcTalkLayout( input: NpcTalkInput ) {
 					// 5D9100 tests 0x40, then 0x100, then 0x80.
 					...(input.canReturnPoint ?
 						[ { id: "npc-return-point", label: copy( "UIIT_CTL_TELEPORT_TO_RESURRECT_POS" ) } ] :
+						[]),
+					...(input.boatOffer ?
+						[ { id: "npc-portal:" + HIRE_BOAT, label: input.boatOffer } ] :
 						[]),
 					...(input.canPortal ?
 						[ { id: "npc-portal-open", label: copy( "UIIT_CTL_TELEPORT_TARGET" ) } ] :

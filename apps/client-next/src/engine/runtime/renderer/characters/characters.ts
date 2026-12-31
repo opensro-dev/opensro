@@ -674,6 +674,15 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 			reflectedView?: Float32Array
 		): GeometryDraw[] {
 			frameActors.begin();
+			for ( const actor of publication.actors() ) {
+				if (
+					actor.clip === "inn-service" || actor.clip === "inn-bench" || actor.clip === "inn-cushion" ||
+					actor.clip === "gull-throw" ||
+					actor.clip === "kali-silk" || actor.clip === "kali-pipa"
+				) {
+					for ( const id of models.ensureTavernClip( actor.model, actor.clip ) ) poses.forgetModel( id );
+				}
+			}
 			if ( !charactersShown ) return [];
 			beginFrame( geometry, seconds, deferredEnabled, night );
 			const options = { preview, seconds, deferredEnabled, night, dynamicAnimation, world };

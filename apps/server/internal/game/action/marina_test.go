@@ -1,0 +1,159 @@
+package action
+
+import (
+	"fmt"
+	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/simulation"
+	"testing"
+)
+
+// Eleven simultaneous requests must reserve ten different berths. Once
+// landed a ship stays unavailable, even after the approach lease expires.
+func TestFleetMarinaReservations(t *testing.T) {
+	var captains []*enterworld.Character
+	for i := range 11 {
+		c := rebirthTestCharacter(20, 100)
+		c.Name = fmt.Sprintf("Skipper%d", i)
+		c.ID = int64(i + 1)
+		c.World.BoatDock = c.World.Spawn
+		c.World.BoatVoyage = int64(i + 10)
+		p := simulation.MarinaPoint(0, false)
+		p.X += 120
+		c.World.Spawn = worldSpawnFromMission(p)
+		captains = append(captains, c)
+	}
+	rt, clock := newTestRuntime(captains[0], testItems())
+	rt.BoatSurface = func(simulation.Spawn) (float64, bool) { return 50, true }
+	f := rt.fleet(testDivision)
+	f.updated = clock.now.UnixMilli()
+	f.captains = make(map[uint32]*enterworld.Character)
+	for _, c := range captains {
+		f.captains[enterworld.ObjectIDForCharacter(c)] = c
+	}
+	ask := func(c *enterworld.Character) byte {
+		req := wire.NewWriter(9).U32(enterworld.ObjectIDForCharacter(c)).U8(berthRequest).U32(1).Payload()
+		result := rt.HandlePortal(testDivision, c, req)
+		if len(result.Frames) != 1 || result.Frames[0].Opcode != berthAnswer {
+			t.Fatalf("missing assignment for %s", c.Name)
+		}
+		return result.Frames[0].Payload[4]
+	}
+	held := map[byte]*enterworld.Character{}
+	for i, c := range captains[:10] {
+		slot := ask(c)
+		if slot != []byte{1, 3, 5, 6, 2, 4, 8, 7, 9, 10}[i] {
+			t.Fatalf("arrival %d unsafe berth %d", i+1, slot)
+		}
+		if slot == 0 || slot > 10 || held[slot] != nil {
+			t.Fatalf("duplicate berth %d", slot)
+		}
+		held[slot] = c
+	}
+	if ask(captains[10]) != 0 {
+		t.Fatal("overbooked")
+	}
+	for slot, c := range held {
+		gid := enterworld.ObjectIDForCharacter(c)
+		rt.Worlds.Update(simulation.WorldKey(testDivision, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
+			w.Spawn = simulation.MarinaPoint(int(slot)-1, false)
+			w.SpawnSet = true
+		})
+		f.steps[gid] = deckStep{GID: gid, X: 51, voyage: c.World.BoatVoyage}
+		rt.crossPlank(testDivision, c, 0)
+		if c.World.BoatMooring == nil || simulation.WorldDistance2D(missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}), simulation.MarinaPoint(int(slot)-1, true)) > 0.01 {
+			t.Fatalf("wrong landing for berth %d", slot)
+		}
+	}
+	clock.now = clock.now.Add(130000000000)
+	f.updated = clock.now.UnixMilli()
+	if ask(captains[10]) != 0 {
+		t.Fatal("forgot parked hull")
+	}
+	for slot, c := range held {
+		rt.crossPlank(testDivision, c, enterworld.ObjectIDForCharacter(c))
+		if c.World.BoatMooring != nil || simulation.BerthIndex(missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{})) != int(slot)-1 {
+			t.Fatalf("wrong reboarding for berth %d", slot)
+		}
+	}
+	delete(f.captains, enterworld.ObjectIDForCharacter(held[8]))
+	// The vacated opposite slot is still behind three occupied hulls.
+	if ask(captains[10]) != 0 {
+		t.Fatal("sent captain through occupied outer channel")
+	}
+	delete(f.captains, enterworld.ObjectIDForCharacter(held[10]))
+	if ask(captains[10]) != 10 {
+		t.Fatal("missing released berth")
+	}
+}
+
+func TestMarinaSweptHull(t *testing.T) {
+	rt, _ := newTestRuntime(rebirthTestCharacter(20, 100), testItems())
+	p := simulation.MarinaPoint(4, false)
+	rt.fleet(testDivision).traffic.Store(&[]harbourShip{{gid: 23, pose: p, moored: true}})
+	clear := func(gid uint32, a, b simulation.Spawn) bool { return rt.ClearBerthLane(testDivision, gid, a, b) }
+	a, b := simulation.MarinaPoint(2, false), simulation.MarinaPoint(5, false)
+	if clear(17, a, b) || clear(17, b, a) {
+		t.Fatal("sailed through occupied berth 5")
+	}
+	if !clear(17, simulation.MarinaPoint(6, false), simulation.MarinaPoint(9, false)) {
+		t.Fatal("parallel lane blocked")
+	}
+	if !clear(23, simulation.MarinaPoint(4, false), b) {
+		t.Fatal("owner unable to depart")
+	}
+	if clear(17, b, simulation.MarinaPoint(4, false)) {
+		t.Fatal("manual click allowed duplicate parking")
+	}
+}
+
+func TestMarinaCrossing(t *testing.T) {
+	a, b := simulation.MarinaPoint(2, false), simulation.MarinaPoint(5, false)
+	c, d := simulation.MarinaPoint(4, false), simulation.MarinaPoint(8, false)
+	c.X += 250
+	c.Z -= 250
+	along, across := sweptHull(a, b), sweptHull(c, d)
+	if !along.overlaps(across) || !across.overlaps(along) {
+		t.Fatal("crossing routes admitted together")
+	}
+	if along.overlaps(sweptHull(d, d)) {
+		t.Fatal("crossing did not reopen")
+	}
+}
+
+func TestMarinaMixedTraffic(t *testing.T) {
+	// Departures 1, 2, 3, 5 and 6 are still at the quays. Do not send
+	// the second west-bank arrival across the eastern inbound lane.
+	rt, clock := newTestRuntime(rebirthTestCharacter(20, 100), testItems())
+	f := rt.fleet(testDivision)
+	f.captains = make(map[uint32]*enterworld.Character)
+	f.updated = clock.now.UnixMilli()
+	for i, slot := range []int{1, 2, 3, 5, 6, 4, 8, 7, 9, 10} {
+		c := rebirthTestCharacter(20, 100)
+		c.ID = int64(i + 1)
+		c.Name = fmt.Sprintf("Mixed%d", i)
+		c.World.BoatDock = c.World.Spawn
+		c.World.BoatVoyage = int64(i + 1)
+		p := simulation.MarinaPoint(slot-1, false)
+		if i >= 5 {
+			// Place the arrivals beyond the outer berth on their own bank.
+			p = simulation.MarinaPoint(9, false)
+			if i < 7 {
+				p = simulation.MarinaPoint(7, false)
+				p.X -= 350
+				p.Z -= 350
+			} else {
+				p.X += 320
+				p.Z += 320
+			}
+		}
+		c.World.Spawn = worldSpawnFromMission(p)
+		f.captains[enterworld.ObjectIDForCharacter(c)] = c
+		if i >= 5 {
+			result := rt.requestBerth(testDivision, c, 1)
+			if len(result.Frames) != 1 || int(result.Frames[0].Payload[4]) != slot {
+				t.Fatalf("arrival %d expected berth %d, got %v", i-4, slot, result.Frames)
+			}
+		}
+	}
+}

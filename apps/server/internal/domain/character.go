@@ -143,6 +143,11 @@ movement lane, the snapshot only echoes it).
 ==================
 */
 type CharacterWorld struct {
+	BoatOwned   bool        `json:"boatOwned,omitempty"`
+	BoatCaptain uint32      `json:"boatCaptain,omitempty"`
+	BoatVoyage  int64       `json:"boatVoyage,omitempty"`
+	BoatDock    *WorldSpawn `json:"boatDock,omitempty"`
+	BoatMooring *WorldSpawn `json:"boatMooring,omitempty"`
 	// SavedReturn is the native CSO return world/region/position. Region
 	// admission updates it only in type-0 worlds on layer 1 (the server's
 	// region admission). It is independent of the movement goal and

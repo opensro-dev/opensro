@@ -27,7 +27,8 @@ EnableGroundWalk
 func (rt *Runtime) EnableGroundWalk() {
 	rt.groundEnabled = true
 	rt.Worlds.ConfigureGroundWalk(simulation.GroundWalkConfig{
-		Now: func() int64 { return rt.Now().UnixMilli() },
+		BoatSurface: rt.BoatSurface,
+		Now:         func() int64 { return rt.Now().UnixMilli() },
 		StepFor: func(key string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
 			return rt.groundStep(key, from, owner, to)
 		},
@@ -63,6 +64,15 @@ world store already owns its lock and may be called inside a read door.
 ================
 */
 func (rt *Runtime) groundStep(key string, from simulation.Spawn, owner simulation.NavOwner, to simulation.Spawn) (simulation.Spawn, simulation.NavOwner, bool) {
+	if rt.BoatSurface != nil {
+		if clipped, handled, stop := innClip(from, to); handled {
+			x, z := innLocal(clipped)
+			if innInside(x, z) || onPier(x, z) {
+				return clipped, simulation.NavOwner{}, stop
+			}
+			return from, owner, true
+		}
+	}
 	requested := to
 	blocked := false
 	var acceptedOwner simulation.NavOwner

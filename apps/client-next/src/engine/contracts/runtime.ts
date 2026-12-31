@@ -433,6 +433,13 @@ export interface Renderer extends Disposable {
 	maintenance?(): void;
 	/** clocks: the frame's clock entries of actors republished unchanged
 	 * but for their clocks (contracts/character.ts ActorClocks). */
+	setBoat?(
+		ships: readonly (ReturnType<typeof import("@/engine/foundation/gameplay/ship-deck").shipPose> & {
+			gid: number;
+			wheel: number;
+		})[],
+		tavernRoom?: number
+	): void;
 	setCharacterActors(
 		actors: readonly import("./character").CharacterActor[],
 		portraits?: readonly import("./character").CharacterActor[],

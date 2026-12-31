@@ -64,6 +64,8 @@ barrier.
 ==================
 */
 type Runtime struct {
+	fleets      sync.Map // division -> *boatFleet, guarded by lockDivision
+	BoatSurface func(simulation.Spawn) (float64, bool)
 	// ServerActorHit reports a player strike on a RuntimeOnly actor; fatal is
 	// the combat authority's own verdict (the actor's AI keeps a copy of HP).
 	ServerActorHit          func(division, victim, attacker string, damage int, fatal bool, nowMs int64)

@@ -323,6 +323,7 @@ export interface ExperimentalOptions {
 	// interface (#5118). Off unless turned on; off, a click only selects,
 	// as native.
 	readonly playerMenuOnClick: boolean;
+	readonly ferryBoats: boolean;
 	// Port-only, not native (#841): an item filter for the pickup pet. Off
 	// unless turned on; off, the pet proposes exactly the native categories
 	// and the kind switches below are never read. The filter only ever
@@ -563,6 +564,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		webTransport: record.webTransport !== false,
 		petClickOpensWindow: record.petClickOpensWindow !== false,
 		playerMenuOnClick: enabled( "playerMenuOnClick" ),
+		ferryBoats: enabled( "ferryBoats" ),
 		petPickupFilter: enabled( "petPickupFilter" ),
 		petFilterGold: record.petFilterGold !== false,
 		petFilterEquipment: record.petFilterEquipment !== false,

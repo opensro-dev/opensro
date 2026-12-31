@@ -12,6 +12,7 @@ displayed (keepPrevious).
 
 ===========================================================================
 */
+import { nearestSeat } from "@/engine/foundation/gameplay/tavern-dining";
 import {
 	costumeArmsAway,
 	spiritCostumeAvatars,
@@ -219,16 +220,22 @@ export function createWornAppearance( owner: ActorOwner ) {
 	}
 	/*
 	================
-	armsAway
-
-	Whether the Devil's Spirit costume puts the entity's hand items away
-	this frame: while no skill animates (#4407, visual-changes.ts
-	costumeArmsAway). The stamp and the dress both add it to the effects'
-	hidden weapon, and the dress also hides the shield on it, so a cast
-	starting or ending redresses.
+	tavernHandsBusy
 	================
 	*/
+	function tavernHandsBusy( entity: EntityState, frame: ActorFrame ): boolean {
+		const game = frame.gameplay;
+		if ( !game ) return false;
+		// Keep both players unarmed through each visit, including the final
+		// impact. Only the participants on this board should change dress.
+		if ( game.darts?.Game?.Players.some( p => p.GID === entity.gid ) ) return true;
+		return entity.movementMode === 4 && game.boat === 1 &&
+			nearestSeat( entity.gid === game.localGid && game.pose ? game.pose : entity ) >= 0;
+	}
+	// Both tavern actions and idle Devil's Spirit costumes put away hand items.
 	function armsAway( entity: EntityState, frame: ActorFrame ): boolean {
+		// Also used by appearanceStamp so the cache invalidates on entry and exit.
+		if ( tavernHandsBusy( entity, frame ) ) return true;
 		const costumed = visualChangeAvatars(
 			entity.gid,
 			frame.gameplay?.attachedEffects,
@@ -352,7 +359,8 @@ export function createWornAppearance( owner: ActorOwner ) {
 			resource.codename.startsWith( CHINESE_BODY_PREFIX );
 		const language = published.dress.defaultWearLanguage ?? DEFAULT_WEAR_LANGUAGE;
 		// An emote or a stall keeper's greeting empties the hands (emote.ts).
-		const attachmentsHidden = !!presentationState.idleStates.get( entity.gid )?.attachmentsHidden ||
+		const attachmentsHidden = tavernHandsBusy( entity, frame ) ||
+			!!presentationState.idleStates.get( entity.gid )?.attachmentsHidden ||
 			stallAttachments(
 				player,
 				entity.appearanceState?.[APPEARANCE_TITLE_MODE] === STALL_TITLE_MODE,

@@ -149,7 +149,7 @@ export function createCharacterDraws( ports: DrawPorts ) {
 	*/
 	function groupFrame( frame: PrepareFrame, id: string, rows: CharacterActor[] ): GroupFrame {
 		const resource = models.get( rows[0]!.model )!;
-		models.residentTextures( resource, frame.images );
+		models.residentTextures( resource, frame.images, rows[0]?.kaliTextures );
 		const existing = batches.get( id );
 		const kept = !!existing && plan.keptBatch( frame, id, existing, rows );
 		const { batch, capacity, countChanged } = batches.admitBatch( frame, id, rows, resource, kept );
@@ -272,7 +272,9 @@ export function createCharacterDraws( ports: DrawPorts ) {
 		const poseKey = batchPoseKey( frame, group, revisionOf );
 		for ( let i = 0; i < rows.length; i++ ) batch.times[i] = rowSample( group, rows[i]!, revisionOf );
 		publishRows( group );
-		if ( poseKey !== undefined && batch.poseKey === poseKey ) return reuseDraws( frame, group );
+		if ( rows[0]?.clip !== "kali-silk" && poseKey !== undefined && batch.poseKey === poseKey ) {
+			return reuseDraws( frame, group );
+		}
 		batch.poseKey = poseKey;
 		rowWriter.writeBatchRows( frame, group );
 		group.actorSlots = mesh.mapSlots( frame, group );

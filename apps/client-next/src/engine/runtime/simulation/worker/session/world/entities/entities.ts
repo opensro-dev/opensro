@@ -5,6 +5,7 @@ entities.ts - The entity journal owns wire admission and ordered lifecycle publi
 
 ===========================================================================
 */
+import { tavernResident } from "@/engine/foundation/gameplay/tavern";
 import {
 	AVATAR_STORAGE_CAPACITY,
 	BALLOON_SLOT,
@@ -677,6 +678,8 @@ export function createEntities(
 	function apply( event: WorldEvent ) {
 		if ( event.kind === "spawn" ) {
 			event = { ...event, entity: groundedSpawn( event.entity ) };
+			const resident = event.entity.kind === "npc" ? tavernResident( event.entity.gid ) : undefined;
+			if ( resident ) event = { ...event, entity: { ...event.entity, name: resident.name } };
 			const e = event.entity, c = nameContext?.( e );
 			const refresh = e.kind === "player" || e.kind === "local-player" || isNameColorGuard( e ) ||
 				e.kind === "cos" && e.pvpState !== undefined;

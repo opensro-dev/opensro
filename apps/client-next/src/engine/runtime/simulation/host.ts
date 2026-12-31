@@ -31,7 +31,10 @@ replay receives the replay recorder's events as they land (runtime/replay;
 none arrive unless a recording was asked for).
 ================
 */
-export function createSimulationHost( replay: ( event: ReplayEvent ) => void = () => undefined ): SimulationHost {
+export function createSimulationHost(
+	replay: ( event: ReplayEvent ) => void = () => undefined,
+	speech?: ( audio: Uint8Array ) => void
+): SimulationHost {
 	const worker = new Worker( new URL( "./worker/entry.ts", import.meta.url ), {
 		type: "module",
 		name: "sro-simulation"
@@ -63,6 +66,10 @@ tab; worker messages do not.
 	const send = ( message: HostMessage, transfer: Transferable[] = [] ) => worker.postMessage( message, transfer );
 	worker.onmessage = ( event: MessageEvent<WorkerMessage> ) => {
 		if ( disposed ) {
+			return;
+		}
+		if ( event.data.kind === "table-voice" ) {
+			speech?.( event.data.audio );
 			return;
 		}
 		wake();
