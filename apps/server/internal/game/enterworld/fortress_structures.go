@@ -27,8 +27,8 @@ shard registers each with HP 0 and its spawn pass tests no hit points. An
 upgrade or a camp manual replaces the base (action/fortress_upgrade.go,
 action/siege_manual.go). Jangan's six wall sites, DEFENSIVE_01..06, are
 named by the wall meshes' own event cells: objectstring lists them as *_R0
-rows without an object id. The v1.188 server reads the name without its
-suffix (98D2C0) and takes the site's place from the cells' centre, which is
+rows without an object id. The v1.188 server registers the name without its
+suffix and takes the site's place from the cells' centre, which is
 where the row stands, so the sites hold their bases like the others. A zone
 objectstring does not place at all (DEFENSIVE_17) spawns nothing: the spawn
 pass drops it on its position check. A nest whose
