@@ -46,7 +46,12 @@ func stockTavern(c *commerce.Catalog, refs enterworld.ItemRefSource) error {
 		if capacity < 1 || capacity > 65535 {
 			return fmt.Errorf("invalid tavern stack %s", d.Code)
 		}
-		offers = append(offers, commerce.Offer{Slot: uint8(i), Ref: ref, Price: d.Price, Currency: commerce.PaymentGold, Stack: uint16(capacity)})
+		// The login catalogue sends icons and tooltips for package contents.
+		// A bare offer only has artwork if the player already owns the dish.
+		offers = append(offers, commerce.Offer{
+			Slot: uint8(i), Ref: ref, Price: d.Price, Currency: commerce.PaymentGold, Stack: uint16(capacity),
+			Contents: []commerce.Content{{Ref: ref, Stack: uint16(capacity)}},
+		})
 	}
 	c.Tabs[enterworld.TavernTab] = offers
 	return nil

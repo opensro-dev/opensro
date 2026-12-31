@@ -1,6 +1,7 @@
 package action
 
 import (
+	"encoding/json"
 	"math"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
@@ -8,6 +9,36 @@ import (
 	"opensro.online/server/internal/testsupport/gamedatatest"
 	"testing"
 )
+
+func TestTavernMenuIconsBeforeFirstPurchase(t *testing.T) {
+	rt, _ := merchantFixture(t)
+	refs := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))
+	rt.deps.(*enterworld.Deps).Items = refs
+	if err := stockTavern(rt.Commerce, refs); err != nil {
+		t.Fatal(err)
+	}
+	rt.prepareCommerceReferences()
+	icons := map[uint32]string{}
+	for _, frame := range rt.CommerceReferenceSeed() {
+		var body struct {
+			Items []struct {
+				RefObjID uint32
+				Icon     string
+			}
+		}
+		if err := json.Unmarshal(frame.Payload, &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range body.Items {
+			icons[row.RefObjID] = row.Icon
+		}
+	}
+	for _, dish := range enterworld.TavernMenu {
+		if icons[dish.ID] == "" {
+			t.Errorf("missing menu icon for %s", dish.Name)
+		}
+	}
+}
 
 func TestTavernMenu(t *testing.T) {
 	refs := enterworld.NewTextdataItems(gamedatatest.TextdataDir(t))

@@ -60,6 +60,43 @@ function clearColumns( pose: Pose, yaw: number, pitch: number, zoom: number ) {
 	}
 	return distance;
 }
+// Ship and inn meshes are outside the terrain collision tree. Clip the
+// camera arm in their local coordinates before asking for terrain collision.
+export function cabinDistance( deck: NonNullable<FollowCameraTarget["boatDeck"]>, yaw: number, pitch: number, zoom: number ) {
+	const angle = yaw - deck.yaw, horizontal = Math.cos( pitch );
+	const dx = Math.sin( angle ) * horizontal, dz = Math.cos( angle ) * horizontal;
+	// Pavilion centred at -167. Allow room for the posts and camera near plane.
+	let near = 0, far = zoom;
+	for ( const [offset, delta, radius] of [
+		[ -deck.x, dx, 27 ], [ -167 - deck.z, dz, 19 ]
+	] as const ) {
+		if ( Math.abs( delta ) < 1e-6 ) {
+			if ( Math.abs( offset ) >= radius ) return zoom;
+			continue;
+		}
+		const a = (offset - radius) / delta, b = (offset + radius) / delta;
+		near = Math.max( near, Math.min( a, b ) );
+		far = Math.min( far, Math.max( a, b ) );
+	}
+	if ( near >= far || near * Math.sin( pitch ) > 27 ) return zoom;
+	return Math.min( zoom, Math.max( 5, near ) );
+}
+
+export function hallDistance( pose: Pose, yaw: number, pitch: number, zoom: number ) {
+	const { x, z } = innLocal( pose );
+	const u = Math.cos( yaw - Math.PI / 4 ), v = -Math.sin( yaw - Math.PI / 4 );
+	const horizontal = Math.max( .01, Math.cos( pitch ) );
+	// Keep the eye on this side of the rear wall, including the upper landing.
+	let limit = v < 0 ? (z + 50) * 5 / (-v * horizontal) : Infinity;
+	if ( Math.abs( u ) > .001 ) limit = Math.min( limit, (53 - Math.sign( u ) * x) * 5 / (Math.abs( u ) * horizontal) );
+	if ( pose.y < 262.5 && z > -33 ) {
+		// Stay under the balcony beams and in front of the stair enclosure.
+		limit = Math.min( limit, 32 / Math.sin( pitch ) );
+		if ( v < 0 && x > -15 ) limit = Math.min( limit, (z + 31) * 5 / (-v * horizontal) );
+	}
+	return Math.min( zoom, Math.max( 13, limit ) );
+}
+
 // Every world camera's clip planes.
 const CAMERA_NEAR = 1;
 const CAMERA_FAR = 3500;
@@ -187,6 +224,8 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 			);
 		const zoom = camera?.distance ?? DEFAULT_FOLLOW_DISTANCE;
 		let distance = inside ? Math.max( 22, Math.min( 350, zoom ) ) : helm ? 305 + zoom * 2.45 : zoom;
+		if ( target?.boatDeck && !helm ) distance = cabinDistance( target.boatDeck, yaw, pitch, distance );
+		if ( inside ) distance = hallDistance( pose, yaw, pitch, distance );
 		if ( inside === 1 ) distance = clearColumns( pose, yaw, pitch, distance );
 		// Slip beneath the veranda sign and eaves as the player approaches.
 		if ( !inside && pose.y >= 220 && pose.y <= 231 && !(pose.regionId & 0x8000) ) {

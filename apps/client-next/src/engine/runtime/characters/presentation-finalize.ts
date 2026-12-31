@@ -109,7 +109,7 @@ export function selectCameraTarget( frame: CameraFrame, output: CameraOutput, pu
 				shipPose( rendered, gameplay.deck, frame.seconds ) :
 				rendered;
 			output.cameraTarget = {
-				...(gameplay.deck ? { boatView: gameplay.deck.mode } : {}),
+				...(gameplay.deck ? { boatView: gameplay.deck.mode, boatDeck: gameplay.deck } : {}),
 				height,
 				mounted: !!riding,
 				// Actor yaw is pi minus the native yaw (characterHeadingYaw).
