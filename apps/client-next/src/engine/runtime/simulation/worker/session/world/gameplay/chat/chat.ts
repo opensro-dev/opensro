@@ -453,7 +453,10 @@ bootstrap
 			// the browser kept lines for starts from them, filed as
 			// history - said before this session, so never speech.
 			if ( kept && kept.name === nextName && nextName && lines.length === 0 ) {
-				lines = kept.lines.map( line => ({ ...line, sequence: ++sequence, history: true }) );
+				// A name blocked since then stays hidden, as in the server's transcript.
+				lines = kept.lines
+					.filter( line => line.outgoing || !chatIsBlocked( localBlocks, line.channel, line.name ) )
+					.map( line => ({ ...line, sequence: ++sequence, history: true }) );
 			}
 			kept = null;
 			name = nextName;
@@ -666,7 +669,7 @@ receive
 				} );
 				return true;
 			}
-			// 752800 filters named incoming channels 1..5 and 11 before any presentation.
+			// 752800 filters blocked names before any presentation (chat-blocks.ts).
 			if (
 				!chatIsBlocked( localBlocks, channel, sender || senderName ) && (channel !== 2 || whispers) &&
 				gid !== localGid && (!sender || sender !== displayName)
