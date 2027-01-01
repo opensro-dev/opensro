@@ -115,6 +115,10 @@ func (rt *Runtime) planCreatureMonsterImpacts(caster monsterImpactCaster, skill 
 	if rt.siegeFlagImpactRefused(caster, skill, target) {
 		return nil, false
 	}
+	// A fortress structure likewise (structure_attack.go).
+	if rt.structureImpactRefused(caster, skill, target) {
+		return nil, false
+	}
 	mover, ok := rt.Monsters.Mover(division, target.Gid)
 	if !ok {
 		return nil, false

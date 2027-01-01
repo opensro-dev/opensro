@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/testsupport/gamedatatest"
@@ -163,6 +164,94 @@ func TestBasicAttackDamagesAShutGateDuringTheWar(t *testing.T) {
 	}
 	if after, _ := rt.Monsters.Get(testDivision, gate.Gid); after.CurrentHP >= gateHP {
 		t.Fatalf("the gate took no damage: %d of %d", after.CurrentHP, gateHP)
+	}
+}
+
+/*
+================
+TestNoCompanionStrikesAStructure
+
+Natively a COS is refused every fortress structure, war or peace: a pet on
+foot, a guild soldier and a ridden vehicle that fights. None of them takes a
+hit point, whether it was ordered or reached the strike another way.
+================
+*/
+func TestNoCompanionStrikesAStructure(t *testing.T) {
+	const gateHP = 100000
+	for name, tc := range map[string]struct {
+		band    uint16
+		mounted bool
+		war     bool
+	}{
+		"a pet in peace":     {band: attackPetBand},
+		"a pet at war":       {band: attackPetBand, war: true},
+		"a soldier at war":   {band: domain.MercenaryBand, war: true},
+		"a vehicle at war":   {band: cosBandTransport, mounted: true, war: true},
+		"a vehicle in peace": {band: cosBandTransport, mounted: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt, clock, c, gate := newCombatTestRuntimeMonsterTuned(t, gateHP, 1, structureKindGate, func(ref *monster.MonsterRef) {
+				ref.Structure, ref.TidWord = true, structureTestTidWord
+			})
+			rt.Fortresses = fortress.New([]fortress.Catalog{{ID: 1}})
+			rt.Fortresses.SetPeriod(testDivision, fortress.PeriodWar, tc.war)
+			readyCombatTestPet(t, rt, clock, c, tc.band)
+			c.ActiveCOS.Mounted = tc.mounted
+			rt.HandleCosCommand(testDivision, c, petAttackOrder(c.ActiveCOS.GID, gate.Gid))
+			state := rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID)
+			if state == nil {
+				t.Fatal("no companion session")
+			}
+			if state.combat != nil {
+				t.Error("the order was admitted")
+			}
+			// A fight that began some other way ends without a hit.
+			state.combat = &petCombatIntent{target: gate.Gid, nextAttackMs: clock.NowMs(), ridden: tc.mounted}
+			for range 50 {
+				clock.now = clock.now.Add(100 * time.Millisecond)
+				rt.TickHook()(clock.NowMs())
+			}
+			if live, _ := rt.Monsters.Get(testDivision, gate.Gid); live.CurrentHP != gateHP {
+				t.Fatalf("the gate lost %d hit points", gateHP-live.CurrentHP)
+			}
+		})
+	}
+}
+
+/*
+================
+TestAStructureTakesOnlyABasicAttack
+
+The structure's own damage entry: the player's basic attack is planned, and
+another skill, a credited hit without a skill and a creature's hit are not.
+================
+*/
+func TestAStructureTakesOnlyABasicAttack(t *testing.T) {
+	rt, _, c, gate := newCombatTestRuntimeMonsterTuned(t, 1000, 1, structureKindGate, func(ref *monster.MonsterRef) {
+		ref.Structure, ref.TidWord = true, structureTestTidWord
+	})
+	basic, _, why := rt.resolveBasicAttack(c)
+	if why != "" {
+		t.Fatalf("no basic attack: %s", why)
+	}
+	player := monsterImpactCaster{division: testDivision, character: c}
+	for name, tc := range map[string]struct {
+		caster  monsterImpactCaster
+		skill   uint32
+		refused bool
+	}{
+		"a basic attack":   {player, basic.ID, false},
+		"another skill":    {player, basic.ID + 1, true},
+		"a credited pulse": {player, 0, true},
+		"a companion":      {monsterImpactCaster{division: testDivision, owner: c}, basic.ID, true},
+	} {
+		if got := rt.structureImpactRefused(tc.caster, enterworld.SkillRow{ID: tc.skill}, gate); got != tc.refused {
+			t.Errorf("%s: refused %v, want %v", name, got, tc.refused)
+		}
+	}
+	gate.Ref.Structure = false
+	if rt.structureImpactRefused(monsterImpactCaster{division: testDivision, owner: c}, enterworld.SkillRow{}, gate) {
+		t.Error("the rule reached past structures")
 	}
 }
 

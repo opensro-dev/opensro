@@ -3,6 +3,11 @@
 
 structure_attack.go - who may strike a fortress structure, and when
 
+A structure answers to players alone. The reference server refuses a COS
+(a pet, a guild soldier, a ridden vehicle) every structure with 0x3045, war
+or peace, and the structure's own damage entry takes a hit only from a
+player's basic weapon attack (structureImpactRefused).
+
 The reference server's attack-target check answers for a player attacking a
 CICATStruct (TypeID band 0x2C6):
 
@@ -42,6 +47,7 @@ const (
 	structureRefusedOwnHQ        uint16 = 0x303e
 	structureRefusedOwnStructure uint16 = 0x303f
 	structureRefusedOpenGate     uint16 = 0x3042
+	structureRefusedCompanion    uint16 = 0x3045
 
 	// TypeID4 of the CICATStruct band (the fort stone, gate
 	// and headquarters tests).
@@ -99,4 +105,20 @@ func (rt *Runtime) structureAttackRefusal(division string, attacker *enterworld.
 		return 0
 	}
 	return structureRefusedOwnStructure
+}
+
+/*
+================
+structureImpactRefused
+
+The hit rule at the damage planner: a structure takes damage only from a
+player's own basic attack, so a companion's, a creature's or a credited hit
+on one plans nothing, whichever lane brought it here.
+================
+*/
+func (rt *Runtime) structureImpactRefused(caster monsterImpactCaster, skill enterworld.SkillRow, target monster.Instance) bool {
+	if !target.Ref.Structure {
+		return false
+	}
+	return caster.character == nil || !rt.basicAttackRow(caster.character, skill.ID)
 }
