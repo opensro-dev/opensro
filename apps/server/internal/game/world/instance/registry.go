@@ -189,6 +189,18 @@ func (r *Registry) AdmitPC(lease Lease, gid uint32, capacityBypass bool) Status 
 	return Success
 }
 
+// HoldsPC reports whether the layer counts gid as a member.
+func (r *Registry) HoldsPC(lease Lease, gid uint32) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, l := r.resolve(lease)
+	if l == nil {
+		return false
+	}
+	_, held := l.members[gid]
+	return held
+}
+
 // LeavePC returns the native empty-layer retirement request. Release is a
 // separate manager transition after population/session cleanup has completed.
 func (r *Registry) LeavePC(lease Lease, gid uint32) (Status, bool) {

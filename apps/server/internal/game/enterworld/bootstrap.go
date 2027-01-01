@@ -221,11 +221,7 @@ func buildBootstrap(deps *Deps, request BootstrapRequest) *BootstrapResult {
 		character = readCharacterSnapshot(deps, divisionID, liveCharacter)
 	}
 	request.hold.Mark("prepare")
-	if deps.NormalizeEntryQuests != nil {
-		if err := deps.NormalizeEntryQuests(character); err != nil {
-			logLeftOutOfEntry(divisionID, character.Name, err)
-		}
-	}
+	deps.normalizeQuests(divisionID, character)
 	if deps.EntryBetaSilk != nil {
 		deps.EntryBetaSilk(character)
 	}
@@ -556,11 +552,30 @@ func companionRefusal(cos *CharacterCOS, ref *CharacterRef, expectedGID uint32, 
 
 /*
 ================
+normalizeQuests
+
+Every scene a character gets goes through here: the login, the rebirth in
+town and the replay. One that refused a record the login leaves out would
+keep a dead character from ever returning to town. character is the detached
+snapshot, never the saved record.
+================
+*/
+func (d *Deps) normalizeQuests(divisionID string, character *Character) {
+	if d.NormalizeEntryQuests == nil {
+		return
+	}
+	if err := d.NormalizeEntryQuests(character); err != nil {
+		logLeftOutOfEntry(divisionID, character.Name, err)
+	}
+}
+
+/*
+================
 companionEntry
 
 One restored companion's two rows: its record and its object. An error says
-why it cannot be presented; the owner then enters without it and it stays on
-its summoner item. Refusing the entry over it kept the owner out for as long
+why it cannot be presented; the owner then enters without it and its record
+stays saved. Refusing the entry over it kept the owner out for as long
 as the record stood (#4019, live 12-06).
 ================
 */

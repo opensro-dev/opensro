@@ -18,6 +18,7 @@ import (
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/instance"
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 const (
@@ -150,6 +151,30 @@ func TestLeftoverMemberTakesItsOwnSeat(t *testing.T) {
 		t.Fatal(status)
 	}
 	requireEntered(t, rt, c, lockoutNewSession)
+}
+
+/*
+================
+TestLeftoverMemberOfAFullWorldTakesItsOwnSeat
+
+A full layer answers with its limit before the membership; the leftover seat
+stayed counted and its character went elsewhere.
+================
+*/
+func TestLeftoverMemberOfAFullWorldTakesItsOwnSeat(t *testing.T) {
+	c := instanceWorldTestCharacter(lockoutCharacterID, "LeftoverFull")
+	rt, _ := newInstanceWorldRuntime(t, c)
+	admitInstanceWorldCharacter(t, rt, c, lockoutOldSession, instanceWorldTestStart)
+	lease := openInstanceWorldOrFail(t, rt, instanceWorldTestPartyDefinition, 0)
+	if status := rt.TransferCharacterToInstance(testDivision, c, lease, instanceWorldTestEntry); status != instance.Success {
+		t.Fatal(status)
+	}
+	rt.characterAdmissions.Delete(simulation.WorldKey(testDivision, c.Name))
+	for gid := lockoutFillerGid; rt.Monsters.AdmitPopulationPC(testDivision, lease, gid, false) == instance.Success; gid++ {
+	}
+	if got := requireEntered(t, rt, c, lockoutNewSession); got != lease.ID {
+		t.Fatalf("entered %08x, want its own seat in %08x", uint32(got), uint32(lease.ID))
+	}
 }
 
 /*

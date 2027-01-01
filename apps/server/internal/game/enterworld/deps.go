@@ -10,7 +10,6 @@ package enterworld
 import (
 	"fmt"
 	"opensro.online/server/internal/domain"
-	"strings"
 	"sync"
 	"time"
 
@@ -270,7 +269,11 @@ type Deps struct {
 	// (SRO_JOB_EQUIPMENT, #4575): the worn job gear is then named even when
 	// there is none, so the client shows its page. With it off only a
 	// character who still wears a piece gets the field, to take it off.
-	JobGear                      bool
+	JobGear bool
+	// LeaveWorld settles what a close settles (cargo, trades, party) for the
+	// character of a session that stays open. It runs before
+	// RetireCharacterSession, while the session still names the character.
+	LeaveWorld                   func(session *transport.Session)
 	RetireCharacterSession       func(divisionID, characterName string, session uint64)
 	EntryActionSpeed             func(divisionID, characterName string) float32
 	EntryCompanionActionSpeed    func(division string, character *Character, pet *CharacterCOS) float32
@@ -939,59 +942,4 @@ func (d *Deps) adoptEncodedInventory(result *BootstrapResult) {
 		}
 	})
 	result.inventoryOwner = nil
-}
-
-// Validate rejects incomplete production composition before gameplay starts.
-/*
-================
-error
-================
-*/
-func (d *Deps) Validate() error {
-	var missing []string
-	require := func(name string, absent bool) {
-		if absent {
-			missing = append(missing, name)
-		}
-	}
-
-	require("Roster", d.Roster == nil)
-	require("Characters", d.Characters == nil)
-	require("ResolveDivisionID", d.ResolveDivisionID == nil)
-	require("LockPublication", d.LockPublication == nil)
-	require("MutateCharacter", d.MutateCharacter == nil)
-	require("MutateCharacters", d.MutateCharacters == nil)
-	require("UpdateCharacter", d.UpdateCharacter == nil)
-	require("UpdateCharacters", d.UpdateCharacters == nil)
-	require("UpdateTrade", d.UpdateTrade == nil)
-	require("CloseJobWeek", d.CloseJobWeek == nil)
-	require("JobRankings", d.JobRankings == nil)
-	require("ReadCharacter", d.ReadCharacter == nil)
-	require("Letters", d.Letters == nil)
-	require("Guilds", d.Guilds == nil)
-	require("TrainingCamps", d.TrainingCamps == nil)
-	require("ObjectListRows", d.ObjectListRows == nil)
-	require("ExtraRefItemCodenames", d.ExtraRefItemCodenames == nil)
-	require("StaticRefItemCodenames", d.StaticRefItemCodenames == nil)
-	require("TrackTimedWindows", d.TrackTimedWindows == nil)
-	require("TrackMostWanted", d.TrackMostWanted == nil)
-	require("SpawnTerrainHeight", d.SpawnTerrainHeight == nil)
-	require("SpawnSurfaceHeight", d.SpawnSurfaceHeight == nil)
-	require("RelocateStrandedSpawn", d.RelocateStrandedSpawn == nil)
-	require("AdoptEntrySpawn", d.AdoptEntrySpawn == nil)
-	require("CanEnterWorldRegion", d.CanEnterWorldRegion == nil)
-	require("PlayerBaseStats", d.PlayerBaseStats == nil)
-	require("CommunitySeedFramesFor", d.CommunitySeedFramesFor == nil)
-	require("OnWorldBound", d.OnWorldBound == nil)
-	require("EntryCompanionSpawn", d.EntryCompanionSpawn == nil)
-	require("SceneReferenceFrames", d.SceneReferenceFrames == nil)
-	require("ReconcileSceneObjects", d.ReconcileSceneObjects == nil)
-
-	if len(missing) > 0 {
-		return fmt.Errorf(
-			"required field(s) nil before gameplay start: %s",
-			strings.Join(missing, ", "),
-		)
-	}
-	return nil
 }

@@ -172,9 +172,12 @@ func (rt *Runtime) joinPopulation(division string, actor *enterworld.Character, 
 		return instance.Success
 	}
 	// Nothing else removes a member, so one without an admission is a
-	// leftover of this character and its slot is its own.
-	if status := rt.Monsters.AdmitPopulationPC(division, lease, gid, capacityBypass); status != instance.Success && status != instance.AlreadyMember {
-		return status
+	// leftover of this character and its slot is its own. Asked first: a full
+	// layer answers with its limit, not with the membership.
+	if !rt.Monsters.PopulationHoldsPC(division, lease, gid) {
+		if status := rt.Monsters.AdmitPopulationPC(division, lease, gid, capacityBypass); status != instance.Success {
+			return status
+		}
 	}
 	rt.characterAdmissions.Store(key, admission)
 	if admitted {

@@ -266,12 +266,16 @@ func TestEnteringASecondCharacterLeavesTheFirst(t *testing.T) {
 	first := &enterworld.Character{ID: 4, Name: "asd3", ModelCodename: "CHAR_CH_MAN_ADVENTURER"}
 	second := &enterworld.Character{ID: 5, Name: "asd4", ModelCodename: "CHAR_CH_MAN_ADVENTURER"}
 	source := enterworld.StaticCharacterSource{enterworld.DefaultDivisionID: {first, second}}
-	retired := make(chan string, 2)
+	retired, settled := make(chan string, 2), make(chan string, 2)
 	deps := &enterworld.Deps{
 		Roster: &enterworld.Roster{}, Characters: source,
-		Items:                  enterworld.NewTextdataItems(filepath.Join(t.TempDir(), "absent")),
-		ResolveDivisionID:      enterworld.DevResolveDivisionIDFromCatalog(source),
-		AdmitCharacterSession:  func(string, string, uint64) error { return nil },
+		Items:                 enterworld.NewTextdataItems(filepath.Join(t.TempDir(), "absent")),
+		ResolveDivisionID:     enterworld.DevResolveDivisionIDFromCatalog(source),
+		AdmitCharacterSession: func(string, string, uint64) error { return nil },
+		LeaveWorld: func(s *transport.Session) {
+			_, name, _ := s.CharacterBinding()
+			settled <- name
+		},
 		RetireCharacterSession: func(division, name string, session uint64) { retired <- name },
 	}
 	enterworld.RegisterEnterWorld(srv.Hub, deps)
@@ -299,5 +303,12 @@ func TestEnteringASecondCharacterLeavesTheFirst(t *testing.T) {
 	}
 	if got := <-retired; got != first.Name {
 		t.Fatalf("%s left the world, want %s", got, first.Name)
+	}
+	// The close's steps (cargo, trades, party) need the character's name.
+	if len(settled) != 1 {
+		t.Fatalf("%d characters were settled as a close does, want the first one once", len(settled))
+	}
+	if got := <-settled; got != first.Name {
+		t.Fatalf("%q was settled as a close does, want %s", got, first.Name)
 	}
 }

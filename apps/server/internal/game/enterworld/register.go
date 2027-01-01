@@ -665,12 +665,16 @@ const ConsentAnswerLength = 9
 ================
 dropSessionCharacter
 
-Takes the character off a session that stays open and gives back its world
-membership. The close that follows no longer knows the character, so a
-membership kept here would refuse its next entry until the server stops.
+Takes the character off a session that stays open. The close that follows no
+longer knows the character, so what it would settle is settled here. A
+membership kept here would refuse the next entry until the server stops, and
+a loaded transport would leave the world with its cargo.
 ================
 */
 func dropSessionCharacter(deps *Deps, s *transport.Session) {
+	if deps.LeaveWorld != nil {
+		deps.LeaveWorld(s)
+	}
 	division, name, bound := s.CharacterBinding()
 	s.ClearGameplayContext()
 	if bound && deps.RetireCharacterSession != nil {
