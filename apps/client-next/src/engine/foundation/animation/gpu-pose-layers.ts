@@ -91,19 +91,18 @@ samples at most MAX_GPU_LAYERS clips, none of them a clip clipRefusals
 names (with the clip's cause). Body volume and a bone rotator ride the
 sample (CharacterGpuSample).
 
-A pose with no clip admitted (admitted 0: a guild flag's one-joint skin
-has none) is no refusal: its bind pose is its pose, which is what a pose
-without a sample draws. Refused as "no clip", it threw in the portrait
-viewer's development build and failed every asset build that drew a
-guild flag (#5658).
+A pose that samples nothing is no refusal when its model rests in its bind
+pose (rests): a guild flag's one-joint skin has no clip at all (#5658), and
+a siege engine authors no stand, so the native client starts nothing when it
+stops (8E7150). The bind pose is what a pose without a sample draws.
+Refused as "no clip", it threw in a development build.
 ================
 */
 export function gpuPoseRefusal(
 	layers: readonly PoseLayer[],
 	clipRefusals: ReadonlyMap<CharacterClip, string>,
-	admitted: number
+	rests: boolean
 ): string | null {
-	if ( admitted === 0 ) return null;
 	// The mixer skips a layer without a clip or weight (sampleLayers):
 	// only the layers that contribute count, and a clocked layer, whose
 	// weight the GPU ramps without a new sample.
@@ -117,7 +116,7 @@ export function gpuPoseRefusal(
 		const clipRefusal = clipRefusals.get( layer.clip );
 		if ( clipRefusal ) return "clip not on gpu: " + clipRefusal;
 	}
-	return live ? null : "no clip";
+	return live || rests ? null : "no clip";
 }
 
 /*

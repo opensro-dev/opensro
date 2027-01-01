@@ -282,6 +282,35 @@ test("a model with no clips draws its bind pose and refuses nothing (#5658)", ()
 	assert.equal( bank.streams[0].words[29], 3, "the socket joint keeps its 3 units above the root" );
 });
 
+test("a model without a stand rests in its bind pose between its motions", () => {
+	// A siege engine: it authors a walk, and the native client starts
+	// nothing when it stops (8E7150).
+	const m = model(), rest = new Float32Array( 32 );
+	m.clips[0].name = "walk";
+	const engine = createCharacterPose( m ), bank = createPaletteStreams( m, 1 );
+	const still = createCharacterPose( { ...m, clips: [] } );
+	still.evaluate( "", 0 );
+	still.palette( m.primitives[0], rest );
+	const sampled = [];
+	const gpu = batch => {
+		sampled.push( batch.samples.map( sample => sample?.layers[0].clip.name ) );
+		return true;
+	};
+	engine.evaluate( "stand", 1, true, undefined, true );
+	assert.equal( engine.gpuRefusal(), null );
+	assert.equal( engine.gpuOwned(), false, "its sockets come from the CPU's bind pose" );
+	assert.deepEqual( bank.update( [ engine ], gpu ), [] );
+	assert.deepEqual( bank.streams[0].data, rest );
+	// Driving off samples the walk again, and stopping rests again.
+	engine.evaluate( "walk", .5, true, undefined, true );
+	assert.deepEqual( bank.update( [ engine ], gpu ), [] );
+	assert.deepEqual( sampled, [ [ "walk" ] ] );
+	engine.evaluate( "stand", 2, true, undefined, true );
+	assert.deepEqual( bank.update( [ engine ], gpu ), [] );
+	assert.deepEqual( bank.streams[0].data, rest );
+	assert.deepEqual( engine.takeMissingClips(), [ "stand" ] );
+});
+
 test("a clip-less model with a mirrored root keeps the mirror in its bind palette", () => {
 	// The import adapter's left-handed root (x scaled by -1) over a drop's
 	// one joint: an identity palette drew it mirrored, inside out.
