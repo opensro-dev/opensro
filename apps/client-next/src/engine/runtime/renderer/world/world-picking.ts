@@ -262,8 +262,7 @@ export function createWorldPicking( ports: PickingPorts ) {
 		if ( scan.mesh ) return scan.mesh;
 		const paths = texturePaths( scan.group );
 		const path = paths.length ? paths[Math.floor( seconds * TEXTURE_FRAMES_PER_SECOND ) % paths.length] : undefined;
-		const image = path ? ports.images.source( path ) : undefined;
-		scan.alpha = image ? ports.images.pickMask( image ) : undefined;
+		scan.alpha = path ? ports.images.pickMask( path ) : undefined;
 		scan.mesh = { ...scan.group.geometry, indices: scan.indices, material: scan.group.material };
 		return scan.mesh;
 	}

@@ -122,7 +122,7 @@ async function verifiedBytes( state: PacksState, url: URL, limit: number, signal
 		state.persistent.enqueue( url.origin, entry.sha256, bytes );
 	}
 	assertLive( state, signal );
-	const result = target.gzip ? await gunzipBytes( bytes, limit ) : bytes;
+	const result = target.gzip ? await gunzipBytes( bytes, limit, true ) : bytes;
 	assertLive( state, signal );
 	return result;
 }

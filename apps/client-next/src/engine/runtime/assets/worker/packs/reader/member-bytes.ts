@@ -29,7 +29,7 @@ export async function decoded( state: PacksState, entry: PackEntry, stored: Pack
 	state.counters.decodedBytes += entry.length;
 	let bytes: PackBytes;
 	try {
-		bytes = await gunzipBytes( stored, entry.length );
+		bytes = await gunzipBytes( stored, entry.length, true );
 	} catch ( error ) {
 		// The stored bytes are unverified until the caller's digest
 		// check, which this refusal pre-empts: a gzip that will not
