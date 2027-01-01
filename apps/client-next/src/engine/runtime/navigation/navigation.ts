@@ -32,6 +32,10 @@ const NAVIGATION_LIMIT_BYTES = 128 << 20;
 // then the region): its reads take the entry lane (asset-slots.ts), not a
 // stream slot the world stream fills first each frame.
 const ENTRY_LANE = "entry";
+// The row area of a region's own one-sector bundle.
+const OUTDOOR_AREA = "outdoor";
+
+type RegionRow = { area?: string; bundlePublicPath: string; };
 
 /*
 ================
@@ -54,6 +58,20 @@ function covers( center: number, region: number ): boolean {
 
 /*
 ================
+regionBundle
+
+The bundle a region's navigation reads: its own outdoor one. A city sector
+is also listed with the login scene's bundle, which inlines every building
+mesh of the whole stage (40 MB for Jangan, the outdoor file 1 MB) and
+yields the same collision.
+================
+*/
+function regionBundle( rows: readonly RegionRow[] | undefined ): string | undefined {
+	return (rows?.find( row => row.area === OUTDOOR_AREA ) ?? rows?.[0])?.bundlePublicPath;
+}
+
+/*
+================
 createNavigationStream
 ================
 */
@@ -62,7 +80,7 @@ export function createNavigationStream(
 	emit: ( command: GameplayCommand ) => void,
 	origin: string
 ) {
-	let catalog: Record<string, { bundlePublicPath: string; }[]> | null = null;
+	let catalog: Record<string, RegionRow[]> | null = null;
 	let state:
 		| { phase: "idle"; }
 		| { phase: "loading"; id: number; region: number; catalog: boolean; }
@@ -246,7 +264,7 @@ export function createNavigationStream(
 					"/assets/world/dungeon/dungeon-resources.json" :
 					isCatalog ?
 					"/assets/world/world-region-catalog.json" :
-					catalog?.[`0x${pose.regionId.toString( 16 ).padStart( 4, "0" )}`]?.[0]?.bundlePublicPath;
+					regionBundle( catalog?.[`0x${pose.regionId.toString( 16 ).padStart( 4, "0" )}`] );
 				if ( !path || !path.startsWith( "/assets/" ) || path.includes( ".." ) || path.includes( "\\" ) ) {
 					throw new Error( "No published navigation for region " + pose.regionId );
 				}
