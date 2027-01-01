@@ -346,7 +346,7 @@ export function createWorldSession(
 	function stepLive() {
 		try {
 			departure.step( state.now );
-			core.step( state.now );
+			core.step( state.now, true, network.sent() );
 		} catch ( error ) {
 			const failed = stepFailure( error, inboundAge( network.receivedAt() ), outOfMemoryFailure( error ) );
 			onNetworkFailure( failed.message, undefined, failed.reason );
