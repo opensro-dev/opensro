@@ -573,7 +573,9 @@ TextEdit
 A single-line text control on an authored edit at the window origin ox, oy.
 native keeps the control's own insets and horizontal alignment. display maps
 a part of the value to what is drawn for it, and keepFocusOnAltPress leaves
-the editor open on an Alt press: item links in a chat line use both.
+the editor open on an Alt press: item links in a chat line use both. wrap
+breaks a value wider than a tall control into lines; it stays one line of
+text, so Enter still submits it.
 ================
 */
 export interface TextEdit extends EditCursor {
@@ -585,5 +587,6 @@ export interface TextEdit extends EditCursor {
 	readonly maxLength: number;
 	readonly native?: boolean;
 	readonly keepFocusOnAltPress?: boolean;
+	readonly wrap?: boolean;
 	readonly display?: ( part: string ) => string;
 }

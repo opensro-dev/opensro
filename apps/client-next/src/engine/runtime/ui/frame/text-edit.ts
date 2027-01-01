@@ -5,7 +5,8 @@ text-edit.ts - a text control's drawing: its value, selection and caret
 
 The browser's own editor lies over the canvas and is transparent
 (platform/ui/ui.ts), so what a player sees typed is drawn here. textEdit is one
-line that follows the caret when the value is wider than its control;
+line that follows the caret when the value is wider than its control, or
+wraps in a tall one (wrap);
 textBoard wraps the value and scrolls by whole lines. Both publish the
 control the editor opens on. An internal of frame.ts, which re-exports it.
 
@@ -19,6 +20,7 @@ import type { EditCursor, TextBoard, TextEdit, UiAuthoredFrame } from "./frame-c
 
 type Color = UiQuad["color"];
 type Measure = ( line: string ) => number;
+type WrappedRow = { readonly line: string; readonly start: number; };
 
 // A single-line edit's caret: 2 px wide, one line tall. The native
 // CIFEdit geometry is not yet located, so the width and the line box
@@ -163,15 +165,66 @@ function caretLine( frame: UiAuthoredFrame, ink: UiRect, vAlign: number ): reado
 
 /*
 ================
+drawWrappedRow
+
+One line of a wrapped edit: the part of the selection on it, then its text.
+================
+*/
+function drawWrappedRow( frame: UiAuthoredFrame, edit: TextEdit, row: WrappedRow, box: UiRect, clip: UiRect ) {
+	const { value, focused, display = value => value } = edit, [start, end] = selectionRange( value, edit );
+	const from = Math.max( start, row.start ), to = Math.min( end, row.start + row.line.length );
+	if ( focused && to > from ) {
+		const left = frame.text.run( display( value.slice( row.start, from ) ) ).width,
+			right = frame.text.run( display( value.slice( row.start, to ) ) ).width;
+		rect( frame, { r: [ box[0] + left, box[1], right - left, box[3] ], color: SELECTION_COLOR, clip } );
+	}
+	frame.quads.push(
+		...frame.text.quads( display( row.line ), box, clip, frame.white, { overflow: "clip", hAlign: 0, vAlign: 0 } )
+	);
+}
+
+/*
+================
+wrappedEdit
+
+The value on as many lines as it needs, broken at the letter that does not
+fit, as CIFEdit_SetWidth (client 520620) has the font do. Port-only: more
+lines than the control holds scroll to the caret's. The original lets them
+run out of the box.
+================
+*/
+function wrappedEdit( frame: UiAuthoredFrame, edit: TextEdit, r: UiRect ) {
+	const { value, focused, selection, caretVisible, display = value => value } = edit;
+	const measure: Measure = part => frame.text.run( display( part ) ).width;
+	const [start, end] = selectionRange( value, edit ), caret = selection[2] === selection[0] ? start : end;
+	const rows = boardRows( value, textBoardLines( value, r[2] - EDIT_CARET_WIDTH, measure ) );
+	const at = Math.max( 0, rows.filter( row => row.start <= caret ).length - 1 );
+	const height = frame.text.boardHeight() || r[3], capacity = Math.max( 1, Math.floor( r[3] / height ) );
+	const first = focused ? Math.max( 0, at - capacity + 1 ) : 0;
+	for ( const [index, row] of rows.slice( first, first + capacity ).entries() ) {
+		drawWrappedRow( frame, edit, row, [ r[0], r[1] + index * height, r[2], height ], r );
+	}
+	if ( !focused || !caretVisible ) return;
+	const x = r[0] + measure( value.slice( rows[at]!.start, caret ) ), y = Math.round( r[1] ) + (at - first) * height;
+	rect( frame, { r: [ x, y, EDIT_CARET_WIDTH, height ], color: frame.white, clip: r } );
+}
+
+/*
+================
 textEdit
 
-One line. Fitting text keeps its authored alignment; a wider one scrolls so
+One line, or several in a wrapped one. Fitting text keeps its authored alignment; a wider one scrolls so
 the caret stays in view, as the chat box does.
 ================
 */
 export function textEdit( frame: UiAuthoredFrame, edit: TextEdit ) {
 	const { node, ox, oy, value, native, focused, selection, caretVisible, display = value => value } = edit;
-	const r = authoredRect( node, ox, oy ), ink = native ? authoredClientRect( node, ox, oy ) : r;
+	const r = authoredRect( node, ox, oy );
+	if ( edit.wrap ) {
+		publishEdit( frame, edit, r );
+		return wrappedEdit( frame, edit, r );
+	}
+	const ink = native ? authoredClientRect( node, ox, oy ) : r;
 	const hAlign = native ? node.hAlign : 0, vAlign = node.vAlign;
 	const shownWidth = ( part: string ) => frame.text.run( display( part ) ).width;
 	const [start, end] = selectionRange( value, edit ), width = shownWidth( value );

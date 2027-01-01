@@ -7394,7 +7394,10 @@ export function createUi( ports: UiPorts ) {
 			// equal the value already published, so value comparison would publish
 			// nothing and the field would keep the raw keystrokes. Forget the last
 			// product: the next step republishes and the bridge reconciles the field.
+			// Kept before a window answers the edit: 0/1 the range, 2 its active end.
 			if ( event.kind === "edit" ) {
+				selection = [ event.start, event.end, event.direction === "backward" ? event.start : event.end ];
+				composing = event.composing;
 				lastProduct = null;
 				dirty = true;
 			}
@@ -10724,10 +10727,6 @@ export function createUi( ports: UiPorts ) {
 					selectedServer = "";
 					serversRequested = false;
 				}
-				// Keep the normalized range in slots 0/1; slot 2 retains the browser's active endpoint.
-				selection = [ event.start, event.end, event.direction === "backward" ? event.start : event.end ];
-				composing = event.composing;
-				dirty = true;
 			} else if ( event.kind === "key" ) {
 				if ( event.code === "Escape" ) {
 					// A covered shop warning yielded Escape. Do not close the merchant behind it.
@@ -12298,6 +12297,7 @@ Only the original modal policy retires controls outside the question.
 					value,
 					maxLength,
 					native,
+					wrap: id === GLOBAL_CHAT_TEXT,
 					keepFocusOnAltPress: id === GLOBAL_CHAT_TEXT && chatLinksOn(),
 					display: part => chatLinkHud.display( id, part )
 				} );

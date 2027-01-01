@@ -9,7 +9,9 @@ modelled as laying its one line out in the client rect by the authored
 VAlign, with the caret 2 px wide over that line box alone (inference
 from the authored-layout model; the native CIFEdit geometry functions
 are not yet located). The name-change window reuses the same frame
-and edit, so both are exercised here.
+and edit, so both are exercised here. A line wider than the Chat to all box
+showed only its start: the window answered the edit before the HUD had kept
+the caret. It wraps now, as the original's does.
 
 ===========================================================================
 */
@@ -40,8 +42,9 @@ in its visible blink phase.
  * @param {import("node:test").TestContext} t
  * @param {{ refObjId: number; typeFlags: number }} item
  * @param {string} editId
+ * @param {string} [typed]
  */
-function typeInTallEdit( t, item, editId ) {
+function typeInTallEdit( t, item, editId, typed = "Hello" ) {
 	const f = uiFixture();
 	t.after( () => f.dispose() );
 	Object.assign( f.state.gameplay, {
@@ -60,7 +63,7 @@ function typeInTallEdit( t, item, editId ) {
 	step();
 	f.ui.event( { kind: "double-activate", id: "slot:" + BAG_SLOT } );
 	step();
-	f.ui.event( { kind: "edit", id: editId, value: "Hello", start: 5, end: 5, composing: false } );
+	f.ui.event( { kind: "edit", id: editId, value: typed, start: typed.length, end: typed.length, composing: false } );
 	step();
 	const edit = seen.presentation?.controls.find( control => control.id === editId );
 	assert.ok( edit, `${editId} was admitted` );
@@ -131,4 +134,40 @@ test("Name change: the reused frame's caret is one line tall (#2615)", t => {
 		"rename-text"
 	);
 	assertOneLineCaret( "rename-text", edit, caret, glyphs );
+});
+
+test("Chat to all: a line wider than the box goes on below, caret with it", t => {
+	const typed = "WTB a good degree 9 blade, whisper me your price or meet me in town";
+	const { edit, caret, glyphs } = typeInTallEdit(
+		t,
+		{ refObjId: 24600, typeFlags: GLOBAL_CHAT_TYPE },
+		"wholechat-text",
+		typed
+	);
+	assert.equal( glyphs.length, typed.length, "every typed letter shows" );
+	assert.equal( caret.rect[1], Math.round( edit.rect[1] ) + LINE_HEIGHT, "the caret is on the second line" );
+	const second = glyphs.filter( q => q.rect[1] >= caret.rect[1] );
+	assert.ok( second.length > 0 && second.length < glyphs.length );
+	assert.ok( second.every( q => q.rect[0] < caret.rect[0] ), "the caret follows the last letter" );
+});
+
+test("Chat to all: a full line of wide letters scrolls to the caret", t => {
+	const typed = "W".repeat( 100 );
+	const { edit, caret, glyphs } = typeInTallEdit(
+		t,
+		{ refObjId: 24600, typeFlags: GLOBAL_CHAT_TYPE },
+		"wholechat-text",
+		typed
+	);
+	assert.ok( caret.rect[1] + caret.rect[3] <= edit.rect[1] + edit.rect[3], "the caret stays in the box" );
+	assert.ok( glyphs.some( q => q.rect[1] >= caret.rect[1] && q.rect[0] < caret.rect[0] ), "the last letters show" );
+});
+
+test("Name change: the caret follows what is typed", t => {
+	const { caret, glyphs } = typeInTallEdit(
+		t,
+		{ refObjId: NAME_CHANGE_SCROLL, typeFlags: NAME_CHANGE_TYPE },
+		"rename-text"
+	);
+	assert.ok( glyphs.every( q => q.rect[0] < caret.rect[0] ) );
 });
