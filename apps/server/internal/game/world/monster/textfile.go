@@ -34,9 +34,8 @@ readTabbedFile
 
 readTabbedFile reads one tab-separated textdata file, tolerant of the
 encodings the v1.150 media ships (UTF-16LE with BOM, null-heavy UTF-16LE,
-UTF-8 with or without BOM), skipping blank and // comment lines. Same
-semantics as the bootstrap package's private readTextdataFile; duplicated
-so this package stays a leaf (bootstrap imports monster).
+UTF-8 with or without BOM), skipping blank and // comment lines. The rows
+come from texttable.Rows, shared with the enterworld package's reader.
 ==================
 */
 func readTabbedFile(path string) [][]string {

@@ -82,6 +82,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			ticker.AddStep(name, elapsed)
 		}
 	}
+	game.wireCaravanSteps()
 	// A slow publication-gate hold names its holder there too
 	// (publication_holds), so a waiting step is not mistaken for the stall.
 	// The re-entry rebuild those holds wait on names its own parts (#2802).
