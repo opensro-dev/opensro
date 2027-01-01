@@ -46,13 +46,15 @@ LoadingArtState
 What the next loading screen can be: whether the session is in the world,
 whether the local player is dead (a rebirth teleport follows), whether a
 restart, exit or logout was asked for (character select or the title
-follows), and the europe variant the next plain load will draw.
+follows), the europe variant the next plain load will draw, and whether
+this is a phone, which keeps no background for a teleport.
 ================
 */
 export interface LoadingArtState {
 	readonly inWorld: boolean;
 	readonly dead: boolean;
 	readonly leaving: boolean;
+	readonly phone?: boolean;
 	readonly nextVariant: number;
 }
 
@@ -68,16 +70,13 @@ prompt comes 3 s after death, and restart, exit and logout wait out the
 server's countdown (departure.ts). Art no lead time foresees (a destination
 region, loading_thief2 for travel mode 4, which no path sets today) is
 demanded on use: the screen shows its chrome and gauge at once and the
-background when decoded, as region art always has.
+background when decoded, as region art always has. A phone's memory is
+short, so in the world its next background is demanded on use too.
 ================
 */
 export function loadingArtDemand( state: LoadingArtState ): string[] {
-	const paths = [
-		"loading_form",
-		"gauge_loading",
-		"nowloading",
-		`loading_europe_${state.nextVariant === 2 ? 2 : 1}`
-	];
+	const paths = [ "loading_form", "gauge_loading", "nowloading" ];
+	if ( !state.phone || !state.inWorld ) paths.push( `loading_europe_${state.nextVariant === 2 ? 2 : 1}` );
 	if ( state.inWorld && state.dead ) paths.push( "loading_rebirth" );
 	if ( !state.inWorld || state.leaving ) paths.push( "loading_charactercustom", "loading_charactercustom_europe" );
 	return paths.map( name => nativeImage( root + name + ".ddj" ) );
