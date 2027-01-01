@@ -38,6 +38,7 @@ import {
 	type UniqueStatusTab
 } from "@/engine/foundation/gameplay/unique-status";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+import { askBrowserNotice, browserNoticeState, showBrowserNotice } from "./browser-notice";
 
 // The list's scroll bar: its arrows and its thumb.
 const SCROLL = verticalScrollIds( "unique-status-scroll" );
@@ -61,9 +62,9 @@ export interface UniqueStatusDraft {
 UniqueStatusAction
 
 What a click asks the page to do beyond the state it already changed:
-persist this saved list, and (only for a Save that turned browser
-notifications on) ask the browser's permission - on Save, and only
-there. Both are platform calls, so they stay in ui.ts.
+persist this saved list, and ask the browser's permission - on Save, and
+only there: when it turned browser notifications on, or while the
+browser has not allowed them yet. Both are platform calls, so they stay in ui.ts.
 ================
 */
 export interface UniqueStatusAction {
@@ -94,19 +95,23 @@ notifyBrowserUnique
 
 The browser's own notification for a marked unique's flip - only when
 the saved list allows it and the browser's permission (granted at
-Save, never asked here) is in place. A browser without the
-Notification API simply stays quiet.
+Save, never asked here) is in place.
 ================
 */
 export function notifyBrowserUnique( flip: UniqueStatusFlip, allowed: boolean ): void {
-	if ( !allowed || typeof Notification === "undefined" || Notification.permission !== "granted" ) {
-		return;
-	}
-	try {
-		new Notification( flip.row.name, { body: uniqueStatusAlertText( flip ) } );
-	} catch {
-		// A refused notification is the browser's business, not a frame's.
-	}
+	if ( allowed ) showBrowserNotice( flip.row.name, uniqueStatusAlertText( flip ) );
+}
+
+/*
+================
+askBrowserUnique
+
+The question a Save asks; an allowed browser answers with a first
+notice, so the player sees that the alerts arrive.
+================
+*/
+export function askBrowserUnique( copy: ( key: string ) => string, answered: () => void ): void {
+	askBrowserNotice( copy( "UIIT_PORT_UNIQUE_STATUS_TITLE" ), copy( "UIIT_PORT_UNIQUE_STATUS_BROWSER_ON" ), answered );
 }
 
 /*
@@ -244,7 +249,11 @@ is not this window's.
 			} else if ( id === "unique-status-browser" ) {
 				draft = { ...draft, browser: !draft.browser };
 			} else if ( id === "unique-status-save" ) {
-				if ( !dirty() ) return { save: null, askPermission: false };
+				// A question the player closed is asked again, list unchanged or not.
+				if ( !dirty() ) {
+					return { save: null, askPermission: saved.browser && browserNoticeState() === "default" };
+				}
+				const turnedOn = draft.browser && !saved.browser;
 				saved = {
 					refs: [ ...draft.refs ],
 					spawns: draft.spawns,
@@ -252,7 +261,10 @@ is not this window's.
 					browser: draft.browser
 				};
 				draft = saved;
-				return { save: saved, askPermission: saved.browser };
+				return {
+					save: saved,
+					askPermission: turnedOn || (saved.browser && browserNoticeState() !== "granted")
+				};
 			} else if ( id === SCROLL.up || id === SCROLL.down ) {
 				scroll( id === SCROLL.up ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
 			} else {

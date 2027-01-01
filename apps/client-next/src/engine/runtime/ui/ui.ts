@@ -526,7 +526,7 @@ import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
 import { drawJoinProgress } from "./hud/join-progress-window";
 import { createPartyFormHud } from "./hud/party-form-hud";
 import { drawPartyForm } from "./hud/party-form-window";
-import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
+import { askBrowserUnique, createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
 import { type BoardPaint, drawDynamicRanking, drawUniqueHistory, drawUniqueStatus } from "./hud/board-windows";
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
@@ -6219,12 +6219,7 @@ export function createUi( ports: UiPorts ) {
 			const action = uniqueStatusHud.click( id );
 			if ( action ) {
 				if ( action.save ) extensions.saveUniqueNotify?.( uniqueStatusHud.character(), action.save );
-				if (
-					action.askPermission && typeof Notification !== "undefined" &&
-					Notification.permission === "default"
-				) {
-					void Notification.requestPermission();
-				}
+				if ( action.askPermission ) askBrowserUnique( hudCopy, () => void (dirty = true) );
 				dirty = true;
 			}
 		} else if ( id.startsWith( "unique-history-" ) ) {

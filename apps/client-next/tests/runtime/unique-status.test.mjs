@@ -34,7 +34,7 @@ const {
 	uniqueStatusFlips,
 	uniqueStatusRows
 } = await import( "../../src/engine/foundation/gameplay/unique-status.ts" );
-const { createUniqueStatusHud, notifyBrowserUnique } = await import(
+const { askBrowserUnique, createUniqueStatusHud, notifyBrowserUnique } = await import(
 	"../../src/engine/runtime/ui/hud/unique-status-hud.ts"
 );
 const { uniqueStatusView } = await import( "../../src/engine/runtime/ui/hud/unique-status-view.ts" );
@@ -475,13 +475,23 @@ test("appearances off silences spawns but not deaths (#3923)", () => {
 	assert.deepEqual( hud.reconcile( gone, true ), [ { row: DEAD_A, spawned: false } ] );
 });
 
-test("the browser notification speaks only when allowed and granted", () => {
-	const flip = { row: ALIVE_A, spawned: true };
+/*
+================
+fakeNotification
+
+Stands in for the browser's Notification until the returned restore
+runs: the notices it made, and the answer a question gets.
+================
+*/
+function fakeNotification( permission, answer = permission ) {
 	const made = [];
 	class FakeNotification {
-		static permission = "granted";
+		static permission = permission;
+		static asked = 0;
 		static async requestPermission() {
-			return "granted";
+			FakeNotification.asked++;
+			FakeNotification.permission = answer;
+			return answer;
 		}
 		constructor( title, options ) {
 			made.push( [ title, options ] );
@@ -489,6 +499,19 @@ test("the browser notification speaks only when allowed and granted", () => {
 	}
 	const previous = globalThis.Notification;
 	globalThis.Notification = /** @type {any} */ (FakeNotification);
+	return {
+		made,
+		FakeNotification,
+		restore: () => {
+			// An undefined Notification reads as no API, which is the state restored.
+			globalThis.Notification = /** @type {any} */ (previous);
+		}
+	};
+}
+
+test("the browser notification speaks only when allowed and granted", () => {
+	const flip = { row: ALIVE_A, spawned: true };
+	const { made, FakeNotification, restore } = fakeNotification( "granted" );
 	try {
 		// Granted and allowed: the flip's alert line is the body.
 		notifyBrowserUnique( flip, true );
@@ -504,12 +527,47 @@ test("the browser notification speaks only when allowed and granted", () => {
 		notifyBrowserUnique( flip, false );
 		assert.equal( made.length, 1 );
 	} finally {
-		// An undefined Notification reads as no API, which is the state restored.
-		if ( previous === undefined ) globalThis.Notification = /** @type {any} */ (undefined);
-		else globalThis.Notification = previous;
+		restore();
 	}
 	// No Notification API at all: quiet, and nothing throws.
 	notifyBrowserUnique( flip, true );
+	askBrowserUnique( statusCopy, () => assert.fail( "nobody to answer" ) );
+});
+
+test("Save asks again until the browser has allowed the alerts", () => {
+	const { FakeNotification, restore } = fakeNotification( "default" );
+	try {
+		const hud = createUniqueStatusHud( {} );
+		hud.attach( "Ann" );
+		hud.click( "unique-status-browser" );
+		assert.equal( defined( hud.click( "unique-status-save" ) ).askPermission, true );
+		// The player closed the question: the same list saved again asks again.
+		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, askPermission: true } );
+		// Blocked or allowed is an answer; an unchanged list asks nothing.
+		FakeNotification.permission = "denied";
+		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, askPermission: false } );
+		FakeNotification.permission = "granted";
+		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, askPermission: false } );
+		// A later edit of an allowed list is no new question.
+		hud.click( `unique-status-mark:${URUCHI}` );
+		assert.equal( defined( hud.click( "unique-status-save" ) ).askPermission, false );
+	} finally {
+		restore();
+	}
+});
+
+test("an allowed browser answers Save with a first notice, a blocking one with none", async () => {
+	for ( const answer of [ "granted", "denied" ] ) {
+		const { made, FakeNotification, restore } = fakeNotification( "default", answer );
+		try {
+			await new Promise( resolve => askBrowserUnique( statusCopy, () => resolve( undefined ) ) );
+			assert.equal( FakeNotification.asked, 1 );
+			const notice = [ "Unique Status", { body: "Browser notifications are on." } ];
+			assert.deepEqual( made, answer === "granted" ? [ notice ] : [] );
+		} finally {
+			restore();
+		}
+	}
 });
 
 /** @type {import("../../src/engine/runtime/ui/hud/unique-status-view.ts").UniqueStatusViewInput} */
@@ -520,6 +578,7 @@ const VIEW_BASE = {
 	firstRow: 0,
 	draft: { refs: [], spawns: true, deathsToo: false, browser: false },
 	dirty: false,
+	notice: "granted",
 	hover: null,
 	serverNowMs: 1_700_000_300_000
 };
@@ -627,6 +686,31 @@ test("the view shapes the four tabs and both row states", () => {
 		shaped.ops.flatMap( ( op ) => (op.kind === "action" && op.id === "unique-status-save" ? [ op ] : []) )[0];
 	assert.equal( defined( saveOf( view ) ).disabled, true );
 	assert.equal( defined( saveOf( marked ) ).disabled, false );
+});
+
+test("the browser toggle says why no notice can arrive", () => {
+	const draft = { refs: [], spawns: true, deathsToo: false, browser: true };
+	const shown = ( extra ) => {
+		const view = uniqueStatusView( { ...VIEW_BASE, draft, ...extra }, statusCopy );
+		const label = viewTexts( view ).find( text => text.startsWith( "Browser notifications" ) );
+		const save = view.ops.find( op => op.kind === "action" && op.id === "unique-status-save" );
+		return [ label, save && "disabled" in save && save.disabled ];
+	};
+	const plain = "Browser notifications";
+	assert.deepEqual( shown( { notice: "granted" } ), [ plain, true ] );
+	assert.deepEqual( shown( { notice: "denied" } ), [
+		"Browser notifications: blocked. Allow them in this site's settings.",
+		true
+	] );
+	// A closed question leaves Save open to ask again.
+	assert.deepEqual( shown( { notice: "default" } ), [
+		"Browser notifications: not allowed yet. Press Save to ask again.",
+		false
+	] );
+	assert.deepEqual( shown( { notice: "missing" } ), [ "Browser notifications: this browser has none.", true ] );
+	// Before the Save, and with the toggle off, it is only the toggle.
+	assert.deepEqual( shown( { notice: "default", dirty: true } ), [ plain, false ] );
+	assert.deepEqual( shown( { notice: "denied", draft: { ...draft, browser: false } } ), [ plain, true ] );
 });
 
 test("the view reads empty without a feed and on an empty tab", () => {
