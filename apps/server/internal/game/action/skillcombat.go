@@ -697,6 +697,8 @@ func (rt *Runtime) acceptSkillStagePhaseAt(divisionID string, character, snapsho
 				break
 			}
 		}
+	} else {
+		rt.penguinOwnerFollowUp(divisionID, character, skill, formulas, nowMs)
 	}
 	return OpResult{
 		Frames:       actorFrames,

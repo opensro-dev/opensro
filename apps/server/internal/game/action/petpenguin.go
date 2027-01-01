@@ -20,6 +20,9 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
+// arcaneHoldMs is how long Arcane Resonance's stacks stand after a hit.
+const arcaneHoldMs = 8000
+
 /*
 ================
 penguinRuntime
@@ -128,7 +131,7 @@ func (rt *Runtime) penguinProgress(step petCombatStep, actor int) {
 			run.stacks[actor] = 0
 		}
 		run.stacks[actor] = min(5, run.stacks[actor]+1)
-		run.until[actor] = step.nowMs + 8000
+		run.until[actor] = step.nowMs + arcaneHoldMs
 	}
 	rt.publishPenguinMagic(step)
 }
@@ -500,6 +503,44 @@ func (rt *Runtime) penguinOwnerShatter(division string, c *enterworld.Character,
 
 /*
 ================
+penguinOwnerFollowUp
+
+A later hit of a chained spell (Salamander Blow is seven, about 7.8 s) keeps
+the owner's standing stacks alive. It builds none: the cast already counted.
+================
+*/
+func (rt *Runtime) penguinOwnerFollowUp(division string, c *enterworld.Character, skill enterworld.SkillRow, hits []combat.Result, now int64) {
+	if skill.Attack.Flags&8 == 0 || !anyDamage(hits) {
+		return
+	}
+	step, ok := rt.penguinCompanion(division, c, now)
+	if !ok {
+		return
+	}
+	run := &step.state.penguin
+	if run.stacks[1] == 0 || run.until[1] <= step.nowMs {
+		return
+	}
+	run.until[1] = step.nowMs + arcaneHoldMs
+	rt.publishPenguinMagic(step)
+}
+
+/*
+================
+anyDamage
+================
+*/
+func anyDamage(hits []combat.Result) bool {
+	for _, hit := range hits {
+		if !hit.Blocked && hit.Damage > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 penguinOwnerHit
 ================
 */
@@ -508,13 +549,7 @@ func (rt *Runtime) penguinOwnerHit(division string, c *enterworld.Character, ski
 	if !ok || len(victims) == 0 {
 		return
 	}
-	damaged := false
-	for _, hit := range hits {
-		if !hit.Blocked && hit.Damage > 0 {
-			damaged = true
-		}
-	}
-	if !damaged {
+	if !anyDamage(hits) {
 		return
 	}
 	if skill.Attack.Flags&8 != 0 {

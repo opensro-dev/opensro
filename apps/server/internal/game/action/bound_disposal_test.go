@@ -351,15 +351,15 @@ func TestBoundStatRecallExit(t *testing.T) {
 ================
 TestBoundSummonScrollsAllDisposable
 
-Every monster summon scroll a player can hold bound is disposable at a
-merchant, the party scrolls included: the reward and attendance tiers pay
+Every monster summon item a player can hold bound is disposable at a
+merchant, the party scrolls and Pandora's Box included: the reward and attendance tiers pay
 them bound, and their 1-, 2- and 5-person siblings were already listed.
 ================
 */
 func TestBoundSummonScrollsAllDisposable(t *testing.T) {
 	for _, codename := range []string{
 		"ITEM_ETC_E050729_SUMMON_ONE_SCROLL", "ITEM_ETC_E050729_SUMMON_TWO_SCROLL", "ITEM_ETC_E050729_SUMMON_SCROLL",
-		PartySummonScrollItem, PartySummonScrollAttendanceItem,
+		PartySummonScrollItem, PartySummonScrollAttendanceItem, PandoraBoxItem,
 	} {
 		i := inventory.Item{CharacterBound: true, Codename: codename, Quantity: 3}
 		if boundKind(i) != discardSupply || !disposalAllowed(nil, i) {

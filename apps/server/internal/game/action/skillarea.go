@@ -829,6 +829,14 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 		rt.transferSookDamage(sookTransferHit{division: division, character: character, at: simulation.Spawn{RegionID: victim.pose.RegionID, X: victim.pose.X, Y: victim.pose.Y, Z: victim.pose.Z}, impacts: commit.committed[victim.sequence], now: nowMs})
 		break
 	}
+	var penguinVictims []monster.Instance
+	var penguinHits []combat.Result
+	for _, victim := range plan.victims {
+		if victim.sequence >= 0 {
+			penguinVictims = append(penguinVictims, *victim.target.monster)
+			penguinHits = append(penguinHits, victim.formulas...)
+		}
+	}
 	if rootID == 0 {
 		var targets []uint32
 		for _, victim := range plan.victims {
@@ -845,16 +853,10 @@ func (rt *Runtime) acceptSkillAreaAt(division string, character, snapshot *enter
 				}
 			}
 		}
-		var penguinVictims []monster.Instance
-		var penguinHits []combat.Result
-		for _, victim := range plan.victims {
-			if victim.sequence >= 0 {
-				penguinVictims = append(penguinVictims, *victim.target.monster)
-				penguinHits = append(penguinHits, victim.formulas...)
-			}
-		}
 		rt.penguinOwnerHit(division, character, skill, penguinVictims, penguinHits, nowMs)
 		rt.wolfExecuteAttack(division, character, 0, 1, targets, nowMs)
+	} else {
+		rt.penguinOwnerFollowUp(division, character, skill, penguinHits, nowMs)
 	}
 	return mergeOpResults(out, published.returned), skillCastAccepted
 }
