@@ -581,6 +581,40 @@ func TestPenguinEchoFrozenKillStillShattersWithoutProgress(t *testing.T) {
 
 /*
 ================
+TestPenguinMagicCountsInTheCombatCopy
+
+In play a summoned penguin's record sits in the bag row of its scroll. The
+basic attack, damage over time and area pulses read their stats from the
+combat copy, so the magic attack it gives must be in there as in the whole
+record. Without the penguin both are lower, or the two would agree on nothing.
+================
+*/
+func TestPenguinMagicCountsInTheCombatCopy(t *testing.T) {
+	const magicMax = 16
+	rt, clock, c, mob := penguinFixture(t)
+	learnPetBook(t, c, 41)
+	learnPetBook(t, c, 44)
+	c.MissionInventory = []domain.InventoryRow{{Slot: domain.EquipmentSlotEnd + 7, RefObjID: 1, Summon: c.ActiveCOS}}
+	c.ActiveCOS = nil
+	attack := func(copy *enterworld.Character) float64 {
+		t.Helper()
+		stats, _, err := rt.playerCombatStats(testDivision, copy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, _ := stats.Param(magicMax)
+		return float64(value)
+	}
+	without := attack(rt.characterSnapshotCombat(testDivision, c))
+	rt.penguinOwnerHit(testDivision, c, enterworld.SkillRow{Attack: enterworld.SkillAttack{Flags: 8}}, []monster.Instance{mob}, []combat.Result{{Damage: 1}}, clock.NowMs())
+	whole, narrow := attack(rt.characterSnapshot(testDivision, c)), attack(rt.characterSnapshotCombat(testDivision, c))
+	if whole <= without || narrow != whole {
+		t.Fatalf("magic attack %v without the penguin, %v with it on the whole record, %v on the combat copy", without, whole, narrow)
+	}
+}
+
+/*
+================
 TestPenguinMagicLeavesNoGrantBehind
 
 penguinMagicWrites is cheap only while nobody holds a grant, so a penguin

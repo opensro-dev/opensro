@@ -8,7 +8,7 @@ root by what actually reads its copy. Every stat read funnels through
 rt.playerCombatStats into combat.PlayerStatsWithModifiers, so the
 numbers a root can produce are exactly what that function returns.
 This harness pins the contract the #2209 conversions rely on: the
-full copy and the equipment-band SnapshotCombat of the same character
+full copy and the SnapshotCombat of the same character
 produce identical Stats and Loadout, cold and warm (the projection
 cache keys on the equipment band), a bag-only mutation moves
 neither, and an equipment mutation moves both identically. The last
@@ -83,8 +83,8 @@ func TestCombatStatsIdenticalOnCombatCopy(t *testing.T) {
 	full := rt.characterSnapshot(testDivision, character)
 	narrow := full.SnapshotCombat()
 	for _, row := range narrow.MissionInventory {
-		if row.Slot >= int64(inventory.EquipmentSlotEnd) {
-			t.Fatalf("narrow copy kept bag row at slot %d", row.Slot)
+		if row.Slot >= int64(inventory.EquipmentSlotEnd) && row.Summon == nil {
+			t.Fatalf("narrow copy kept plain bag row at slot %d", row.Slot)
 		}
 	}
 	baseStats, _ := mustSameCombatNumbers(t, "cold cache", full, narrow, rt)

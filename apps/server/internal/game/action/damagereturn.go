@@ -163,8 +163,8 @@ manager drains.
 The defender is re-read through the combat copy, not the whole record:
 every read below is covered by it - the name, the world instance, the
 combat stats and the credited-hit commit, which the area pulses already
-feed from combat copies. The bag rows and the companions the whole
-record also clones are never read here (#3164).
+feed from combat copies. The plain bag rows the whole record also clones
+are never read here (#3164).
 ================
 */
 func (rt *Runtime) returnDamageToMonster(division string, c *enterworld.Character, attacker monster.Instance, attackerPose monster.Pose, attackSkill uint32, defender combat.Stats, hits []combat.Result, now int64) OpResult {

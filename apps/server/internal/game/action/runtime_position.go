@@ -170,11 +170,10 @@ func (rt *Runtime) characterSnapshotEquipment(
 ==================
 characterSnapshotCombat
 
-characterSnapshot for the combat roots (#1943): equipment rows and the
-whole avatar inventory, no bag rows. A root takes it only when no
-reader of its copy reads a bag row or resolves companions; the
-combat-copy differential test pins each converted root against the full
-copy.
+characterSnapshot for the combat roots (#1943): equipment rows, the bag
+rows that carry a companion and the whole avatar inventory. A root takes
+it only when no reader of its copy reads a plain bag row; the combat-copy
+differential test pins each converted root against the full copy.
 ==================
 */
 func (rt *Runtime) characterSnapshotCombat(
@@ -252,7 +251,7 @@ characterSnapshotCombatAdmitted
 characterSnapshotCombat with characterSnapshotAdmitted's door
 contract: the copy is detached only when admit accepts the live
 record. A root takes it under the same audit as characterSnapshotCombat
-- no reader of the copy reads a bag row or resolves companions. The
+- no reader of the copy reads a plain bag row. The
 combatCopy seam replaces the copy in tests exactly as it does for
 characterSnapshotCombat; admission still judges the live record
 first, in its own door pass, so a refused record pays for no copy

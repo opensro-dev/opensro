@@ -12,7 +12,7 @@ release (which take the cast copy: the combat rows plus the
 companion-carrying bag rows, because their flows resolve companions
 through the copy), the targeted resurrection offer, the damage
 return's two defender copies, and the narrow copy's own shape -
-equipment rows and the avatar inventory, no bag rows. The nineteen-root
+equipment rows, the avatar inventory and the pets' bag rows. The nineteen-root
 trace battery that proves the rest (the skill-object owner pass, the
 attacking hawk's strike tick, the heal and resurrection roots, the
 Scream Mask, the support-cast walker, the timed target) lives in
@@ -492,6 +492,71 @@ func targetedResurrectionTrace(t *testing.T, full bool) string {
 
 /*
 ================
+penguinInBag
+
+Puts a summoned attack pet in the bag row of its scroll, as in play, and
+grants its owner percent more magic attack.
+================
+*/
+func penguinInBag(t *testing.T, rt *Runtime, c *enterworld.Character, percent float64) {
+	t.Helper()
+	items := rt.deps.ItemReferences().(staticItemSource)
+	ref := equipCombatTestPet(t, rt, c, attackPetBand)
+	rt.deps.(*enterworld.Deps).Items = cosTestItemSource{staticItemSource: items, characters: map[string]*enterworld.CharacterRef{ref.Codename: ref}}
+	rt.AttackPetExpansion = true
+	pet := c.ActiveCOS
+	c.ActiveCOS = nil
+	c.MissionInventory = append(c.MissionInventory, enterworld.InventoryRow{Slot: 20, RefObjID: 3913, Codename: "ITEM_COS_P_TEST", StackCount: 1, Summon: pet})
+	key := petOwnerKey{division: testDivision, name: strings.ToLower(c.Name), gid: pet.GID}
+	rt.wolfHowls.arcane = map[petOwnerKey]penguinMagicGrant{key: {percent: percent, until: rt.Now().Add(time.Minute).UnixMilli()}}
+}
+
+/*
+================
+TestPetMagicReachesEveryHit
+
+A penguin in the bag raises the damage of a magical basic attack and of
+damage over time. Both read their stats from the combat copy. The bonus
+rests in town, so they fight outside.
+================
+*/
+func TestPetMagicReachesEveryHit(t *testing.T) {
+	const percent, magical, apart = 500, 9, 5
+	basic := func(percent float64) uint32 {
+		rt, clock, c, _ := newCombatTestRuntime(t, 100_000)
+		target := fieldTarget(t, rt, c, clock, apart)
+		skills := rt.deps.SkillData().(staticSkillSource)
+		row := skills[2]
+		row.Attack.Flags = magical
+		skills[2] = row
+		c.Intellect = testInt64(2000)
+		penguinInBag(t, rt, c, percent)
+		rt.HandleTargetInteract(testDivision, c, wire.BasicAttackEngage{TargetGid: target.Gid}.Encode())
+		rt.TickHook()(clock.NowMs())
+		after, _ := rt.Monsters.Get(testDivision, target.Gid)
+		return target.CurrentHP - after.CurrentHP
+	}
+	overTime := func(percent float64) uint32 {
+		rt, clock, c, _ := periodicFixture(t, 100_000)
+		target := fieldTarget(t, rt, c, clock, apart)
+		c.Intellect = testInt64(2000)
+		penguinInBag(t, rt, c, percent)
+		rt.HandleTargetInteract(testDivision, c, wire.SkillAction{ActionId: testPeriodicSkillID, HasTarget: true, TargetGid: target.Gid}.Encode())
+		rt.advancePeriodicEffects(clock.NowMs() + 2000)
+		after, _ := rt.Monsters.Get(testDivision, target.Gid)
+		return target.CurrentHP - after.CurrentHP
+	}
+	for name, hit := range map[string]func(float64) uint32{"basic attack": basic, "damage over time": overTime} {
+		without, with := hit(0), hit(percent)
+		t.Logf("%s: %d without the pet's magic, %d with it", name, without, with)
+		if without == 0 || with <= without {
+			t.Errorf("%s: %d damage without the pet's magic, %d with it", name, without, with)
+		}
+	}
+}
+
+/*
+================
 TestTargetedResurrectionOfferReadsTheEquipmentBand
 
 The seeing-eye for the recipient view's resurrection leg, shipped:
@@ -511,33 +576,33 @@ func TestTargetedResurrectionOfferReadsTheEquipmentBand(t *testing.T) {
 
 /*
 ================
-TestSnapshotCombatKeepsEquipmentAndAvatarOnly
+TestSnapshotCombatKeepsEquipmentAvatarAndPets
 
-The narrow copy's shape: the equipment rows and the whole avatar
-inventory, no bag row.
+The narrow copy's shape: the equipment rows, the whole avatar inventory and
+of the bag only the rows that carry a companion.
 ================
 */
-func TestSnapshotCombatKeepsEquipmentAndAvatarOnly(t *testing.T) {
+func TestSnapshotCombatKeepsEquipmentAvatarAndPets(t *testing.T) {
 	_, _, c, _ := newCombatTestRuntime(t, 100)
 	loadCombatBag(c)
 	c.AvatarInventory = &domain.AvatarInventory{Rows: []domain.InventoryRow{{Slot: 0, RefObjID: 7, Codename: "ITEM_AVATAR_TEST"}}}
 	copy := c.SnapshotCombat()
 	for _, row := range copy.MissionInventory {
-		if row.Slot >= 13 {
-			t.Fatalf("bag row %d in the combat copy", row.Slot)
+		if row.Slot >= 13 && row.Summon == nil {
+			t.Fatalf("plain bag row %d in the combat copy", row.Slot)
 		}
 	}
 	if copy.AvatarInventory == nil || len(copy.AvatarInventory.Rows) != 1 {
 		t.Fatalf("avatar inventory = %+v, want the one row", copy.AvatarInventory)
 	}
-	equipped := 0
+	kept := 0
 	for _, row := range c.MissionInventory {
-		if row.Slot < 13 {
-			equipped++
+		if row.Slot < 13 || row.Summon != nil {
+			kept++
 		}
 	}
-	if len(copy.MissionInventory) != equipped {
-		t.Fatalf("combat copy has %d rows, the character wears %d", len(copy.MissionInventory), equipped)
+	if len(copy.MissionInventory) != kept {
+		t.Fatalf("combat copy has %d rows, want %d worn and pet rows", len(copy.MissionInventory), kept)
 	}
 }
 
