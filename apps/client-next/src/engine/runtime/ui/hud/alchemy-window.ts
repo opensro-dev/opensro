@@ -23,6 +23,7 @@ import {
 	alchemySlotCapacity
 } from "@/engine/foundation/ui/alchemy-selection";
 import { type AuthoredControl, type AuthoredLayout, authoredRect } from "@/engine/foundation/ui/authored-layout";
+import { ALCHEMY_BODY } from "@/engine/foundation/ui/bench-slots";
 import { guideTokens } from "@/engine/foundation/ui/guide-content";
 import type { createIconPaths } from "@/engine/foundation/ui/icon";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
@@ -32,8 +33,6 @@ import { drawQuestion, drawTabs, type WindowTab } from "./alchemy-parts";
 import type { HudItemSlotContext, ItemCellPaint } from "./hud-view";
 
 const PANEL = "Alchemy";
-// Not "alchemy-", which a dropped bag item reads as an Alchemy slot (#6206).
-const BODY_ID = "window-body:Alchemy";
 const ART = "Media/interface/alchemy/";
 const BOX_ART = nativeImage( ART + "alcm_window_2.ddj" );
 const CLOSED_SLOT = nativeImage( ART + "alcm_slot_closed.ddj" );
@@ -152,7 +151,7 @@ function boxOrigin( frame: UiAuthoredFrame, draw: AlchemyPaint, box: AuthoredLay
 	draw.image( frame, { r: [ px, py, width, height ], path: BOX_ART } );
 	frame.blocks.push( body );
 	frame.controls.splice( frame.controls.length - 1, 0, {
-		id: BODY_ID,
+		id: ALCHEMY_BODY,
 		label: frame.copy( TITLE_KEY ),
 		kind: "region",
 		rect: body

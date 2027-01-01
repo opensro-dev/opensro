@@ -9882,7 +9882,7 @@ export function createUi( ports: UiPorts ) {
 					const game = view.gameplay!, equipmentEnd = game.equipmentSlotCount ?? 13;
 					if (
 						item && item.slot >= equipmentEnd && target && !target.disabled &&
-						(target.id === "equipment-drop-zone" ||
+						(target.id === "equipment-drop-zone" || isWornControl( target.id ) ||
 							target.id.startsWith( "slot:" ) && Number( target.id.slice( 5 ) ) < equipmentEnd)
 					) {
 						const destination = equipmentDropSlot(

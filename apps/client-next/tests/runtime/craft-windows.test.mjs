@@ -22,7 +22,7 @@ const { craftMaterialLines, craftPieces, placeCraftItem } = await import(
 	"../../src/engine/foundation/ui/craft-staging.ts"
 );
 const { publishedCraftRecipes } = await import( "../../src/engine/foundation/gameplay/craft-recipes.ts" );
-const { benchDrop, benchPick } = await import( "../../src/engine/foundation/ui/bench-slots.ts" );
+const { ALCHEMY_BODY, benchDrop, benchPick } = await import( "../../src/engine/foundation/ui/bench-slots.ts" );
 
 const TEACHER = { gid: 77, name: "Yangyun", codename: NPC };
 const LAYOUTS = craftLayouts();
@@ -282,6 +282,8 @@ test("nothing draws for another panel or on a shard that does not craft", () => 
 test("a bag item goes to the open bench only", () => {
 	assert.equal( benchDrop( "Craft", "craft-empty:3", 15 ), "craft-give:15" );
 	assert.equal( benchDrop( "Alchemy", "alchemy-fuse", 15 ), "alchemy-slot:15" );
+	assert.equal( benchDrop( "Alchemy", ALCHEMY_BODY, 15 ), "alchemy-slot:15", "the window's bare parts" );
+	assert.equal( benchDrop( "Craft", ALCHEMY_BODY, 15 ), null );
 	assert.equal( benchDrop( "Alchemy", "craft-empty:3", 15 ), null );
 	assert.equal( benchDrop( "Inventory", "slot:20", 15 ), null );
 	assert.equal( benchPick( "Craft", "slot:15" ), "craft-give:15" );
