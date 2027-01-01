@@ -131,8 +131,8 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 				fmt.Sprintf("Selling specialty goods to another town raises the PROFIT (sale minus cost) by Silkroad town distance, both ways: 1 town +%d%%, 2 towns +%d%%, 3 towns +%d%%, 4 towns +%d%%.",
 					settings.Int(tunables.TradeRouteDonwhangPercent), settings.Int(tunables.TradeRouteHotanPercent),
 					settings.Int(tunables.TradeRouteSamarkandPercent), settings.Int(tunables.TradeRouteConstantinoplePercent)) +
-				fmt.Sprintf(" A 5-star caravan is a target: everyone nearby sees its stars over the transport. A thief who sells a 5-star load earns +%d%% more gold, "+
-					"hunters escorting a trader's 5-star sale earn +%d%% more gold, and a hunter who kills a thief caught attacking a 5-star caravan earns up to +%d%% more job experience: "+
+				fmt.Sprintf(" A 5-star caravan is a target: everyone nearby sees its stars over the transport. A thief who sells while the transport shows 5 stars earns +%d%% more gold, "+
+					"and hunters escorting a trader's 5-star sale earn +%d%% more gold. Every stack is a sale of its own, so on a just full transport only the first stack gets this bonus: after it the transport shows fewer stars. A hunter who kills a thief caught attacking a 5-star caravan earns up to +%d%% more job experience: "+
 					"the bounty scales with the robbed cargo against the largest ordinary full load, and never pays less than +%d%%.",
 					settings.Int(tunables.TradeFiveStarThiefPercent), settings.Int(tunables.TradeFiveStarHunterPercent),
 					settings.Int(tunables.TradeFiveStarBountyPercent), settings.Int(tunables.TradeFiveStarBountyFloorPercent)),
