@@ -180,7 +180,8 @@ export function drawPetBagPage( frame: UiAuthoredFrame, draw: PetBagPaint, view:
 			previous: "cos-prev",
 			next: "cos-next",
 			page: shown,
-			pages
+			pages,
+			keepsCarry: true
 		} );
 	}
 	if ( transport ) drawTradeInfo( frame, draw, view, record );

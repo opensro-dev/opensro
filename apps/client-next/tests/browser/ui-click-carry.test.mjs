@@ -153,6 +153,48 @@ test( "a click lifts an item and the next press places it", { timeout: 45000 }, 
 			assert.ok( seen.some( e => e.kind === "drag-cancel" && e.id === "slot:13" ), cancel + " clears the carry" );
 		}
 
+		// A page arrow turns the page under the carried item. Its slot leaves with
+		// the page, and the next press places it on the new one.
+		const turnTo = id =>
+			fixture.evaluate( ( f, source ) => {
+				const arrow = {
+					id: "next",
+					label: "next",
+					kind: "button",
+					rect: [ 140, 20, 32, 32 ],
+					keepsCarry: true
+				};
+				const shown = f.controls.map( c => c.id === "slot:13" ? { ...c, id: source } : c );
+				f.bridge.present( { title: "Inventory", message: "", controls: [ ...shown, arrow ] } );
+			}, id );
+		await turnTo( "slot:13" );
+		await reset();
+		await page.mouse.click( 36, 36 );
+		await page.mouse.click( 156, 36 );
+		await turnTo( "slot:45" );
+		await page.mouse.move( 90, 40 );
+		seen = await events();
+		assert.ok( seen.some( e => e.kind === "activate" && e.id === "next" ), "the arrow works during the carry" );
+		assert.equal( seen.filter( e => e.kind === "drag-end" || e.kind === "drag-cancel" ).length, 0 );
+		assert.deepEqual( seen.at( -1 ), { kind: "drag", id: "slot:13", dx: -66, dy: 4 } );
+		await reset();
+		await page.mouse.click( 36, 36 );
+		assert.deepEqual( (await events()).filter( e => e.kind.startsWith( "drag" ) || e.kind === "activate" ), [
+			{ kind: "drag", id: "slot:13", dx: -54, dy: -4 },
+			{ kind: "drag-end", id: "slot:13", x: 36, y: 36 }
+		] );
+
+		// The window closes while the item's page is away: the carry ends.
+		await turnTo( "slot:13" );
+		await reset();
+		await page.mouse.click( 36, 36 );
+		await page.mouse.click( 156, 36 );
+		await fixture.evaluate( f => f.bridge.present( { title: "", message: "", controls: [] } ) );
+		await page.mouse.move( 90, 40 );
+		seen = await events();
+		assert.ok( seen.some( e => e.kind === "drag-cancel" && e.id === "slot:13" ) );
+		await fixture.evaluate( f => f.bridge.present( { title: "Inventory", message: "", controls: f.controls } ) );
+
 		// A control that stops carrying (its item gone) drops the carry.
 		await reset();
 		await page.mouse.click( 36, 36 );

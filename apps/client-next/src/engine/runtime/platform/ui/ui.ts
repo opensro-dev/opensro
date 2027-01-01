@@ -90,7 +90,9 @@ export function createUiBridge(
 	// source puts the item down and passes through (its double-click still
 	// fires); right press or Escape cancels. swallowClick eats the consumed
 	// press's click; suppressCarry stops a put-back click lifting it again.
-	let carry: { id: string; x: number; y: number; } | null = null,
+	// pager is the page arrow (keepsCarry) pressed during the carry: the source
+	// slot may leave with its page, and the carry lives while the arrow is shown.
+	let carry: { id: string; x: number; y: number; pager?: string; } | null = null,
 		swallowClick = false,
 		suppressCarry: string | null = null;
 	/*
@@ -706,12 +708,14 @@ export function createUiBridge(
 	================
 	carrying
 
-	The live carry, dropped silently once its control no longer carries.
+	The live carry, dropped silently once its control no longer carries. A
+	source on another page (pager) still carries.
 	================
 	*/
 	function carrying() {
 		const value = carry ? controls.get( carry.id )?.value : undefined;
-		if ( carry && (!value?.carry || value.disabled) ) {
+		const paged = !value && !!carry?.pager && controls.has( carry.pager );
+		if ( carry && !paged && (!value?.carry || value.disabled) ) {
 			emit( { kind: "drag-cancel", id: carry.id } );
 			carry = null;
 		}
@@ -738,9 +742,14 @@ export function createUiBridge(
 		swallowClick = false;
 		const live = carrying();
 		if ( !live ) return;
-		if ( event.button === 0 && current( event.target )?.value.id === live.id ) {
+		const over = event.button === 0 ? current( event.target )?.value : undefined;
+		if ( over?.id === live.id ) {
 			suppressCarry = live.id;
 			cancelCarry();
+			return;
+		}
+		if ( over?.keepsCarry ) {
+			carry = { ...live, pager: over.id };
 			return;
 		}
 		event.preventDefault();
@@ -903,7 +912,7 @@ export function createUiBridge(
 		if ( rightPressed?.element === slot.element ) rightPressed = null;
 		if ( touchHold.press?.element === slot.element ) cancelTouchHold();
 		touchInspection.retire( id );
-		if ( carry?.id === id ) cancelCarry();
+		if ( carry?.id === id && !carry.pager ) cancelCarry();
 		if ( drag?.id === id ) {
 			if ( slot.element.hasPointerCapture( drag.pointer ) ) slot.element.releasePointerCapture( drag.pointer );
 			emit( { kind: "drag-cancel", id } );
