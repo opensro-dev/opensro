@@ -123,6 +123,44 @@ function admitDeathModel( row: Resource & { requiredBy?: unknown; }, deaths: Map
 
 /*
 ================
+particlePlanes
+
+A model's particles, from its modifier sets: the ones it always shows, the
+ones its animations fire, and the programs those name.
+================
+*/
+function particlePlanes( modifiers: unknown ) {
+	const animationParticles = modelAnimationParticles( modifiers );
+	return {
+		ambientParticles: modelAmbientParticles( modifiers ),
+		animationParticles,
+		animationParticlePaths: [
+			...new Set(
+				animationParticles.flatMap( set => set.particles.map( p => effectProgramModel( p.effectPath ) ) )
+			)
+		]
+	};
+}
+
+/*
+================
+sharedBySource
+
+derive, run once for each source object: rows joined from one resource
+carry its very objects, and share what is read from them. The results are
+never written.
+================
+*/
+function sharedBySource<S, T>( derive: ( source: S ) => T ): ( source: S ) => T {
+	const made = new Map<S, T>();
+	return source => {
+		if ( !made.has( source ) ) made.set( source, derive( source ) );
+		return made.get( source )!;
+	};
+}
+
+/*
+================
 admitSecondaryModel
 
 Booths and death resources carry the same BSR animation and modifier planes.
@@ -135,19 +173,12 @@ function admitSecondaryModel( row: Partial<Resource> ): SecondaryModel {
 		!row.glb.endsWith( ".glb" ) ||
 		!Array.isArray( row.clips ) || row.clips.some( clip => typeof clip !== "string" )
 	) throw new Error( "Invalid secondary model" );
-	const particles = modelAnimationParticles( row.particleModifiers );
 	const model: SecondaryModel = {
 		glb: row.glb,
 		clips: row.clips,
 		clipFacts: clipFacts( row.clips ),
 		animationStates: row.animationStates ? animationMetadata( row.animationStates ) : undefined,
-		ambientParticles: modelAmbientParticles( row.particleModifiers ),
-		animationParticles: particles,
-		animationParticlePaths: [
-			...new Set(
-				particles.flatMap( set => set.particles.map( p => effectProgramModel( p.effectPath ) ) )
-			)
-		],
+		...particlePlanes( row.particleModifiers ),
 		modifierBindings: modelAnimationBindings( row.animationBindings ),
 		modifierSelectors: modelModifierSets( row.modifierSets )
 	};
@@ -615,9 +646,14 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 						throw new Error( "Invalid character manifest" );
 					}
 				}
-				// The manifest's references share their BSR's clip list
-				// (joinModelResources), so they share its facts.
-				const factsByClips = new Map<readonly string[], ClipFacts>();
+				// The manifest's references share their BSR's clips, animations
+				// and modifier planes (joinModelResources): a few hundred
+				// BSRs for thousands of rows, so each is read once.
+				const factsOf = sharedBySource( clipFacts ),
+					planesOf = sharedBySource( particlePlanes ),
+					bindingsOf = sharedBySource( modelAnimationBindings ),
+					selectorsOf = sharedBySource( modelModifierSets ),
+					statesOf = sharedBySource( animationMetadata );
 				for ( const row of rows ) {
 					if (
 						row.materialKind !== undefined &&
@@ -634,27 +670,14 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 							))
 					) throw Error( "Invalid monster material variants" );
 					const staged = readStructureVisuals( row, modelAmbientParticles );
-					let facts = factsByClips.get( row.clips );
-					if ( !facts ) {
-						facts = clipFacts( row.clips );
-						factsByClips.set( row.clips, facts );
-					}
 					nextCatalog.set( row.refObjId, {
 						...row,
-						clipFacts: facts,
+						clipFacts: factsOf( row.clips ),
 						...(staged ? { structureVisuals: staged } : {}),
-						ambientParticles: modelAmbientParticles( row.particleModifiers ),
-						animationParticles: modelAnimationParticles( row.particleModifiers ),
-						animationParticlePaths: [
-							...new Set(
-								modelAnimationParticles( row.particleModifiers ).flatMap( s =>
-									s.particles.map( p => effectProgramModel( p.effectPath ) )
-								)
-							)
-						],
-						modifierBindings: modelAnimationBindings( row.animationBindings ),
-						modifierSelectors: modelModifierSets( row.modifierSets ),
-						animationStates: row.animationStates ? animationMetadata( row.animationStates ) : undefined
+						...planesOf( row.particleModifiers ),
+						modifierBindings: bindingsOf( row.animationBindings ),
+						modifierSelectors: selectorsOf( row.modifierSets ),
+						animationStates: row.animationStates ? statesOf( row.animationStates ) : undefined
 					} );
 				}
 				if ( result.path === "/assets/anim/manifest.json" ) {

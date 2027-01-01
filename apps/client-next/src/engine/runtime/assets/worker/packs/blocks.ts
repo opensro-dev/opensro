@@ -182,8 +182,9 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 	================
 	releaseIdle
 
-	Lets every resident block go once no read has come for BLOCK_IDLE_MS.
-	A read still in flight keeps them: its wave is not over.
+	Lets every resident block go once no read has come for BLOCK_IDLE_MS,
+	with the plans: the next wave draws its packs' plans again. A read
+	still in flight keeps them: its wave is not over.
 	================
 	*/
 	function releaseIdle() {
@@ -195,6 +196,7 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 		}
 		cache.clear();
 		resident = 0;
+		plans.clear();
 	}
 	/*
 	================

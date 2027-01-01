@@ -75,6 +75,43 @@ test("every reference of one BSR resolves its resource under its own fields", ()
 	assert.equal( clone.codename, "MOB_CH_TIGER_CLON" );
 });
 
+test("the references of one BSR share what is read from it", () => {
+	const { published, rejected } = catalogFixture();
+	const row = ( refObjId, bsr ) => ({ codename: `MOB_${refObjId}`, refObjId, kind: "monster", bsr });
+	const resource = name => ({
+		glb: `/assets/npc/${name}.glb`,
+		clips: [ "stand" ],
+		animationStates: { stand: { durationMs: 100 } },
+		animationBindings: [ { set: "default", stateId: 1, clip: "stand" } ],
+		modifierSets: [],
+		particleModifiers: []
+	});
+	admit( published, {
+		format: "sro-mission-npc-models",
+		version: 9,
+		resources: { [TIGER_BSR]: resource( "tiger" ), "res/mob/fox.bsr": resource( "fox" ) },
+		models: { A: row( 1, TIGER_BSR ), B: row( 2, TIGER_BSR ), C: row( 3, "res/mob/fox.bsr" ) }
+	} );
+	assert.deepEqual( rejected, [] );
+	const [tiger, clone, fox] = [ 1, 2, 3 ].map( id => defined( published.catalog.get( id ) ) );
+	const planes = [
+		"clipFacts",
+		"animationStates",
+		"modifierBindings",
+		"modifierSelectors",
+		"ambientParticles",
+		"animationParticles",
+		"animationParticlePaths"
+	];
+	for ( const plane of planes ) {
+		assert.ok( tiger[plane], plane );
+		assert.equal( clone[plane], tiger[plane], `${plane} is read once` );
+		assert.notEqual( fox[plane], tiger[plane], `${plane} is the BSR's own` );
+	}
+	assert.deepEqual( clone.modifierBindings, [ { set: "default", state: 1, clip: "stand" } ] );
+	assert.equal( clone.animationStates?.stand?.durationMs, 100 );
+});
+
 test("a reference whose BSR has no resource rejects the manifest", () => {
 	const { published, accepted, rejected } = catalogFixture();
 	admit( published, {
