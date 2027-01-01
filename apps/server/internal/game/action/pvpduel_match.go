@@ -14,7 +14,7 @@ decides nothing) and inside the fight for the next warmup: one who fell
 or walked past the radius goes back to their own mark, so a death out
 there costs the round, never the match (the leash would otherwise
 forfeit them as they stand up); both sides down at once
-replays it. A 120 s round goes to the healthier side, or between two of
+replays it. A 180 s round goes to the healthier side, or between two of
 nearly the same health to the one that dealt more damage. The duel
 revives its own fallen in place at any level, and the client shows them
 no rebirth box (owner, 2026-12-12).

@@ -46,7 +46,7 @@ the client shows no duel icon, and `/public/v1/leaderboards/pvp` answers 404.
 3. **Rounds:**
    - A round ends when one side has nobody standing.
    - If both sides go down together, the round is replayed.
-   - A round lasting 120 s goes to the side with the larger share of its health
+   - A round lasting 180 s goes to the side with the larger share of its health
      left. If both stand within 10% of each other (per fighter), it goes to the
      side that dealt more damage in the round. Only health really lost counts:
      not what a shield absorbed. A tie in both replays it.
