@@ -269,7 +269,8 @@ stays free while its result effect plays out.
 ================
 */
 function drawSlots( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyView, page: AlchemyPage ) {
-	const capacity = alchemySlotCapacity( view.mode, !!page.later );
+	// A catalyst opens the slot it lies in on the classic page too.
+	const capacity = Math.max( alchemySlotCapacity( view.mode, !!page.later ), view.slots.length );
 	const held = page.busy || view.fusing && !page.processing;
 	const nodes = Object.values( page.layout ).filter( node => node.type === "CIFSlotWithHelp" );
 	nodes.sort( ( a, b ) => a.id - b.id );

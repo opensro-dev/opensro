@@ -87,7 +87,8 @@ export function isAlchemyEquipment( typeFlags: number ): boolean {
 alchemySlotCapacity
 
 The Alchemy box (box, #3915) opens a third slot on the stone modes:
-the catalyst's (alchemyBoxSelection).
+the catalyst's (catalystSelection). The classic page keeps it closed
+until a catalyst is in it, as the original never opens it.
 ================
 */
 export function alchemySlotCapacity( mode: AlchemyMode, box = false ) {
@@ -284,6 +285,76 @@ function processSelection(
 	return null;
 }
 
+// The Alchemy catalyst (v1.696 Alchemy box, #3915): the one item the
+// server's Stone admits as a third slot (the server names the same
+// codename, alchemy/stones.go); it forces the stone's roll to pass.
+export const ALCHEMY_CATALYST = "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100";
+
+/*
+================
+catalystSelection
+
+Port-only, not native: v1.150 has no catalyst. Magic Pop hands it out and the
+server always takes it behind a magic or attribute stone, so the classic page
+binds it there too. Anywhere else it binds nothing.
+================
+*/
+function catalystSelection( mode: AlchemyMode, slots: readonly number[], item: InventoryItem ) {
+	const behindStone = slots.length === 2 && (mode === "magic" || mode === "attribute");
+	return behindStone ? { mode, slots: [ ...slots, item.slot ] } : null;
+}
+
+// The type words of the stones (3/3/11/1, 3/3/11/7, 3/3/11/2), the elixir
+// (3/3/10/1) and Lucky Powder (3/3/10/2).
+const MAGIC_STONE_FLAGS = [ 0x0dec, 0x3dec ] as const,
+	ATTRIBUTE_STONE_FLAGS = 0x15ec,
+	ELIXIR_FLAGS = 0x0d6c,
+	POWDER_FLAGS = 0x156c;
+
+/*
+================
+reagentMode
+
+The operation a reagent behind the target selects; null binds nothing.
+62B6D0: magic stones take the magic-option branch, attribute stones the
+attribute one. Port-only, not native (#3906): a Magic Cube takes the elixir's.
+================
+*/
+function reagentMode( flags: number, mode: AlchemyMode ): AlchemyMode | null {
+	if ( MAGIC_STONE_FLAGS.some( stone => stone === flags ) ) return "magic";
+	if ( flags === ATTRIBUTE_STONE_FLAGS ) return "attribute";
+	if ( flags === ELIXIR_FLAGS || isMagicCube( flags ) ) return "reinforce";
+	return flags === POWDER_FLAGS && mode === "reinforce" ? "reinforce" : null;
+}
+
+/*
+================
+reagentSelection
+
+62B6D0 with the target slotted. A stone passes the target's degree and family
+gates first; a refusal binds nothing and sends nothing. A reagent replaces the
+one that lies there, and Lucky Powder takes the slot behind it.
+================
+*/
+function reagentSelection(
+	mode: AlchemyMode,
+	slots: readonly number[],
+	item: InventoryItem,
+	target?: InventoryItem
+): { mode: AlchemyMode; slots: number[]; refusal?: string; } | null {
+	if ( item.codename === ALCHEMY_CATALYST ) return catalystSelection( mode, slots, item );
+	const flags = item.typeFlags & 0xfffe, next = reagentMode( flags, mode );
+	if ( !next ) return null;
+	const refusal = target && next !== "reinforce" ? alchemyStoneRefusal( target, item ) : null;
+	if ( refusal ) return { mode, slots: [ ...slots ], refusal };
+	// The v1.188 reference server refuses an empty cube with 0x5407.
+	if ( isMagicCube( flags ) && item.quantity < 1 ) {
+		return { mode, slots: [ ...slots ], refusal: reinforcePageNotice( 7 )?.key ?? "" };
+	}
+	if ( slots.length > 1 && flags !== POWDER_FLAGS ) return { mode: next, slots: [ slots[0]!, item.slot ] };
+	return slots.length >= alchemySlotCapacity( next ) ? null : { mode: next, slots: [ ...slots, item.slot ] };
+}
+
 /*
 ================
 alchemySelection
@@ -304,47 +375,11 @@ export function alchemySelection(
 	const flags = item.typeFlags & 0xfffe,
 		equipment = isAlchemyEquipment( flags );
 	if ( [ "compound", "advanced", "dissolve" ].includes( mode ) ) return processSelection( mode, slots, item, target );
-	if ( !slots.length ) {
-		if ( !equipment ) return { mode, slots: [], refusal: emptyReinforceRefusal( flags ) };
-	} else if ( equipment ) {
-		// 62B80B..62B8E9: equipment bound while a target is slotted clears
-		// reagent slots 1 and 2 and rebinds slot 0, replacing the target.
-		return { mode, slots: [ item.slot ] };
-	} else {
-		// 62B6D0: magic stones (3/3/11/1 0x0dec, 3/3/11/7 0x3dec) take the magic-option
-		// branch, attribute stones (3/3/11/2 0x15ec) the attribute one. A stone
-		// bound onto the slotted target passes the degree and family gates
-		// first; a refusal binds nothing and sends nothing.
-		if ( target && (flags === 0x0dec || flags === 0x3dec || flags === 0x15ec) ) {
-			const refusal = alchemyStoneRefusal( target, item );
-			if ( refusal ) return { mode, slots: [ ...slots ], refusal };
-		}
-		if ( flags === 0x0dec || flags === 0x3dec ) mode = "magic";
-		else if ( flags === 0x15ec ) mode = "attribute";
-		else if ( flags === 0x0d6c ) mode = "reinforce";
-		else if ( isMagicCube( flags ) ) {
-			// Port-only, not native (#3906): the v1.188 reference server admits
-			// a non-empty Magic Cube in the reinforce elixir slot and refuses an
-			// empty cube with 0x5407.
-			if ( item.quantity < 1 ) return { mode, slots: [ ...slots ], refusal: reinforcePageNotice( 7 )?.key ?? "" };
-			mode = "reinforce";
-		} else if ( flags !== 0x156c || mode !== "reinforce" ) return null;
-		if ( slots.length > 1 && flags !== 0x156c ) return { mode, slots: [ slots[0]!, item.slot ] };
-	}
-	const capacity = alchemySlotCapacity( mode );
-	return slots.length >= capacity ? null : { mode, slots: [ ...slots, item.slot ] };
+	if ( !slots.length && !equipment ) return { mode, slots: [], refusal: emptyReinforceRefusal( flags ) };
+	// 62B80B..62B8E9: equipment bound while a target is slotted clears
+	// reagent slots 1 and 2 and rebinds slot 0, replacing the target.
+	return equipment ? { mode, slots: [ item.slot ] } : reagentSelection( mode, slots, item, target );
 }
-
-// The Alchemy catalyst (v1.696 Alchemy box, #3915): the one item the
-// server's Stone admits as a third slot (the server names the same
-// codename, alchemy/stones.go); it forces the stone's roll to pass.
-export const ALCHEMY_CATALYST = "ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100";
-
-// The stone type words (3/3/11/1, 3/3/11/7, 3/3/11/2) and the elixir's
-// (3/3/10/1), as alchemySelection's branches read them.
-const MAGIC_STONE_FLAGS = [ 0x0dec, 0x3dec ] as const,
-	ATTRIBUTE_STONE_FLAGS = 0x15ec,
-	ELIXIR_FLAGS = 0x0d6c;
 
 /*
 ================
@@ -418,11 +453,8 @@ export function alchemyBoxTabMode( tab: AlchemyBoxTab ): AlchemyMode {
 alchemyBoxSelection
 
 A drop on the tabbed window: alchemySelection's rules with the tab
-holding the operation. The catalyst is the one new binding: behind a
-slotted stone on the Strengthen tab it takes the third slot (the
-server's catalyst slot); anywhere else it binds nothing. A refusal
-from the classic rules passes through, so the tabs refuse as the
-pages did.
+holding the operation. A refusal from the classic rules passes
+through, so the tabs refuse as the pages did.
 ================
 */
 export function alchemyBoxSelection(
@@ -433,10 +465,6 @@ export function alchemyBoxSelection(
 	target?: InventoryItem
 ): { mode: AlchemyMode; slots: number[]; refusal?: string; } | null {
 	if ( slots.includes( item.slot ) ) return alchemySelection( mode, slots, item, target );
-	if ( item.codename === ALCHEMY_CATALYST ) {
-		if ( tab !== "strengthen" || slots.length !== 2 || (mode !== "magic" && mode !== "attribute") ) return null;
-		return { mode, slots: [ ...slots, item.slot ] };
-	}
 	const next = alchemySelection( mode, slots, item, target );
 	if ( !next || next.refusal ) return next;
 	return BOX_TAB_MODES[tab].some( mode => mode === next.mode ) ? next : null;
