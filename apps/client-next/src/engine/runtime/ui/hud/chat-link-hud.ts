@@ -59,13 +59,15 @@ interface ChatLinkItem {
 ChatLinkSources
 
 The items a link may name, as the windows show them: the bag and worn
-gear, the costume slots, the open warehouse, the open pet bag.
+gear, the costume slots, the account's open warehouse, the open pet bag.
 ================
 */
 export interface ChatLinkSources {
 	readonly inventory?: readonly ChatLinkItem[];
 	readonly avatarInventory?: readonly ChatLinkItem[];
-	readonly storage?: readonly ChatLinkItem[];
+	// The open warehouse. The guild's is no source, and its slots are not
+	// the account's: the server would read another item there.
+	readonly storage?: { readonly guild?: boolean; readonly items: readonly ChatLinkItem[]; } | null;
 	readonly pet?: readonly ChatLinkItem[];
 	// The GID of the pet whose bag `pet` shows: a pet link names it, so
 	// the server reads that pet's bag and not another companion's.
@@ -90,7 +92,7 @@ export function chatLinkFromActivate( id: string, sources: ChatLinkSources ): Ch
 		item = sources.inventory?.find( row => row.slot === value );
 	} else if ( prefix === "storage-slot:" ) {
 		source = CHAT_LINK_SOURCE.storage;
-		item = sources.storage?.find( row => row.slot === value );
+		item = sources.storage?.guild ? undefined : sources.storage?.items.find( row => row.slot === value );
 	} else if ( prefix === "cos-slot:" ) {
 		source = CHAT_LINK_SOURCE.pet;
 		item = sources.pet?.find( row => row.slot === value );

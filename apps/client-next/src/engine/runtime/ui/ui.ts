@@ -3913,7 +3913,7 @@ export function createUi( ports: UiPorts ) {
 		const link = chatLinkFromActivate( id, {
 			inventory: game.inventory,
 			avatarInventory: game.avatarInventory,
-			storage: game.storage?.items,
+			storage: game.storage,
 			pet: game.cosRecords?.find( record => record.gid === cosGid )?.inventory,
 			petGid: cosGid || undefined
 		} );

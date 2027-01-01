@@ -105,7 +105,7 @@ test("slot ids resolve to the item and the link the server reads", () => {
 	const sources = {
 		inventory: [ blade ],
 		avatarInventory: [ cape ],
-		storage: [ { slot: 2, name: "S" } ],
+		storage: { items: [ { slot: 2, name: "S" } ] },
 		pet: [ { slot: 0, name: "P" } ]
 	};
 	assert.deepEqual( chatLinkFromActivate( "slot:14", sources ), {
@@ -122,5 +122,8 @@ test("slot ids resolve to the item and the link the server reads", () => {
 		{ source: 2, slot: 0, pet: 0x12345678 }
 	);
 	assert.equal( chatLinkFromActivate( "slot:15", sources ), null );
+	// The guild's warehouse shows its own items at the account's slot numbers.
+	const guildRoom = { guild: true, items: sources.storage.items };
+	assert.equal( chatLinkFromActivate( "storage-slot:2", { ...sources, storage: guildRoom } ), null );
 	assert.equal( chatLinkFromActivate( "skill:3", sources ), null );
 });

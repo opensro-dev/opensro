@@ -157,7 +157,7 @@ func (rt *Runtime) HandleGuildStorageOpen(division string, c *enterworld.Charact
 		return OpResult{Frames: []wire.Frame{{Opcode: opGuildStorageOpened, Payload: w.Payload()}}}
 	}
 	rt.guildStorageUsers.Store(key, c.Name)
-	rt.openStorageSession(division, c.Name, gid)
+	rt.openGuildStorageSession(division, c.Name, gid)
 	return guildNpcAnswer(opGuildStorageOpened, 0)
 }
 
