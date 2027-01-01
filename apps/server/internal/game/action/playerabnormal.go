@@ -755,6 +755,7 @@ func (rt *Runtime) playerAbnormalPublication(division string, c *enterworld.Char
 	out.public = append(out.public, rt.playerPetrifyFrames(o, gid)...)
 	if o.cancel {
 		rt.ClearCombatIntent(division, c.Name)
+		rt.retirePickupApproach(division, c.Name)
 		finals := rt.cancelPreparingProjectile(division, c.Name)
 		out.public = append(out.public, finals...)
 	}
