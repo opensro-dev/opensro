@@ -20,6 +20,10 @@ func TestTeleportGateRosterAndWire(t *testing.T) {
 			continue
 		}
 		seen[row.RefObjID] = true
+		// The gate window's title. The bandit den's gate names no key at all.
+		if row.Name == "" && row.NameStrID != "xxx" {
+			t.Errorf("gate %s (%s) has no name", row.Codename, row.NameStrID)
+		}
 		p := BuildNpcCreateRow(row, Spawn{})
 		if len(p) != 24 || binary.LittleEndian.Uint32(p) != row.RefObjID || binary.LittleEndian.Uint32(p[4:]) != row.ObjectID || binary.LittleEndian.Uint16(p[8:]) != row.Spawn.RegionID {
 			t.Fatalf("gate wire %s %x", row.Codename, p)

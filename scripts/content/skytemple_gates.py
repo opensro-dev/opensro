@@ -49,7 +49,6 @@ FIELD_GATES = ("GATE_OTHER_SKYTEMPLE_A", "GATE_OTHER_SKYTEMPLE_B", "GATE_OTHER_S
 AUTHORED_GATE = "GATE_OTHER_SKYTEMPLE_D"
 GATE_CODES = FIELD_GATES + (AUTHORED_GATE,)
 AUTHORED_BUILDING_CODENAME = "STORE_OTHER_SKYTEMPLE_D_TO_TOWN"
-AUTHORED_BUILDING_NAME_KEY = "SN_STORE_OTHER_SKYTEMPLE_D_TO_TOWN"
 AUTHORED_ZONE_KEY = "RN_OTHER_SKYTEMPLE_D_01"
 # The authored D building stands this far east of the authored arrival.
 AUTHORED_OFFSET_X = 6
@@ -140,7 +139,8 @@ def prepare_gates(later, native_data, current_ids, current_building_ids, d_arriv
 		building_rows.append(building)
 
 	# Authored D: the arrival row cloned from C's (its shape is the
-	# source's own), the return building cloned from C's building.
+	# source's own), the return building cloned from C's building with
+	# its name key: no text table names a key of D's own.
 	d_row = list(data_by_code[FIELD_GATES[-1]])
 	d_row[1], d_row[2], d_row[3] = d_teleport_id, AUTHORED_GATE, d_building_id
 	d_row[4] = AUTHORED_ZONE_KEY
@@ -149,8 +149,6 @@ def prepare_gates(later, native_data, current_ids, current_building_ids, d_arriv
 	data_rows.append(d_row)
 	d_building = list(building_rows[-1])
 	d_building[1], d_building[2] = d_building_id, AUTHORED_BUILDING_CODENAME
-	if len(d_building) > 5:
-		d_building[5] = AUTHORED_BUILDING_NAME_KEY
 	d_building[41] = d_arrival[0]
 	d_building[43] = format_coord(float(d_arrival[1]) + AUTHORED_OFFSET_X)
 	d_building[44], d_building[45] = d_arrival[2], d_arrival[3]

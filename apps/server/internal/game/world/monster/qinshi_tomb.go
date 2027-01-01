@@ -36,6 +36,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"opensro.online/server/internal/data/texttable"
 )
 
 // EnvQinShiTomb gates Qin-Shi Emperor Tomb Floor 1-4 monsters, skills and
@@ -153,7 +155,7 @@ lines.
 ================
 */
 func SplitTabbedText(text string) [][]string {
-	rows := splitTabbedText(text)
+	rows := texttable.Rows(text)
 	filtered := rows[:0]
 	for _, row := range rows {
 		if len(row) > 0 && strings.HasPrefix(strings.TrimSpace(row[0]), "#") {
