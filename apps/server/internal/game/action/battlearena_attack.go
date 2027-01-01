@@ -187,7 +187,10 @@ func (rt *Runtime) companionMonsterRefusal(division string, owner *enterworld.Ch
 			return code
 		}
 	}
-	// No companion strikes a fortress structure (structure_attack.go).
+	if ref, found := rt.cosReferenceVerdict(pet); found && siegeEngineRef(ref) {
+		return rt.siegeEngineRefusal(division, owner, ref, target)
+	}
+	// No other companion strikes a fortress structure (structure_attack.go).
 	if target.Ref.Structure {
 		return structureRefusedCompanion
 	}

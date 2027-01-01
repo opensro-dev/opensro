@@ -115,7 +115,10 @@ test("the lesson window marks what is known and what the level is short of", () 
 test("the recipes window folds, scrolls and says when nothing is learned", () => {
 	const recipes = Array.from( { length: 20 }, ( _, i ) => craftRecipe( i + 1 ) );
 	const hud = createCraftHud();
-	const game = craftGame( { craftRecipes: recipes, craft: { learned: recipes.map( r => r.id ), batch: null } } );
+	const game = craftGame( {
+		craftRecipes: recipes,
+		craft: { learned: recipes.map( r => r.id ), waits: [], batch: null }
+	} );
 	const first = drawn( "Craft recipes", hud, game );
 	assert.ok( first.texts.includes( "UIIT_STT_ALCHEMY" ) );
 	const { rect, page, total } = first.scrollbars[0];
@@ -131,7 +134,7 @@ test("the recipes window folds, scrolls and says when nothing is learned", () =>
 	hud.press( "craft-fold:1", game, null );
 	assert.equal( drawn( "Craft recipes", hud, game ).scrollbars.length, 0 );
 
-	const none = craftGame( { craft: { learned: [], batch: null } } );
+	const none = craftGame( { craft: { learned: [], waits: [], batch: null } } );
 	assert.deepEqual( createCraftHud().press( "craft-use", none, null ), { refusal: "UIIT_MSG_MK_ERR_NOTEXITS_RC" } );
 });
 
@@ -142,7 +145,7 @@ test("several pages of recipes start folded, each under its own title", () => {
 		craftRecipe( 3, { tab: 8 } ),
 		craftRecipe( 4, { tab: 3 } )
 	];
-	const game = craftGame( { craftRecipes: recipes, craft: { learned: [ 1, 2, 3, 4 ], batch: null } } );
+	const game = craftGame( { craftRecipes: recipes, craft: { learned: [ 1, 2, 3, 4 ], waits: [], batch: null } } );
 	const hud = createCraftHud();
 	const listed = () =>
 		drawn( "Craft recipes", hud, game ).controls.map( op => op.id ).filter( id => /^craft-(fold|row):/.test( id ) );
@@ -284,4 +287,20 @@ test("a bag item goes to the open bench only", () => {
 	assert.equal( benchPick( "Craft", "slot:15" ), "craft-give:15" );
 	assert.equal( benchPick( "Craft", "avatar-slot:1" ), null );
 	assert.equal( benchPick( "Shop", "slot:15" ), null );
+});
+
+test("a recipe that waits shows the time left and makes one piece", () => {
+	const recipe = craftRecipe( 1, { tab: 9, wait: 10800 } );
+	const game = craftGame( {
+		craftRecipes: [ recipe ],
+		craft: { learned: [ 1 ], waits: [ { recipe: 1, endsAtMs: 3_726_000 } ], batch: null }
+	} );
+	const list = drawn( "Craft recipes", createCraftHud(), game, 1000 );
+	assert.ok( list.texts.includes( "UIIT_PORT_CRAFT_SIEGE" ), "the siege engines have a page of their own" );
+	assert.ok( list.texts.includes( "01:02:05" ) );
+	const hud = readyToCraft( game );
+	assert.ok( drawn( "Craft", hud, game, 1000 ).texts.includes( "01:02:05" ) );
+	assert.ok( !drawn( "Craft", hud, game, 3_726_000 ).texts.includes( "00:00:00" ), "the wait is over" );
+	const order = /** @type {any} */ (hud.press( "craft-make-all", game, null ));
+	assert.equal( order?.command?.count, 1 );
 });

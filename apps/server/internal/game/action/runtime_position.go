@@ -393,6 +393,8 @@ type petTickFacts struct {
 	companionSeen bool
 	admitted      bool
 	ownerDead     bool
+	// stranded is a siege engine with no war around it (siege_engine.go).
+	stranded bool
 
 	petGID                 uint32
 	petRefObjID            uint32
@@ -447,6 +449,7 @@ func (rt *Runtime) readPetTickFactsInto(
 	if pet != nil {
 		facts.companionSeen = true
 		facts.ownerDead = enterworld.CurrentHP(character) == 0
+		facts.stranded = rt.siegeEngineStranded(divisionID, character, pet)
 		facts.admitted = !character.DeletePending && !facts.ownerDead &&
 			pet.Summoned && !pet.Mounted && pet.CurrentHP != 0
 		if facts.admitted {

@@ -129,6 +129,7 @@ CharacterBound binds what is bought to its buyer (the earned goods,
 honorgoods.go). IfHeld lists the good only when the shard's item data
 holds it: code lists of later goods ride every build, and a build
 without the item's import sells the rest instead of refusing to boot.
+IfTab does the same for a shop of its own import.
 ================
 */
 type ExtraGood struct {
@@ -140,6 +141,7 @@ type ExtraGood struct {
 	HonorPrice     uint64
 	CharacterBound bool
 	IfHeld         bool
+	IfTab          bool
 }
 
 /*
@@ -297,6 +299,9 @@ func (c *Catalog) AddExtraGoods(goods []ExtraGood, refs enterworld.ItemRefSource
 			continue
 		}
 		tab, known := c.tabIDs[good.Tab]
+		if !known && good.IfTab {
+			continue
+		}
 		if !known {
 			return fmt.Errorf("%s: unknown shop tab %s", EnvShopExtraGoods, good.Tab)
 		}

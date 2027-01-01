@@ -73,7 +73,7 @@ What the page holds of a character who learned the first recipe.
 export function craftGame( more = {} ) {
 	return /** @type {any} */ ({
 		craftRecipes: [ craftRecipe( 1 ), craftRecipe( 2, { level: 64 } ), craftRecipe( 3, { lessons: {} } ) ],
-		craft: { learned: [ 1 ], batch: null },
+		craft: { learned: [ 1 ], waits: [], batch: null },
 		inventory: [ bagRow( 13, FIRE, 40 ), bagRow( 14, STONE, 7 ), bagRow( 15, ICE, 3 ), bagRow( 16, 999, 1 ) ],
 		progression: { level: 30 },
 		...more

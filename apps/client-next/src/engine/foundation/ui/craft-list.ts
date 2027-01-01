@@ -3,9 +3,10 @@
 
 craft-list.ts - the names and lists of the three craft windows (#4575)
 
-Port-only, later-native (v1.696), behind the server's SRO_CRAFTING and
-SRO_JOB_EQUIPMENT. The recipes window lists what the character knows, an NPC's
-lesson window what that NPC teaches; both fold each page under its title. The state
+Port-only, later-native (v1.696), behind the server's SRO_CRAFTING,
+SRO_JOB_EQUIPMENT and SRO_FORTRESS_SIEGE_ENGINES. The recipes window lists
+what the character knows, an NPC's lesson window what that NPC teaches; both
+fold each page under its title. The state
 (runtime/ui/hud/craft-hud.ts) and the drawers share the control ids here.
 
 ===========================================================================
@@ -60,7 +61,9 @@ const PAGE_TITLES = [
 	"UIIT_STT_TRADE_HUNTER_ACCESSARY",
 	"UIIT_STT_TRADE_THIEF_WEAPON",
 	"UIIT_STT_TRADE_THIEF_ARMOR",
-	"UIIT_STT_TRADE_THIEF_ACCESSARY"
+	"UIIT_STT_TRADE_THIEF_ACCESSARY",
+	// The later client has no title for the siege engines' page.
+	"UIIT_PORT_CRAFT_SIEGE"
 ] as const;
 
 /*
@@ -112,6 +115,18 @@ export function craftListRows( recipes: readonly CraftRecipe[], turned: Readonly
 		const title = craftPage( page, turned.has( page ) !== pages.length > 1 );
 		return title.folded ? [ title ] : [ title, ...recipes.filter( recipe => recipe.tab === page ) ];
 	} );
+}
+
+/*
+================
+craftWaitMs
+
+How long the recipe cannot be crafted yet; 0 when it can.
+================
+*/
+export function craftWaitMs( state: CraftState, recipe: number, nowMs: number ): number {
+	const endsAtMs = state.waits.find( wait => wait.recipe === recipe )?.endsAtMs ?? 0;
+	return Math.max( 0, endsAtMs - nowMs );
 }
 
 /*

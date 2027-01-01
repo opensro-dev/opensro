@@ -11,9 +11,11 @@ that says which one failed and which check (#4019).
 package enterworld
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
 )
 
@@ -106,5 +108,30 @@ func TestItemWithoutBodyLeavesTheBagPresentable(t *testing.T) {
 	}
 	if len(character.MissionInventory) != 2 {
 		t.Fatal("the saved bag lost a row")
+	}
+}
+
+/*
+================
+TestSiegeEngineEntersWithItsRider
+
+A rider who reconnects during the war finds the engine: its record has the
+transport's layout, with the dead word at its end.
+================
+*/
+func TestSiegeEngineEntersWithItsRider(t *testing.T) {
+	t.Parallel()
+
+	for _, band := range []uint16{domain.BatteringRamBand, domain.CatapultBand} {
+		character := &Character{ID: 3, Name: "owner"}
+		gid, _ := CosObjectIDForCharacter(character)
+		character.ActiveCOS = &CharacterCOS{RefObjID: 33739, Codename: "ENGINE", GID: gid, CurrentHP: 9, Summoned: true}
+		refs := cosBootstrapRefSource{character: &CharacterRef{RefObjID: 33739, Codename: "ENGINE", TidWord: band<<11 | 0x1c6, MaxHP: 9}}
+		packets := buildBootstrapPackets(&Deps{Items: refs}, "global-official", character,
+			&LocalPlayerEntry{StartProfile: StartProfileForRaceProfile()}, nil, ObjectIDForCharacter(character))
+		at := slices.IndexFunc(packets, func(p Packet) bool { return p.NativeOpcode == wire.OpCosRecordCreate })
+		if want := 4*4 + 1 + 4; at < 0 || len(packets[at].Payload) != want {
+			t.Fatalf("band %d: record %d of %d packets, want %d bytes", band, at, len(packets), want)
+		}
 	}
 }

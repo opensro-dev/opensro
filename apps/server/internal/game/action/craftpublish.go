@@ -66,7 +66,7 @@ publishedCraftRecipe
 */
 func (rt *Runtime) publishedCraftRecipe(recipe alchemy.CraftRecipe, lessons map[string]map[uint32]uint64) enterworld.CraftRecipePublication {
 	out := enterworld.CraftRecipePublication{ID: recipe.ID, Code: recipe.Code, Name: recipe.Name,
-		Tab: recipe.Tab, Order: recipe.Order, Level: recipe.Level, Seconds: recipe.Seconds, Lessons: map[string]uint64{}}
+		Tab: recipe.Tab, Order: recipe.Order, Level: recipe.Level, Seconds: recipe.Seconds, Wait: recipe.Wait, Lessons: map[string]uint64{}}
 	for _, group := range recipe.Materials {
 		out.Materials = append(out.Materials, rt.publishedCraftGroup(group))
 	}
@@ -147,5 +147,21 @@ func (rt *Runtime) craftEntryFrames(c *enterworld.Character) []wire.Frame {
 	if c == nil || rules == nil {
 		return nil
 	}
-	return []wire.Frame{alchemy.CraftListFrame(rules.Known(c.Recipes()))}
+	return []wire.Frame{rt.craftListFrame(c, rt.Now().UnixMilli())}
+}
+
+/*
+================
+craftListFrame
+================
+*/
+func (rt *Runtime) craftListFrame(c *enterworld.Character, nowMs int64) wire.Frame {
+	known := rt.craftRules().Known(c.Recipes())
+	waits := make(map[uint32]uint32)
+	for _, id := range known {
+		if left := c.CraftWaitLeft(id, nowMs); left != 0 {
+			waits[id] = left
+		}
+	}
+	return alchemy.CraftListFrame(known, waits)
 }

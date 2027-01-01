@@ -17,7 +17,8 @@ import {
 	CRAFT_LESSON_PANEL,
 	CRAFT_PANEL,
 	CRAFT_RECIPES_PANEL,
-	CRAFT_SLOT
+	CRAFT_SLOT,
+	craftWaitMs
 } from "@/engine/foundation/ui/craft-list";
 import type { AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { panelCloseId, type UiPanel } from "@/engine/foundation/ui/panels";
@@ -117,14 +118,15 @@ drawList
 ================
 */
 function drawList( frame: UiAuthoredFrame, draw: CraftPaint, at: LayoutPainter, input: CraftWindowsInput ) {
-	const { hud, game } = input, state = hud.state( game );
+	const { hud, game, nowMs } = input, state = hud.state( game ), craft = game?.craft;
 	const list = craftListView( at, {
 		...state,
 		lesson: state.teacher && {
-			known: game?.craft?.learned ?? [],
+			known: craft?.learned ?? [],
 			level: game?.progression?.level ?? 0,
 			hideKnown: state.hideKnown
 		},
+		waitMs: recipe => craft ? craftWaitMs( craft, recipe, nowMs ) : 0,
 		copy: frame.copy
 	} );
 	hud.noteDrawn( { ...list, travel: paint( frame, draw, at ) } );
@@ -146,6 +148,7 @@ function drawCraft( frame: UiAuthoredFrame, draw: CraftPaint, at: LayoutPainter,
 		level: game?.progression?.level ?? 0,
 		batch,
 		nowMs,
+		waitMs: state.recipe && game?.craft ? craftWaitMs( game.craft, state.recipe.id, nowMs ) : 0,
 		iconPath,
 		copy: frame.copy
 	} );

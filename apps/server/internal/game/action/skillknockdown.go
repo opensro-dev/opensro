@@ -92,6 +92,8 @@ type monsterImpactCaster struct {
 	credit uint32
 	level  uint8
 	from   simulation.Spawn
+	// siegeEngine is a fortress war's ram or catapult (siege_engine.go).
+	siegeEngine bool
 }
 
 /*

@@ -15,6 +15,7 @@ package action
 import (
 	log "github.com/sirupsen/logrus"
 	"math"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/abnormal"
 	"opensro.online/server/internal/game/combat"
 	"opensro.online/server/internal/game/companion"
@@ -223,7 +224,7 @@ friendly words raise and absorb (applyCosBuffWords).
 func cosCombatStats(ref *enterworld.CharacterRef, pet *enterworld.CharacterCOS, block *abnormal.Block, words []monster.SelfEffect) (combat.Stats, error) {
 	base := ref.Parameters
 	base.RefObjID, base.Codename, base.Level = ref.RefObjID, ref.Codename, cosEffectiveLevel(ref, pet)
-	if band := ref.TidWord >> 11; band == cosBandRiding || band == cosBandTransport {
+	if band := ref.TidWord >> 11; band == cosBandRiding || band == cosBandTransport || domain.SiegeEngineBand(band) {
 		base.MaxHP = ref.MaxHP
 	}
 	stats, err := combat.MonsterInstanceStats(monster.Instance{Ref: base, Abnormal: block})

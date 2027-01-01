@@ -92,7 +92,7 @@ export function clipFacts( clips: readonly string[] ): ClipFacts {
 	const names: ReadonlySet<string> = new Set( clips );
 	return {
 		names,
-		fallback: names.has( "stand" ) ? "stand" : clips[0] ?? "",
+		fallback: names.has( "stand" ) ? "stand" : names.has( "walk" ) ? "" : clips[0] ?? "",
 		quickDeath: names.has( "deathquick" ) ? "deathquick" : names.has( "downdie" ) ? "downdie" : "death",
 		deathLoop: names.has( "deathLoop" ) ? "deathLoop" : names.has( "deathloop" ) ? "deathloop" : "death",
 		loopsDeath: names.has( "deathLoop" ) || names.has( "deathloop" ),

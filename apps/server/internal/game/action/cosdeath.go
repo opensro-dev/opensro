@@ -53,7 +53,7 @@ func (rt *Runtime) settleCompanionDeath(o *cosAbnormalOwner) {
 		}
 	}
 	switch band := ref.TidWord >> 11; band {
-	case cosBandRiding, cosBandTransport:
+	case cosBandRiding, cosBandTransport, domain.BatteringRamBand, domain.CatapultBand:
 		if o.c.ActiveCOS != o.pet {
 			return
 		}

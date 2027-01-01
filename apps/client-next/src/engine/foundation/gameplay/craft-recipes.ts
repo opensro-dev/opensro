@@ -3,9 +3,10 @@
 
 craft-recipes.ts - the recipes a shard publishes at world entry (#4575)
 
-Port-only, later-native (v1.696), behind the server's SRO_CRAFTING and
-SRO_JOB_EQUIPMENT. The later client reads its recipes from its own tables;
-this one takes the list the shard runs. It is absent on a shard without either.
+Port-only, later-native (v1.696), behind the server's SRO_CRAFTING,
+SRO_JOB_EQUIPMENT and SRO_FORTRESS_SIEGE_ENGINES. The later client reads its
+recipes from its own tables; this one takes the list the shard runs. It is
+absent on a shard without any.
 
 ===========================================================================
 */
@@ -129,7 +130,7 @@ publishedRecipe
 ================
 */
 function publishedRecipe( value: unknown ): CraftRecipe {
-	const { id, code, name, tab, level, seconds, materials, results, lessons } = row( value );
+	const { id, code, name, tab, level, seconds, wait, materials, results, lessons } = row( value );
 	return {
 		id: whole( id, 1, MAX_ID ),
 		code: text( code ),
@@ -137,6 +138,7 @@ function publishedRecipe( value: unknown ): CraftRecipe {
 		tab: whole( tab === undefined ? FIRST_TAB : tab, FIRST_TAB, MAX_TAB ),
 		level: whole( level, 0, MAX_AMOUNT ),
 		seconds: whole( seconds, 0, MAX_SECONDS ),
+		...(wait === undefined ? {} : { wait: whole( wait, 1, MAX_ID ) }),
 		materials: list( materials, MAX_GROUPS ).map( publishedMaterials ),
 		results: list( results, MAX_ITEMS ).map( publishedItem ),
 		lessons: publishedLessons( lessons )

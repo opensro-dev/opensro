@@ -40,4 +40,6 @@ v1.150 crafts nothing, so off is native.
   together, though a piece takes only one kind.
 - Closing the Craft window stops the batch.
 
-Hunters' and thieves' gear is crafted in the same window, on its own switch: [JOB_EQUIPMENT.md](JOB_EQUIPMENT.md).
+Two more crafts use the same window, each on its own switch: hunters' and thieves' gear
+([JOB_EQUIPMENT.md](JOB_EQUIPMENT.md)) and the siege engines ([SIEGE_ENGINES.md](SIEGE_ENGINES.md)), whose recipes wait
+between two pieces.

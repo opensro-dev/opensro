@@ -437,6 +437,7 @@ func TestModelledSettingsMoveTheOutput(t *testing.T) {
 		"SRO_NASRUN_UNIQUE_DROPS":       "commerce.TestNasrunGoodsFollowTheSwitch proves both switches gate the optional imported token goods",
 		"SRO_CRAFTING":                  "commerce.TestCraftGoodsFollowTheirSwitches proves the switch gates the optional imported material",
 		"SRO_JOB_EQUIPMENT":             "commerce.TestCraftGoodsFollowTheirSwitches proves the switch gates the optional imported stone",
+		"SRO_FORTRESS_SIEGE_ENGINES":    "commerce.TestSiegeGoodsFollowTheirSwitch proves the switch gates the optional imported goods",
 		"SRO_HIGH_LEVEL_SEALS":          "the rows are pinned by the loot package's TestHighLevelSealsFillOnlyTheEmptyRowsWithTheLevelsStar and the env read by its TestHighLevelSealsFromEnv; the shipped fixture has no monster above level 94, so no drop table can differ",
 		"SRO_CAP110_ITEMS":              "the env read is pinned by the monster package's TestExpansionLootFollowsTheGearOrTheField and the table by the loot package's TestCap110EquipmentUsesInstalledExpansionBucket; the shipped data has no such table, so the build refuses before a drop can differ",
 		"SRO_CAP110_LEVEL100":           "the level-100 slice's admission is pinned by the monster package's TestCap110Level100SliceFollowsItsFlag; over the shipped data the cap-110 build refuses before the slice can differ",

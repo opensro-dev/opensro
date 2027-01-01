@@ -40,7 +40,7 @@ function crafter( f ) {
 			results: [ STONE ],
 			lessons: { [TEACHER_CODE]: 80000 }
 		} ],
-		craft: { learned: [ 1 ], batch: null },
+		craft: { learned: [ 1 ], waits: [], batch: null },
 		inventorySlotCount: 45,
 		equipmentSlotCount: 13,
 		inventory: [ {

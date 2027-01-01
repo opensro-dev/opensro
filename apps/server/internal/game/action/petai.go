@@ -615,6 +615,9 @@ func (rt *Runtime) advancePetSession(key petOwnerKey, state *petSession, nowMs i
 		state.mover.StopInPlace(nowMs)
 		return nil
 	}
+	if facts.stranded {
+		return rt.retireSiegeEngine(key, state, nowMs)
+	}
 	if out, handled := rt.advanceVehicleAttack(key, state, nowMs); handled {
 		return out
 	}
@@ -923,7 +926,7 @@ func (rt *Runtime) companionPresentation(division string, state *petSession, cos
 		return nil
 	}
 	ref, ok := refs.CharacterRefByCodename(cos.Codename)
-	if !ok || ref == nil || ref.RefObjID != cos.RefObjID || ref.TidWord&0x7fe != 0x1c6 || ref.TidWord>>11 < 1 || ref.TidWord>>11 > 5 && ref.TidWord>>11 != domain.CapturedCOSBand {
+	if !ok || ref == nil || ref.RefObjID != cos.RefObjID || ref.TidWord&0x7fe != 0x1c6 || ref.TidWord>>11 < 1 || ref.TidWord>>11 > 5 && ref.TidWord>>11 != domain.CapturedCOSBand && !siegeEngineRef(ref) {
 		return nil
 	}
 	var world simulation.WorldState
@@ -934,8 +937,9 @@ func (rt *Runtime) companionPresentation(division string, state *petSession, cos
 	// walks on a follower too, so while one is bound for it the
 	// follower is what peers see.
 	following := state.mover.AnyFollower() != nil && state.mover.AnyFollower().GID() == cos.GID &&
-		(rt.companionFollows(ref.TidWord) || ref.TidWord>>11 <= 2)
-	if ref.TidWord>>11 <= 2 && !following || cos.Mounted {
+		(rt.companionFollows(ref.TidWord) || unriddenVehicleBand(ref.TidWord))
+	// A siege engine stands where its rider left it (siege_engine.go).
+	if (unriddenVehicleBand(ref.TidWord) || siegeEngineRef(ref)) && !following || cos.Mounted {
 		if state.boundCOS != cos {
 			// A record the session was not bound for stands at its
 			// owner, its admission pose, until something moves it.

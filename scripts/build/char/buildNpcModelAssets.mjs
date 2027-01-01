@@ -55,7 +55,8 @@ import {
 	enabledCosReferences,
 	loadFortressStructureRoster,
 	loadModelledMobRoster,
-	loadSpawnableNpcRoster
+	loadSpawnableNpcRoster,
+	siegeEngineReference
 } from "./npcModelRoster.mjs";
 import { parseStructureEffects } from "./structureEffects.mjs";
 import { loadTeleportModelRows } from "./teleportModelRoster.mjs";
@@ -77,7 +78,13 @@ import {
 	loadCharacterInfo,
 	normalizeCharacterInfoBsrPath
 } from "../shared/characterInfo.mjs";
-import { BODY_REQUIRED_STATES, bakeTables, cachedBake, DEATH_REQUIRED_STATES } from "./npcResourceBake.mjs";
+import {
+	BODY_REQUIRED_STATES,
+	bakeTables,
+	cachedBake,
+	DEATH_REQUIRED_STATES,
+	SIEGE_ENGINE_REQUIRED_STATES
+} from "./npcResourceBake.mjs";
 
 // Game paths of the native text sources, read in place (#5294).
 const SKILL_EFFECT_GAME_PATH = `${TEXTDATA_FOLDER}/skilleffect.txt`;
@@ -397,7 +404,10 @@ async function publishNpcModels( options, store ) {
 			continue;
 		}
 		try {
-			const baked = await bake( model.bsrPath, output, bakeAsMob );
+			const requiredStates = isCos && siegeEngineReference( rows.get( codename ) ) ?
+				SIEGE_ENGINE_REQUIRED_STATES :
+				BODY_REQUIRED_STATES;
+			const baked = await bake( model.bsrPath, output, bakeAsMob, requiredStates );
 			const { retailAnimationCatalog, ...missionBaked } = baked;
 			Object.assign( entry, missionBaked );
 			bakedByBsr.set( model.bsrPath, { isMob: bakeAsMob, baked: missionBaked } );

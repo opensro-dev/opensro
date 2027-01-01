@@ -350,7 +350,10 @@ func isVersionMismatch(err error) bool {
 // reasons.
 // Version 108 adds the optional top-level jobGear (domain.Character JobGear,
 // later-native, SRO_JOB_EQUIPMENT, #4575). Additive for the same reasons.
-const CurrentVersion = 108
+// Version 109 adds the optional top-level craftWaits (domain.Character
+// CraftWaits, later-native, SRO_FORTRESS_SIEGE_ENGINES, #4982). Additive for
+// the same reasons.
+const CurrentVersion = 109
 
 /*
 ================
@@ -470,7 +473,8 @@ var storeSteps = map[int]storeStep{
 	105: {true, "optional top-level heldRewards (match rewards that wait for bag room, port-only)", 20, 20},
 	106: {true, "optional top-level dailyEarned (the day's match reward counts, port-only)", 20, 20},
 	107: {true, "optional top-level learnedRecipes (crafting recipes an NPC taught, later-native, SRO_CRAFTING, #4575)", 20, 20},
-	108: {true, "optional top-level jobGear (the job gear a character wears, later-native, SRO_JOB_EQUIPMENT, #4575)", 5, 20},
+	108: {true, "optional top-level jobGear (the job gear a character wears, later-native, SRO_JOB_EQUIPMENT, #4575)", 20, 20},
+	109: {true, "optional top-level craftWaits (recipes that wait before they can be crafted again, later-native, SRO_FORTRESS_SIEGE_ENGINES, #4982)", 5, 20},
 }
 
 /*

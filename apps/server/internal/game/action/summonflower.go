@@ -241,7 +241,7 @@ func (rt *Runtime) useSummonFlower(use persistentSummonUse, tail []byte, result 
 	if rt.sookRun(use.division, c) != nil {
 		return summonFlowerRefusal(result, partySummonArenaLine, "item-use: summon flower refused in the battle arena")
 	}
-	if rt.summonFlowerInFortressWar(use.division, c) {
+	if rt.inFortressWar(use.division, c) {
 		return summonFlowerRefusal(result, summonFlowerWarLine,
 			"item-use: summon flower refused in a fortress war")
 	}
@@ -294,7 +294,7 @@ func (rt *Runtime) useSummonFlower(use persistentSummonUse, tail []byte, result 
 
 /*
 ================
-Runtime.summonFlowerInFortressWar
+Runtime.inFortressWar
 
 Whether the character stands in a configured fortress world whose war is
 running. The fortress authority binds a world to its fortress row at world
@@ -302,7 +302,7 @@ creation (ForWorld); a siege-class world no fortress row names is not a
 territory and keeps its use.
 ================
 */
-func (rt *Runtime) summonFlowerInFortressWar(division string, c *enterworld.Character) bool {
+func (rt *Runtime) inFortressWar(division string, c *enterworld.Character) bool {
 	if rt.Fortresses == nil {
 		return false
 	}

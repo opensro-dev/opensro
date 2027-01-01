@@ -82,6 +82,7 @@ const (
 	itemUseSiegeManual
 	itemUseSiegeTablet
 	itemUseShockBomb
+	itemUseCraftScroll
 )
 
 /*
@@ -211,6 +212,10 @@ func admittedItemUseFamily(ref *enterworld.ItemRef) itemUseFamily {
 	// bomb, a siege item (shock_bomb.go).
 	if ref.TypeIDs == [4]int64{3, 3, 6, 1} {
 		return itemUseFirework
+	}
+	// Port-only, later-native: a recipe scroll (craftscroll.go).
+	if ref.TypeIDs == craftScrollTypeIDs {
+		return itemUseCraftScroll
 	}
 	if ref.TypeIDs == shockBombTypeIDs {
 		return itemUseShockBomb

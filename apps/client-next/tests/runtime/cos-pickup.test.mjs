@@ -569,6 +569,41 @@ test("ordinary riding horse uses its private record without a public owner tail"
 	gameplay.dispose();
 });
 
+test("only a siege engine is ordered against a structure by its rider", () => {
+	const f = fixture(), sent = /** @type {any[]} */ ([]);
+	const gate = /** @type {const} */ ({
+		gid: 50,
+		kind: "structure",
+		name: "Gate",
+		refObjId: 77,
+		heading: 0,
+		regionId: 1,
+		x: 0,
+		y: 0,
+		z: 0
+	});
+	const rider = { ...f.frame.local, mountedOn: 2 };
+	const order = { opcode: 0x769e, payload: Uint8Array.of( 2, 0, 0, 0, 2, 50, 0, 0, 0 ) };
+	for ( const band of [ 2, 10, 11 ] ) {
+		const strikes = band !== 2;
+		const gameplay = createGameplay( frame => sent.push( frame ) );
+		gameplay.bootstrap( { refObjSnapshot: [ { kind: "cos", refObjId: 9, tidWord: 0x1c6 | band << 11 } ] } );
+		gameplay.worldReady();
+		gameplay.seed( f.frame.local );
+		const record = new Uint8Array( 21 ), view = new DataView( record.buffer );
+		view.setUint32( 0, 2, true );
+		view.setUint32( 4, 9, true );
+		view.setUint32( 8, 100, true );
+		gameplay.receive( { opcode: 0x3158, payload: record }, 0 );
+		sent.length = 0;
+		const strike = () => gameplay.command( { kind: "cos-attack", gid: 50 }, 1, gate, rider );
+		if ( strikes ) strike();
+		else assert.throws( strike );
+		assert.deepEqual( sent, strikes ? [ order ] : [], "band " + band );
+		gameplay.dispose();
+	}
+});
+
 /*
 ================
 an arrival spawn burst proposes only drops the pet may take

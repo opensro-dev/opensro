@@ -3,14 +3,17 @@
 
 craft_recipes_import.py - the recipes of the Craft window (v1.696, #4575).
 
-Port-only, not native. Two switches, which the server's crafting rules read
-too, each bring recipes of their own; with both off nothing is staged:
+Port-only, not native. Three switches, which the server's crafting rules read
+too, each bring recipes of their own; with all off nothing is staged:
 
   - SRO_CRAFTING: the socket stone recipes an NPC teaches, grades A to D of
     six kinds. They need the stones they make (SRO_SOCKET_ALCHEMY). The
     four gold stone recipes no NPC teaches would be dead rows.
   - SRO_JOB_EQUIPMENT: the hunters' and thieves' gear
     (job_equipment_import). No NPC teaches these.
+  - SRO_FORTRESS_SIEGE_ENGINES: the catapult's and the ram's summon scrolls,
+    with their recipe scrolls and materials (siege_engine_recipes). A recipe
+    scroll teaches these.
 
 The later client ships its crafting rules as data: refalchemy_mk_recipedata
 names each recipe with its material groups and its result group,
@@ -34,6 +37,7 @@ from content import job_equipment_import
 from content import later_items_import
 from content import later_tables
 from content import later_world_import
+from content import siege_engine_recipes
 from content import variant_tables
 from core import build_env
 from core import game_tree
@@ -67,8 +71,10 @@ TEACHER_RECIPE = 2
 MATERIAL = "ITEM_ETC_MK_MATERIAL_01"
 COIN_MATERIAL = "ITEM_ETC_MK_LEVEL_MATERIAL_01"
 MATERIAL_TYPE = ["3", "3", "11", "12"]
-# How many missing items a refusal names.
+# How many missing items a refusal names, and the switches that stage what
+# the recipes of each setting make.
 MISSING_NAMED = 5
+NEEDED = f"{FLAG} needs SRO_SOCKET_ALCHEMY and {siege_engine_recipes.FLAG} needs SRO_PETS"
 
 # The later client's words on the Craft and Learn Recipe windows.
 CAPTIONS = (
@@ -111,7 +117,7 @@ CAPTIONS = (
 # enabled
 # ================
 def enabled(env=None):
-	return build_env.switch(FLAG, env) or build_env.switch(job_equipment_import.FLAG, env)
+	return any(build_env.switch(flag, env) for flag in (FLAG, job_equipment_import.FLAG, siege_engine_recipes.FLAG))
 
 
 SPEC = later_items_import.ItemsImport(
@@ -147,6 +153,7 @@ def select_recipes(read):
 	sources = (
 		(FLAG, socket_recipes),
 		(job_equipment_import.FLAG, lambda later: job_equipment_import.job_recipes(later(RECIPES), RECIPE_CODE)),
+		(siege_engine_recipes.FLAG, lambda later: siege_engine_recipes.siege_recipes(later(RECIPES), RECIPE_CODE)),
 	)
 	recipes = []
 	for flag, pick in sources:
@@ -212,7 +219,7 @@ def refuse_unstaged_items(variant, selected):
 	named = {row[GROUP_ITEM] for table in (MATERIALS, RESULTS) for row in selected[table]}
 	missing = sorted(named - staged)
 	if missing:
-		raise ValueError(f"{FLAG} needs SRO_SOCKET_ALCHEMY: the build has no {', '.join(missing[:MISSING_NAMED])}")
+		raise ValueError(f"{NEEDED}: the build has no {', '.join(missing[:MISSING_NAMED])}")
 
 
 # ================
@@ -232,6 +239,8 @@ def shown_names(row):
 # ================
 def switched_spec():
 	rows = ((MATERIAL, MATERIAL_TYPE),) if build_env.switch(FLAG) else ()
+	if siege_engine_recipes.enabled():
+		rows += siege_engine_recipes.ROWS
 	words = job_equipment_import.CAPTIONS if build_env.switch(job_equipment_import.FLAG) else ()
 	return replace(SPEC, rows=rows, ui_symbols=CAPTIONS + tuple(word for word in words if word not in CAPTIONS))
 
@@ -240,8 +249,8 @@ def switched_spec():
 # add_craft_recipes
 #
 # The pass the variant builder runs after the socket stones and the job
-# equipment: stage the socket recipes' material, the recipes' names, the
-# window's words and the four tables, or (both switches off) reap a previous
+# equipment: stage the recipes' materials and scrolls, the recipes' names, the
+# window's words and the four tables, or (every switch off) reap a previous
 # import. Port-only, not native.
 # ================
 def add_craft_recipes(native, output, v1696_root=None):

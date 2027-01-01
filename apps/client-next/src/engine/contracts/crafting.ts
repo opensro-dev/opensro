@@ -3,10 +3,11 @@
 
 crafting.ts - crafting's commands and published state
 
-Port-only, later-native (v1.696, #4575), behind the server's SRO_CRAFTING and
-SRO_JOB_EQUIPMENT. The shard lists its recipes when the player enters; the
-player learns one from an NPC, or knows it from the start, and then crafts
-with materials from the bag, several pieces in a row.
+Port-only, later-native (v1.696, #4575), behind the server's SRO_CRAFTING,
+SRO_JOB_EQUIPMENT and SRO_FORTRESS_SIEGE_ENGINES. The shard lists its recipes
+when the player enters; the player learns one from an NPC or a scroll, or
+knows it from the start, and then crafts with materials from the bag, several
+pieces in a row.
 
 ===========================================================================
 */
@@ -48,7 +49,8 @@ CraftRecipe
 
 Name is the recipe's own, in English. Tab is the later client's page it
 stands on. Lessons is the gold each NPC asks for the
-recipe, by the NPC's codename.
+recipe, by the NPC's codename. Wait is the seconds before it can be crafted
+again; such a recipe makes one piece at a time.
 ================
 */
 export interface CraftRecipe {
@@ -58,6 +60,7 @@ export interface CraftRecipe {
 	readonly tab: number;
 	readonly level: number;
 	readonly seconds: number;
+	readonly wait?: number;
 	readonly materials: readonly CraftMaterials[];
 	readonly results: readonly CraftItem[];
 	readonly lessons: Readonly<Record<string, number>>;
@@ -90,10 +93,23 @@ export interface CraftBatch {
 
 /*
 ================
+CraftWait
+
+A recipe that cannot be crafted before endsAtMs (simulation time).
+================
+*/
+export interface CraftWait {
+	readonly recipe: number;
+	readonly endsAtMs: number;
+}
+
+/*
+================
 CraftState
 ================
 */
 export interface CraftState {
 	readonly learned: readonly number[];
+	readonly waits: readonly CraftWait[];
 	readonly batch: CraftBatch | null;
 }

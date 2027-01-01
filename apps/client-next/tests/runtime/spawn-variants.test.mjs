@@ -48,7 +48,7 @@ function cos( band, moving = false ) {
 	base.writeFloatLE( 100, scalar + 11 );
 	const parts = [ base, Buffer.from( [ 0, 3 ] ), str( "Pet" ), u32( 99 ) ];
 	if ( band === 3 || band === 4 ) parts.push( str( "Growth" ) );
-	if ( [ 2, 3, 4, 5, 6 ].includes( band ) ) {
+	if ( band !== 1 ) {
 		parts.push( str( "Owner" ) );
 		if ( band !== 6 ) {
 			parts.push( Buffer.from( [ 2 ] ) );
@@ -61,12 +61,12 @@ function cos( band, moving = false ) {
 	return Buffer.concat( parts );
 }
 test("COS name masks and all native sub-kind tails consume exact boundaries", () => {
-	for ( let band = 1; band <= 6; band++ ) {
+	for ( const band of [ 1, 2, 3, 4, 5, 6, 10, 11 ] ) {
 		for ( const moving of [ false, true ] ) {
 			const p = cos( band, moving ), e = decodeCharacterSpawn( p, "cos", 0x1c6 | (band << 11), true );
 			assert.equal( e.name, band === 3 || band === 4 ? "Growth" : "Pet" );
 			assert.equal( e.ownerGid, band === 1 ? undefined : 123 );
-			assert.equal( e.pvpState, [ 2, 3, 5 ].includes( band ) ? 3 : undefined );
+			assert.equal( e.pvpState, [ 2, 3, 5, 10, 11 ].includes( band ) ? 3 : undefined );
 			assert.equal( e.spawnDestination?.x, moving ? 100 : undefined );
 			assert.equal(
 				e.tidWord,

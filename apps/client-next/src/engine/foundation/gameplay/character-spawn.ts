@@ -11,6 +11,7 @@ class's tail: COS 854FA0 / 8554E0, monster 861B00, fortress structure
 */
 import { animationRate } from "../animation/animation-rate";
 import { sameCoordinateSpace } from "@/engine/foundation/world/world-space";
+import { siegeEngineBand } from "./cos-bands";
 import { isNameColorGuard, NAME_COLOR_COS } from "./name-color";
 import { decodeSpawnSkills, type SpawnSkillReference } from "./spawn-skills";
 import type { EntityState } from "@/engine/contracts/world";
@@ -118,7 +119,7 @@ export function decodeCharacterSpawn(
 	}
 	if ( kind === "cos" ) {
 		const band = tidWord >>> 11;
-		if ( [ 2, 3, 4, 5, 6 ].includes( band ) ) {
+		if ( [ 2, 3, 4, 5, 6 ].includes( band ) || siegeEngineBand( band ) ) {
 			if ( band === 3 || band === 4 ) name = str();
 			ownerName = str();
 			if ( band !== 6 ) {

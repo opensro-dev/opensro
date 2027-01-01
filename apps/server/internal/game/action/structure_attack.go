@@ -3,7 +3,8 @@
 
 structure_attack.go - who may strike a fortress structure, and when
 
-A structure answers to players alone. The reference server refuses a COS
+A structure answers to players, and to a siege engine's own prey
+(siege_engine.go, later-native). The reference server refuses a COS
 (a pet, a guild soldier, a ridden vehicle) every structure with 0x3045, war
 or peace, and the structure's own damage entry takes a hit only from a
 player's basic weapon attack (structureImpactRefused).
@@ -112,12 +113,13 @@ func (rt *Runtime) structureAttackRefusal(division string, attacker *enterworld.
 structureImpactRefused
 
 The hit rule at the damage planner: a structure takes damage only from a
-player's own basic attack, so a companion's, a creature's or a credited hit
+player's own basic attack or a siege engine, whose target its strike has
+checked already (siegeEngineRefusal), so another companion's, a creature's or a credited hit
 on one plans nothing, whichever lane brought it here.
 ================
 */
 func (rt *Runtime) structureImpactRefused(caster monsterImpactCaster, skill enterworld.SkillRow, target monster.Instance) bool {
-	if !target.Ref.Structure {
+	if !target.Ref.Structure || caster.siegeEngine {
 		return false
 	}
 	return caster.character == nil || !rt.basicAttackRow(caster.character, skill.ID)

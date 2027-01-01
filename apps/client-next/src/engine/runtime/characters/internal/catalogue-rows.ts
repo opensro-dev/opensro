@@ -31,7 +31,10 @@ admission; a manifest admitted later makes new rows with new facts.
 */
 export interface ClipFacts {
 	readonly names: ReadonlySet<string>;
-	// The base clip when the body lacks its role: stand, else its first clip.
+	// The base clip when the body lacks its role: stand, else its first clip. A
+	// body that walks but has no stand rests in its bind pose (""): the native
+	// client fades the walk out and starts nothing (8E7150), as on the two
+	// siege engines.
 	readonly fallback: string;
 	// 8E64F0's death from the down state 4: deathquick, else downdie, else death.
 	readonly quickDeath: string;
