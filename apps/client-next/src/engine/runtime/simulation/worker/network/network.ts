@@ -149,6 +149,8 @@ export function createNetwork(
 	let bytes = 0;
 	// Frames received on any link (received()); pings and pongs included.
 	let receivedFrames = 0;
+	// Frames sent on any link (sent()).
+	let sentFrames = 0;
 	// Inbound bytes received on any link (receivedBytes()), counted as
 	// they arrive: a frame still being reassembled moves this long
 	// before receivedFrames can.
@@ -272,6 +274,7 @@ export function createNetwork(
 			throw new Error( "Transport outbound backlog exceeded" );
 		}
 		link.send( encoded );
+		sentFrames++;
 		journal.note( NET_JOURNAL_OUT, frame.opcode, encoded.byteLength );
 	}
 	/*
@@ -798,6 +801,14 @@ export function createNetwork(
 		*/
 		received() {
 			return receivedFrames;
+		},
+		/*
+		================
+		sent
+		================
+		*/
+		sent() {
+			return sentFrames;
 		},
 		/*
 		================

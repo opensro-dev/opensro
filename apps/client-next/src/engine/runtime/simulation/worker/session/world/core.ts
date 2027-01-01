@@ -777,7 +777,7 @@ step
 Advances entities and gameplay, then publishes the changed gameplay state.
 ================
 		*/
-		step( now: number, advance = true ) {
+		step( now: number, advance = true, sentFrames = 0 ) {
 			if ( advance ) {
 				nameClock = now;
 				if ( nameTimer !== undefined && now >= nameTimer ) {
@@ -789,7 +789,7 @@ Advances entities and gameplay, then publishes the changed gameplay state.
 					nameTimer = now + 3000;
 				}
 				entities.step( now );
-				gameplay.step( now, entities.read( gameplay.localIdentity() ) );
+				gameplay.step( now, entities.read( gameplay.localIdentity() ), sentFrames );
 				// 6875F0 judges the hovered player or pet every tick; the verdicts
 				// follow party, PvP state and the attacked-name window as they change.
 				const hoverContext = nameContext();

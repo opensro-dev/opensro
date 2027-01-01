@@ -22,6 +22,11 @@ const HELD_PRESSES = 100;
 // The server's per-session budget (ratelimit.go), and the loot a key must still take.
 const SERVER_REQUESTS_PER_SECOND = 25;
 const LOOT_PER_SECOND = 15;
+const SERVER_BURST = 75;
+// A minute of hunting with an attack at every third press, about 11 a second.
+const FIGHT_MS = 60000;
+const ATTACK_EVERY = 3;
+const FIGHT_LOOT_PER_SECOND = 10;
 // How soon a picked item leaves the ground for a player near the server.
 const DESPAWN_MS = 15;
 // Two clicks of a fast hand.
@@ -109,6 +114,48 @@ test("a held key in a pile of loot stays inside the server's request budget", ()
 		assert.ok( rate < SERVER_REQUESTS_PER_SECOND, `${name}: ${rate} pickups a second` );
 		assert.ok( rate >= LOOT_PER_SECOND, `${name}: a pile is still taken fast, not ${rate} a second` );
 	}
+});
+
+/*
+================
+fightOverLoot
+
+Plays two keys of a hunting script for a while: the pickup key over a pile
+and an attack on the next monster at every third press. The
+server's own budget counts every request as it arrives.
+================
+*/
+function fightOverLoot() {
+	let budget = SERVER_BURST, now = 0, dropped = 0, pickups = 0, sent = 0;
+	const { local, item } = pickupFixture();
+	const game = createGameplay( frame => {
+		const pickup = frame.opcode === 0x72cd && frame.payload[1] === 2;
+		if ( budget < 1 ) dropped++;
+		else budget--;
+		sent++;
+		if ( pickup ) pickups++;
+	} );
+	game.bootstrap( { simulationProtocolVersion: 1 } );
+	game.seed( local );
+	for ( let press = 0; now < FIGHT_MS; press++, now += HELD_PRESS_MS ) {
+		budget = Math.min( SERVER_BURST, budget + HELD_PRESS_MS * SERVER_REQUESTS_PER_SECOND / 1000 );
+		game.step( now, local, sent );
+		const drop = { ...item, gid: 100 + press };
+		if ( game.command( { kind: "pickup", gid: drop.gid }, now, drop, local ) ) {
+			game.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 2, 0 ) }, now );
+		}
+		if ( press % ATTACK_EVERY !== 0 ) continue;
+		const wolf = { ...local, gid: 100000 + press, kind: /** @type {const} */ ("monster"), name: "wolf" };
+		game.command( { kind: "attack", gid: wolf.gid }, now, wolf, local );
+	}
+	game.dispose();
+	return { dropped, pickups: pickups / (FIGHT_MS / 1000) };
+}
+
+test("the pickup key leaves the budget the attacks beside it need", () => {
+	const { dropped, pickups } = fightOverLoot();
+	assert.equal( dropped, 0, "requests the server would have dropped" );
+	assert.ok( pickups >= FIGHT_LOOT_PER_SECOND, `the loot is still taken, not ${pickups} a second` );
 });
 
 test("move, despawn, replacement and scene lifecycle retire pickup intent", () => {

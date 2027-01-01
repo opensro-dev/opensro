@@ -8595,7 +8595,8 @@ Advance deadlines on the worker clock after queued packets commit and
 before take assembles the presentation snapshot.
 ================
 		*/
-		step( now: number, local?: EntityState ) {
+		step( now: number, local?: EntityState, sentFrames = 0 ) {
+			repeatPress.budget( now, sentFrames );
 			inventorySince = inventory.state().inventoryPending ? inventorySince ?? now : undefined;
 			movement.holdPrediction( movementDropped( now ) );
 			if ( arrowKeys.step( now, arrowMover( local ), arrowGate( now, local ) === "open" ) ) {
