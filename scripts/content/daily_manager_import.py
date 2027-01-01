@@ -29,7 +29,8 @@ From the pinned v1.696 archives it stages:
 	          greeting with End conversation
 	greeting  the chat rows' speech (SN_NPC_*_DAYMISSION_BS / _QS) into
 	          textquest.txt, the table the v1.150 client reads speech
-	          from, in the later client's English
+	          from, in the later client's English, without the sentences
+	          that offer its own dailies (UNPORTED_OFFER)
 	models    every Data file the kinds' .bsr closures name
 	stands    the client's own npcpos rows, renumbered to the tree's
 	          identities. Five managers have one (Jangan, Donwhang,
@@ -101,6 +102,10 @@ TEXT_SOURCES = ("textquest_queststring.txt", "textquest_speech&name.txt", "textq
 CHAT_CODE_COLUMN = 1
 CHAT_SPEECH_COLUMNS = (2, 3)
 NO_SPEECH = "xxx"
+# Where the later greeting starts to offer the client's own dailies:
+# skill points for levels 1-70, the Genie's Lamp from 71. Neither is
+# ported, so the greeting ends before it.
+UNPORTED_OFFER = " Level 1-70 players can take the regular Daily Quests"
 # npcpos: object id, region, x, y, z.
 NPCPOS_COLUMNS = 5
 
@@ -138,14 +143,25 @@ def speech_symbols(chat_rows, codes):
 
 
 # ================
+# without_unported_offer
+#
+# One speech row, each language cell cut before the offer of the later
+# client's own dailies.
+# ================
+def without_unported_offer(row):
+	return [cell.split(UNPORTED_OFFER)[0] for cell in row]
+
+
+# ================
 # merge_speech
 #
-# The tree's textquest with the managers' speech: absent keys appended,
+# The tree's textquest with the managers' speech, less the offer of quests
+# this layer does not port: absent keys appended,
 # a blank native row replaced by the later client's (blue.fill_text, the
 # tomb quests' merge). Returns the table and what to restore on reap.
 # ================
 def merge_speech(raw, later_texts, symbols):
-	by_key = {row[characters.TEXT_KEY_COLUMN]: row for rows in later_texts for row in rows
+	by_key = {row[characters.TEXT_KEY_COLUMN]: without_unported_offer(row) for rows in later_texts for row in rows
 		if len(row) > characters.TEXT_ENGLISH_COLUMN + 1}
 	missing = sorted(set(symbols) - set(by_key))
 	if missing:

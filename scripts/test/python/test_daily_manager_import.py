@@ -41,7 +41,10 @@ PLACED = {
 # A native stand and speech row the layer must leave as they are.
 NATIVE_STAND = ["2005", "25000", "1.0", "2.0", "3.0"]
 NATIVE_SPEECH = ["1", "SN_NPC_CH_POTION_BS", "k", "0", "0", "0", "0", "0", "Welcome.", "0", ""]
-GREETING = "The daily quest is a special type of mission."
+GREETING = "The daily quest is a special type of mission which can only be completed once per day."
+# The later client's own greeting goes on to offer dailies nobody ported.
+LATER_GREETING = (GREETING + " Level 1-70 players can take the regular Daily Quests and can acquire Skill Points as rewards."
+	"\nOn the other hand, Players who are level 71 and above can take the Genie\u2019s Lamp Quest and can receive various rewards.")
 MODEL = "npc\\npc\\westchinaetc_soldiereast1.bsr"
 
 
@@ -58,7 +61,7 @@ def write_later(later, speech=True):
 		kinds.append(row)
 		names.append(["1", "SN_" + code, code, "", "", "", "", "", "", code])
 		chat.append(["1", code, f"SN_{code}_BS", f"SN_{code}_QS"])
-		speeches += [later_fixtures.speech_row(2 * identity, f"SN_{code}_BS", GREETING),
+		speeches += [later_fixtures.speech_row(2 * identity, f"SN_{code}_BS", LATER_GREETING),
 			later_fixtures.speech_row(2 * identity + 1, f"SN_{code}_QS", "Come back tomorrow.")]
 	later_fixtures.write_sharded(later, "characterdata.txt", {"characterdata_40800.txt": kinds})
 	later_fixtures.write_sharded(later, "skilldata.txt", {"skilldata_40000.txt": []})
@@ -189,7 +192,9 @@ class DailyManagerImportTest(unittest.TestCase):
 			chat = {row[1] for row in daily.tables.table_rows((text / "npcchat.txt").read_bytes())}
 			self.assertEqual(chat, set(daily.KINDS))
 			speech = {row[1]: row for row in daily.tables.table_rows((text / "textquest.txt").read_bytes())}
-			self.assertEqual(speech["SN_NPC_WC_DAYMISSION_BS"][8], GREETING)
+			# No manager offers the skill-point dailies or the Genie's Lamp.
+			for code in daily.KINDS:
+				self.assertEqual({cell for cell in speech[f"SN_{code}_BS"][8:] if len(cell) > 1}, {GREETING}, code)
 			self.assertEqual(speech["SN_NPC_CH_POTION_BS"], NATIVE_SPEECH)
 			self.assertEqual(len(speech), 1 + 2 * len(daily.KINDS))
 
