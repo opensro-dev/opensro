@@ -410,6 +410,7 @@ func (w *commitWriter) run() {
 		w.applying = false
 		if ok {
 			w.lag.Add(w.now().Sub(next.queuedAt))
+			next.batch.release()
 			w.queue[0] = queuedCommit{}
 			w.queue = w.queue[1:]
 			w.applied++

@@ -327,7 +327,10 @@ func replaceGroundTx(tx *sql.Tx, scratch *jsonscratch.Scratch, divisions map[str
 }
 
 const (
-	upsertCharacterSQL = "INSERT INTO characters (division, id, name_lower, record) VALUES (?, ?, ?, ?) " +
+	// The cast lets a commit bind the record's bytes: bytes bind as a blob,
+	// and the cast turns one into the text it holds without copying it. A
+	// string passes through as it is.
+	upsertCharacterSQL = "INSERT INTO characters (division, id, name_lower, record) VALUES (?, ?, ?, CAST(? AS TEXT)) " +
 		"ON CONFLICT(division, id) DO UPDATE SET name_lower = excluded.name_lower, record = excluded.record"
 	upsertGroundSQL = "INSERT INTO ground_items (division, gid, record) VALUES (?, ?, ?) " +
 		"ON CONFLICT(division, gid) DO UPDATE SET record = excluded.record"

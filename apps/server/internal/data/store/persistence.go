@@ -416,6 +416,7 @@ func (s *Store) commitTxLocked(phases *commitPhaseDurations, rows *commitRowCoun
 		phases[commitPhaseSQLite] = s.mu.now().Sub(waited)
 	} else {
 		statements, committed, err := tx.apply(batchApply{db: s.db, statements: &s.commitStatements, now: s.mu.now, beforeCommit: s.beforeSQLiteCommit})
+		tx.release()
 		// The statements phase keeps its meaning: everything but encoding
 		// before the SQLite commit, now the recording plus the apply's run.
 		phases[commitPhaseStatements] = built + statements
@@ -702,14 +703,16 @@ tx.Exec's prepare again; on the real driver prepare-once took a
 ================
 */
 func (w *characterRowCommit) writeRow(division string, c *domain.Character, record []byte) error {
-	// string(record) is load-bearing: a []byte argument binds as a
-	// blob and the row reads back wrong (the same binding
-	// writeCharacterTx makes for the one-row doors). It also copies the
-	// borrowed encode buffer, so a recorded statement keeps its bytes.
-	args := []any{division, c.ID, strings.ToLower(c.Name), string(record)}
+	name := strings.ToLower(c.Name)
+	if batch, ok := w.tx.(*commitBatch); ok {
+		// Recorded for later, and the apply prepares it once. The encode
+		// buffer is borrowed, so the batch keeps its own copy.
+		_, err := batch.Exec(upsertCharacterSQL, division, c.ID, name, batch.keepRecord(record))
+		return err
+	}
+	args := []any{division, c.ID, name, record}
 	preparer, ok := w.tx.(sqlPreparer)
 	if !ok {
-		// Into a commitBatch: recorded, and the apply prepares it once.
 		_, err := w.tx.Exec(upsertCharacterSQL, args...)
 		return err
 	}

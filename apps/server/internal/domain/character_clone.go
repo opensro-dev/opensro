@@ -10,10 +10,7 @@ versus empty values because bootstrap uses absence to identify unseeded data.
 */
 package domain
 
-import (
-	"reflect"
-	"slices"
-)
+import "reflect"
 
 /*
 ================
@@ -322,7 +319,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 		// press reader reads rentals or a cargo row's children.
 		clone.ActiveCOS = cloneCOSCompanionActive(source.ActiveCOS)
 	} else {
-		clone.ActiveCOS = stagedChild(source.ActiveCOS, previousChild.ActiveCOS, CloneCOS)
+		clone.ActiveCOS = stagedCOS(source.ActiveCOS, previousChild.ActiveCOS)
 	}
 	clone.Mercenaries = stagedChild(source.Mercenaries, previousChild.Mercenaries, cloneCOSSet)
 	clone.CapturedCOS = stagedChild(source.CapturedCOS, previousChild.CapturedCOS, CloneCOS)
@@ -561,113 +558,6 @@ func cloneLinkedStorage(source *COSContainer) *COSContainer {
 	bag := *source
 	bag.Rows = cloneInventoryRows(source.Rows)
 	return &bag
-}
-
-/*
-================
-inventoryRowEqual
-
-One inventory row against another, in compiled code: exactly what
-reflect.DeepEqual answers for the two rows, without the walk. Every
-scalar field reads with ==, which is DeepEqual's own comparison for
-them, and MagicOptions keeps DeepEqual's nil-versus-empty rule. A row
-carrying a summoned creature or a linked storage on either side takes
-DeepEqual itself: those children are whole records of their own and
-are rare (a pet scroll, an open storage).
-
-TestStagedInventoryRowEqualityAgreesWithDeepEqual holds this against
-DeepEqual field by field, so a field added to InventoryRow and
-forgotten here fails a test, never a save. The staged clone's row
-share ran on DeepEqual alone; on a quiet record that walk was most
-of the clone's cost under the store's write lock (#5140).
-================
-*/
-func inventoryRowEqual(a, b *InventoryRow) bool {
-	if a.Summon != nil || b.Summon != nil || a.LinkedStorage != nil || b.LinkedStorage != nil {
-		return reflect.DeepEqual(*a, *b)
-	}
-	return a.RecordID == b.RecordID && a.Slot == b.Slot && a.RefObjID == b.RefObjID &&
-		a.TypeFlags == b.TypeFlags && a.Plus == b.Plus && a.Durability == b.Durability &&
-		a.StackCount == b.StackCount && a.Data == b.Data && a.ForgeBound == b.ForgeBound &&
-		a.EarnedBought == b.EarnedBought && a.CharacterBound == b.CharacterBound &&
-		a.RewardSale == b.RewardSale && a.AccountSupply == b.AccountSupply && a.WarehouseOwner == b.WarehouseOwner &&
-		a.RentExpiresUnix == b.RentExpiresUnix && a.Sockets == b.Sockets &&
-		a.TradeOwner == b.TradeOwner && a.Codename == b.Codename && a.VarianceBits == b.VarianceBits &&
-		(a.MagicOptions == nil) == (b.MagicOptions == nil) && slices.Equal(a.MagicOptions, b.MagicOptions)
-}
-
-/*
-================
-stagedInventoryRows
-
-The staged copy's inventory, shared row by row with the previous staged
-copy: a row the door did not touch keeps the previous copy's row (its
-summon and magic options already detached there), a touched row is
-cloned whole from the live one. stagedChild shares the slice only when
-nothing in it moved, and in play something almost always moved (a
-potion drunk, a drop picked up), so the slice-level share rarely fired
-and every stage re-cloned every row's children (#3164: inventory rows
-were 0.23 TB of the live clone bytes). Rows match by position, the
-order the slice-level share already required. With no previous copy
-every row is cloned, as cloneInventoryRows does.
-================
-*/
-func stagedInventoryRows(source, previous []InventoryRow) []InventoryRow {
-	if source == nil {
-		return nil
-	}
-	if len(source) == 0 {
-		// An empty bag stays empty, never the previous copy's nil:
-		// the persisted record distinguishes the two (a nil slice
-		// and an empty one encode differently), and the staged copy
-		// must claim exactly what the record holds or the commit
-		// path's section comparison can skip a write restart needs.
-		return []InventoryRow{}
-	}
-	// Defer the backing array until the first changed row. Equal prefix
-	// rows already belong to an immutable detached copy, even on a resize.
-	prefix := 0
-	for prefix < len(source) && prefix < len(previous) && inventoryRowEqual(&source[prefix], &previous[prefix]) {
-		prefix++
-	}
-	if prefix == len(source) && prefix == len(previous) {
-		return previous
-	}
-	clone := make([]InventoryRow, len(source))
-	copy(clone, previous[:prefix])
-	for index := prefix; index < len(source); index++ {
-		if index > prefix && index < len(previous) && inventoryRowEqual(&source[index], &previous[index]) {
-			clone[index] = previous[index]
-			continue
-		}
-		clone[index] = source[index]
-		clone[index].Summon = CloneCOS(source[index].Summon)
-		clone[index].MagicOptions = cloneSlice(source[index].MagicOptions)
-		clone[index].LinkedStorage = cloneLinkedStorage(source[index].LinkedStorage)
-	}
-	return clone
-}
-
-/*
-================
-stagedAvatarInventory
-
-The avatar bag under the same row-by-row share as the mission bag.
-================
-*/
-func stagedAvatarInventory(source, previous *AvatarInventory) *AvatarInventory {
-	if source == nil {
-		return nil
-	}
-	var previousRows []InventoryRow
-	if previous != nil {
-		previousRows = previous.Rows
-	}
-	return &AvatarInventory{
-		Capacity: source.Capacity,
-		Rows:     stagedInventoryRows(source.Rows, previousRows),
-		Spirit:   source.Spirit,
-	}
 }
 
 /*
