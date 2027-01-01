@@ -12,7 +12,7 @@ round's abnormal states (a poison or a wandering monster in the pause
 decides nothing) and inside the fight for the next warmup: one who fell
 or walked past the radius goes back to their own mark, so a death out
 there costs the round, never the match (the leash would otherwise
-forfeit them as they stand up); both sides down at once, or a 90 s
+forfeit them as they stand up); both sides down at once, or a 120 s
 round whose sides hold the same share of health, replays it. The duel
 revives its own fallen in place at any level, and the client shows them
 no rebirth box (owner, 2026-12-12).
@@ -21,8 +21,9 @@ with more wins takes it and a tie is a void draw. The verdict settles
 the Elo (platform/pvprating), shows for 10 s, then everyone stands up,
 is healed and goes back where they stood when the match began.
 
-After the first fight starts, a logout or leaving the fight past the
-leash (pvpduel_leash.go) forfeits. A failed start cannot settle Elo.
+After the first fight starts, a logout, a surrender
+(pvpduel_surrender.go) or leaving the fight past the leash
+(pvpduel_leash.go) forfeits. A failed start cannot settle Elo.
 
 ===========================================================================
 */

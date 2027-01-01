@@ -46,7 +46,7 @@ export const PVP_DUEL_COPY = {
 	UIIT_PORT_PVP_DUEL_RULE_WARMUP: "Warmup",
 	UIIT_PORT_PVP_DUEL_RULE_WARMUP_VALUE: "30 s",
 	UIIT_PORT_PVP_DUEL_RULE_TIME: "Round time",
-	UIIT_PORT_PVP_DUEL_RULE_TIME_VALUE: "90 s",
+	UIIT_PORT_PVP_DUEL_RULE_TIME_VALUE: "120 s",
 	UIIT_PORT_PVP_DUEL_RULE_TIMEOUT: "Timeout",
 	UIIT_PORT_PVP_DUEL_RULE_TIMEOUT_VALUE: "HP remaining %",
 	UIIT_PORT_PVP_DUEL_RULE_RADIUS: "Arena radius",
@@ -90,6 +90,9 @@ export const PVP_DUEL_COPY = {
 	UIIT_PORT_PVP_DUEL_RATINGS_UNCHANGED: "Ratings unchanged",
 	UIIT_PORT_PVP_DUEL_DRAW: "Draw - ratings unchanged",
 	UIIT_PORT_PVP_DUEL_RATING_DELTA: "Rating %s  (%s)",
+	// A fighter's surrender button, before and after its first press.
+	UIIT_PORT_PVP_DUEL_SURRENDER: "Surrender",
+	UIIT_PORT_PVP_DUEL_SURRENDER_CONFIRM: "Press again to give up",
 	// The spectator's leave button, and the queue pill.
 	UIIT_PORT_PVP_DUEL_STOP_WATCHING: "Stop watching",
 	UIIT_PORT_PVP_DUEL_FINDING: "Finding %s match  %s",

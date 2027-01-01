@@ -18,8 +18,8 @@ wins three (pvpduel_match.go), and goes home. The rating ledger
 Files: this one (state, switch, request door, status and board answers),
 pvpduel_queue.go (join, leave, queue upkeep, the ready check),
 pvpduel_match.go (phases, rounds, verdict, the trip home),
-pvpduel_leash.go (the 5 s return warning), pvpduel_relation.go (who may
-hit whom, deaths, escapes, logout, shutdown), pvpduel_spots.go.
+pvpduel_leash.go (the 5 s return warning, a push's edge),
+pvpduel_surrender.go (giving up), pvpduel_relation.go (who may hit whom, deaths, escapes, logout, shutdown), pvpduel_spots.go.
 
 Lock order: the division lock, then pvpDuelEvent.mu. Nothing calls back
 into the runtime while holding mu: the relation hooks take mu from the
@@ -65,7 +65,7 @@ const (
 	pvpDuelResetMs = 5_000
 	// pvpDuelRoundMaxMs ends a round that runs this long: the side with
 	// more of its health left wins it, a tie replays it.
-	pvpDuelRoundMaxMs = 90_000
+	pvpDuelRoundMaxMs = 120_000
 	// pvpDuelWinsNeeded rounds win the match.
 	pvpDuelWinsNeeded = 3
 	// pvpDuelRoundCap ends a match after this many rounds: more round
@@ -80,6 +80,9 @@ const (
 	// pvpDuelLeashGraceMs is how long a fighter may stay outside before
 	// their side forfeits.
 	pvpDuelLeashGraceMs = 5_000
+	// pvpDuelPushRadius is how far from the spot an opponent's hit can
+	// push a fighter: a metre inside the leash.
+	pvpDuelPushRadius = pvpDuelLeashRadius - 10
 	// pvpDuelUpkeepMs paces the queue's upkeep (busy, offline and party
 	// checks) and the matcher.
 	pvpDuelUpkeepMs = 1_000
@@ -94,7 +97,7 @@ const (
 	pvpDuelAskGapMs = 250
 	// pvpDuelCommands is the request door's command count (wire), for
 	// the pacing's key.
-	pvpDuelCommands = 8
+	pvpDuelCommands = 9
 	// pvpDuelRequestMin is the shortest request (the command byte);
 	// pvpDuelJoinLength and pvpDuelBoardLength the full join and board.
 	pvpDuelRequestMin  = 1
@@ -355,6 +358,8 @@ func (rt *Runtime) HandlePvpDuelRequest(division string, c *enterworld.Character
 		return rt.pvpDuelWatch(division, c, binary.LittleEndian.Uint32(payload[1:]))
 	case wire.PvpDuelUnwatch:
 		return rt.pvpDuelUnwatch(c)
+	case wire.PvpDuelSurrender:
+		return rt.pvpDuelSurrender(c)
 	}
 	return OpResult{DiagnosticRefusal: "pvp-duel-command"}
 }

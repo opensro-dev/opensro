@@ -6,7 +6,9 @@ pvpduel_leash.go - the ranked duel's leash: come back or forfeit
 Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). A standing fighter who
 leaves the fight's radius around the spot, or its world, is warned and
 has pvpDuelLeashGraceMs to come back; coming back clears the warning,
-staying out forfeits the match for their side. A teleport out (the
+staying out forfeits the match for their side. Only a fighter's own way
+leads out: an opponent's hit pushes nobody past the edge
+(pvpDuelPushEnd). A teleport out (the
 escape items are refused, pvpduel_relation.go) lands far outside and so
 forfeits after the same warning. The dead are not leashed: a death is a
 round lost wherever it happens, and the reset stands the fallen up back
@@ -19,9 +21,12 @@ logout hook having run (a lost session) forfeits at once.
 package action
 
 import (
+	"math"
+
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -99,4 +104,55 @@ func (rt *Runtime) pvpDuelLeashOne(match *pvpDuelMatch, f *pvpDuelFighter, c *en
 		return true
 	}
 	return false
+}
+
+/*
+================
+pvpDuelPushEnd
+
+Where a hit's push from one point to another ends for this character: a
+fighter stops at the push radius, and one who already stands past it
+stays. Anybody else goes the whole way.
+================
+*/
+func (rt *Runtime) pvpDuelPushEnd(victim *enterworld.Character, from, to simulation.Spawn) simulation.Spawn {
+	event := rt.pvpDuel
+	if event == nil {
+		return to
+	}
+	event.mu.Lock()
+	match, f := event.matchOf(victim)
+	event.mu.Unlock()
+	if f == nil {
+		return to
+	}
+	return pushEndInside(pvpDuelSpots[match.spot], from, to, pvpDuelPushRadius)
+}
+
+/*
+================
+pushEndInside
+
+The last point of the straight push that lies within radius of centre.
+It solves |start + share * push| = radius for the share of the push.
+================
+*/
+func pushEndInside(centre, from, to simulation.Spawn, radius float64) simulation.Spawn {
+	if simulation.WorldDistance2D(to, centre) <= radius {
+		return to
+	}
+	start := worldgeom.RegionXZ{RegionID: from.RegionID, X: from.X, Z: from.Z}
+	sx, sz := worldgeom.Delta(worldgeom.RegionXZ{RegionID: centre.RegionID, X: centre.X, Z: centre.Z}, start)
+	dx, dz := worldgeom.Delta(start, worldgeom.RegionXZ{RegionID: to.RegionID, X: to.X, Z: to.Z})
+	room := radius*radius - sx*sx - sz*sz
+	length := dx*dx + dz*dz
+	if room <= 0 || length == 0 {
+		return from
+	}
+	along := sx*dx + sz*dz
+	share := (math.Sqrt(along*along+length*room) - along) / length
+	end := from
+	end.X += dx * share
+	end.Z += dz * share
+	return simulation.NormalizeSpawnFrame(end)
 }

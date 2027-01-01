@@ -38,9 +38,9 @@ import (
 const (
 	// duelQueueTimeout bounds the wait from the join to the match.
 	duelQueueTimeout = 5 * time.Minute
-	// duelMatchTimeout bounds the match: nine rounds of 90 s at most,
+	// duelMatchTimeout bounds the match: nine rounds of 120 s at most,
 	// including the reset and countdown for each round.
-	duelMatchTimeout = 16 * time.Minute
+	duelMatchTimeout = 24 * time.Minute
 	// duelHomeTimeout bounds the trip home after the verdict.
 	duelHomeTimeout = 30 * time.Second
 	// duelAttackRepeat paces the attacks; the server paces the swings.

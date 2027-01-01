@@ -67,6 +67,8 @@ export const PVP_DUEL_BOARD = 4;
 export const PVP_DUEL_MATCHES = 5;
 export const PVP_DUEL_WATCH = 6;
 export const PVP_DUEL_UNWATCH = 7;
+// A fighter gives the match up; a shard older than it ignores the ask.
+export const PVP_DUEL_SURRENDER = 8;
 // The status ask's flag for the lobby word (event 7). The shard sends
 // the lobby only to askers that set it: a tab older than the lobby
 // refuses the unknown event kind, which ends its session.
@@ -353,7 +355,8 @@ export type PvpDuelCommand = Extract<
 			| "pvp-duel-board"
 			| "pvp-duel-matches"
 			| "pvp-duel-watch"
-			| "pvp-duel-unwatch";
+			| "pvp-duel-unwatch"
+			| "pvp-duel-surrender";
 	}
 >;
 
@@ -371,6 +374,7 @@ export function pvpDuelCommandBody( command: PvpDuelCommand ): Uint8Array {
 	if ( command.kind === "pvp-duel-matches" ) return pvpDuelRequest( PVP_DUEL_MATCHES, 0, command.page );
 	if ( command.kind === "pvp-duel-watch" ) return pvpDuelWatchRequest( command.id );
 	if ( command.kind === "pvp-duel-unwatch" ) return pvpDuelRequest( PVP_DUEL_UNWATCH );
+	if ( command.kind === "pvp-duel-surrender" ) return pvpDuelRequest( PVP_DUEL_SURRENDER );
 	return pvpDuelRequest( PVP_DUEL_STATUS );
 }
 
