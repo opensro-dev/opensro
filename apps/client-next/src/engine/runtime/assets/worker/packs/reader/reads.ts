@@ -14,7 +14,7 @@ so the installer never shows on a loading screen.
 */
 
 import { assetFailure } from "@/engine/foundation/assets/asset-recovery";
-import { gunzipBytes } from "@/engine/foundation/assets/read-bytes";
+import { gunzipBytes, gzipSize } from "@/engine/foundation/assets/read-bytes";
 import { textureVariantPath } from "@/engine/foundation/assets/texture-variants";
 import type { PackBytes, PackEntry, PackIndex } from "../internal/pack-contract";
 import { hdServed } from "./hd-set";
@@ -122,7 +122,7 @@ async function verifiedBytes( state: PacksState, url: URL, limit: number, signal
 		state.persistent.enqueue( url.origin, entry.sha256, bytes );
 	}
 	assertLive( state, signal );
-	const result = target.gzip ? await gunzipBytes( bytes, limit, true ) : bytes;
+	const result = target.gzip ? await gunzipBytes( bytes, limit, gzipSize( bytes ) ) : bytes;
 	assertLive( state, signal );
 	return result;
 }
