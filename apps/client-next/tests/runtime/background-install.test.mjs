@@ -468,6 +468,21 @@ test("too little room under the quota pauses; more room resumes and the estimate
 	installer.dispose();
 });
 
+test("a hidden quota is no reason to wait, however much is stored", async () => {
+	const stored = { usage: 2 ** 32, quota: null, persisted: true };
+	const installer = createBackgroundInstaller(
+		fakeSource( wholeGameList() ),
+		async () => {},
+		WHOLE_GAME_OPTIONS( fakeEnvironment( { storage: stored } ) )
+	);
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settleRest( installer );
+	assert.equal( installer.stats().installed, 5 );
+	assert.deepEqual( installer.stats().storage, stored );
+	installer.dispose();
+});
+
 test("a full store ends the whole-game pass; the essentials never ask, and turning the row on tries again", async () => {
 	const full = new Set( [ "/assets/world/d.dds" ] ), source = fakeSource( wholeGameList(), { full } );
 	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );

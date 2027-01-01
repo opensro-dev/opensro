@@ -432,6 +432,15 @@ test("the whole-game row's status line: progress, pause reasons and storage (#39
 		} ) ),
 		" The whole game is on this device · 3.0 GB of 10.0 GB stored · Kept between visits"
 	);
+	// A hidden quota is not told as if it were the room.
+	assert.equal(
+		installStatusText( status( {
+			phase: "complete",
+			installed: 10,
+			storage: { usage: 3 * (1 << 30), quota: null, persisted: true }
+		} ) ),
+		" The whole game is on this device · 3.0 GB stored · Kept between visits"
+	);
 	// Storage the browser may clear says so.
 	assert.equal(
 		installStatusText( status( {

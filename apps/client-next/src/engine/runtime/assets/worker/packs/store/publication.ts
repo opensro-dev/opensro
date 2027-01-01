@@ -38,6 +38,9 @@ const MAX_QUEUED_BYTES = 32 << 20;
 // A put refused for quota evicts this fraction of the inventory (at least
 // one entry) before it is tried once more.
 const QUOTA_EVICTION_DIVISOR = 4;
+// Where the quota is hidden this much is enough: each visit meets the limit
+// anew, and a quarter would be fetched again on every one.
+const HIDDEN_QUOTA_EVICTION_BYTES = 16 << 20;
 const STORED_CONTENT_TYPE = "application/octet-stream";
 
 /*
@@ -256,6 +259,21 @@ function storedResponse( bytes: Bytes ) {
 
 /*
 ================
+learnCeiling
+
+Where the browser hides its quota, a refusal is the only word on it: what
+the store holds once room is made is its budget from there on. Without it
+the store would fill up and evict again and again.
+================
+*/
+function learnCeiling( state: StoreState ) {
+	if ( !state.quotaHidden ) return;
+	state.ceiling = state.inventory.total;
+	state.budget = Math.min( state.budget, state.ceiling );
+}
+
+/*
+================
 freeQuota
 
 Space after a quota refusal. The legacy cache goes before any current
@@ -269,11 +287,13 @@ async function freeQuota( state: StoreState, shards: Shards ) {
 		await admit( state.admission, deleteLegacy );
 		return true;
 	}
-	const count = Math.max( 1, Math.ceil( state.inventory.entries!.size / QUOTA_EVICTION_DIVISOR ) );
-	for ( let i = 0; i < count; i++ ) {
-		if ( !await evict( state, shards ) ) return i > 0;
-	}
-	return true;
+	const inventory = state.inventory, held = inventory.total;
+	const count = Math.max( 1, Math.ceil( inventory.entries!.size / QUOTA_EVICTION_DIVISOR ) );
+	const enough = state.quotaHidden ? HIDDEN_QUOTA_EVICTION_BYTES : Infinity;
+	let evicted = 0;
+	while ( evicted < count && held - inventory.total < enough && await evict( state, shards ) ) evicted++;
+	learnCeiling( state );
+	return evicted > 0;
 }
 
 /*

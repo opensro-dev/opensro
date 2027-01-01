@@ -64,6 +64,10 @@ export type StoreState = {
 	pending: Map<string, Promise<void>>;
 	queuedBytes: number;
 	removals: Map<string, Promise<void>>;
+	// Whether the browser hides its quota, and the most the store may hold
+	// there since a put was refused (store/publication.ts learnCeiling).
+	quotaHidden: boolean;
+	ceiling: number;
 	// Set once the origin's quota cannot hold a pack (store/publication.ts).
 	writesStopped: boolean;
 	counters: StoreCounters;
@@ -83,6 +87,8 @@ export function createStoreState( budgetOf: ( quota: number | undefined ) => num
 		budget: MIN_BUDGET_BYTES,
 		estimatedAt: -Infinity,
 		budgetRead: false,
+		quotaHidden: false,
+		ceiling: Infinity,
 		admission: createAdmission(),
 		inventory: createInventory(),
 		opened: null,
