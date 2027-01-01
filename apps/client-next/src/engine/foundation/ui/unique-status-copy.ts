@@ -25,9 +25,10 @@ export const UNIQUE_STATUS_COPY = {
 	// An empty list.
 	UIIT_PORT_UNIQUE_STATUS_EMPTY: "No unique states yet - the shard's feed may be off.",
 	UIIT_PORT_UNIQUE_STATUS_EMPTY_TAB: "Nothing on this tab.",
-	// The three notify toggles.
+	// The four notify toggles.
 	UIIT_PORT_UNIQUE_STATUS_SPAWNS: "When it appears",
 	UIIT_PORT_UNIQUE_STATUS_DEATHS: "Also when it dies",
+	UIIT_PORT_UNIQUE_STATUS_SOUND: "Play a sound",
 	UIIT_PORT_UNIQUE_STATUS_BROWSER: "Browser notifications",
 	// The same toggle while the browser lets no notice through.
 	UIIT_PORT_UNIQUE_STATUS_BROWSER_BLOCKED: "Browser notifications: blocked. Allow them in this site's settings.",

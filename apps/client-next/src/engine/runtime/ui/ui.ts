@@ -6214,11 +6214,11 @@ export function createUi( ports: UiPorts ) {
 			uniqueRankHud.close();
 			dirty = true;
 		} else if ( id.startsWith( "unique-status-" ) ) {
-			// Port-only (#3531): the window's clicks; the page keeps the
-			// two platform calls a Save can ask for.
+			// Port-only (#3531): the window's clicks, and what a Save asks for.
 			const action = uniqueStatusHud.click( id );
 			if ( action ) {
 				if ( action.save ) extensions.saveUniqueNotify?.( uniqueStatusHud.character(), action.save );
+				if ( action.playSound ) sound( "quest" );
 				if ( action.askPermission ) askBrowserUnique( hudCopy, () => void (dirty = true) );
 				dirty = true;
 			}
@@ -11840,9 +11840,8 @@ export function createUi( ports: UiPorts ) {
 				// Port-only (#3531): the Unique Status alerts. The notify
 				// list belongs to the character in the world; a marked
 				// unique's spawn (and death, when allowed) raises the
-				// in-game line and, once the player allowed it on Save,
-				// the browser's notification. (The panel itself follows
-				// the menu's gating, like the Event Calendar's.)
+				// in-game line and what the saved list allows: a sound, the
+				// browser's notification. (The menu gates the panel.)
 				uniqueStatusHud.attach( next.session?.character ?? "" );
 				const alertFlips = uniqueStatusHud.reconcile(
 					next.gameplay?.uniqueStatus,
@@ -11856,6 +11855,7 @@ export function createUi( ports: UiPorts ) {
 					notifyBrowserUnique( flip, uniqueStatusHud.savedSettings().browser );
 					dirty = true;
 				}
+				if ( alertFlips.length && uniqueStatusHud.savedSettings().sound ) sound( "quest" );
 			}
 			// Port-only (#3532): the calendar fetches only while its panel is open.
 			eventCalendar.frame( apiBase, Date.now(), panel === "Event Calendar" );
