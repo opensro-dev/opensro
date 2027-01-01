@@ -253,7 +253,8 @@ export function createWorldAtmosphere( ports: AtmospherePorts ) {
 		================
 		flares
 
-		The frame's lens flares, or undefined when none show.
+		The frame's lens flares, or undefined when none show or one of their
+		textures has no draw.
 		================
 		*/
 		flares( frame: AtmosphereFrame, environment: Float32Array, dt: number, textures: ImageCommands ) {
@@ -261,7 +262,8 @@ export function createWorldAtmosphere( ports: AtmospherePorts ) {
 			const width = frame.viewportWidth, height = frame.viewportHeight;
 			const uniforms = flareUniforms( frame.camera, environment[ENV_TIME_OF_DAY]!, width, height, dt );
 			if ( uniforms[FLARE_VISIBLE] !== 1 ) return undefined;
-			return { uniforms, textures: frame.scene!.flareTextures!.map( path => images.draw( textures, path )! ) };
+			const draws = frame.scene!.flareTextures!.map( path => images.draw( textures, path ) );
+			return draws.every( draw => draw !== undefined ) ? { uniforms, textures: draws } : undefined;
 		},
 		/*
 		================

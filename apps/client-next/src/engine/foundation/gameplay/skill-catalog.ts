@@ -179,7 +179,10 @@ export function skillCatalog( value: unknown ): readonly SkillMetadata[] {
 		}
 		return value;
 	}
-	function requirements( value: unknown, count: number ): Requirement[] {
+	// Most of the 31,000 rows ask for nothing: equal lists are one list, in
+	// every thread the catalogue is posted to (#4545).
+	const lists = new Map<string, readonly Requirement[]>();
+	function requirements( value: unknown, count: number ): readonly Requirement[] {
 		if ( !Array.isArray( value ) || value.length !== count ) {
 			throw Error(
 				`Invalid skill requirements: expected ${count} entries, received ${
@@ -187,7 +190,12 @@ export function skillCatalog( value: unknown ): readonly SkillMetadata[] {
 				}`
 			);
 		}
-		return value.map( r => ({ ID: uint( r.ID ), Level: uint( r.Level, 255 ) }) );
+		const list = value.map( r => ({ ID: uint( r.ID ), Level: uint( r.Level, 255 ) }) );
+		const content = list.map( r => r.ID + ":" + r.Level ).join( "," );
+		const known = lists.get( content );
+		if ( known ) return known;
+		lists.set( content, list );
+		return list;
 	}
 	const result: SkillMetadata[] = [];
 	for ( const raw of source ) {

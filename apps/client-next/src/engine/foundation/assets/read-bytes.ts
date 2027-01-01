@@ -11,6 +11,9 @@ caller owns cancellation and the returned bytes.
 
 import { viewOf } from "@/engine/foundation/binary/byte-view";
 
+// A gzip member ends with its decoded size (RFC 1952 ISIZE).
+const GZIP_SIZE_BYTES = 4;
+
 /*
 ================
 isResponseByteLimitError
@@ -126,18 +129,32 @@ export async function readBytes(
 
 /*
 ================
+gzipSize
+
+The decoded size a single-member gzip names in its little-endian trailer.
+The reader's limit still governs allocation, and DecompressionStream
+verifies the size and the CRC.
+================
+*/
+export function gzipSize( bytes: Uint8Array<ArrayBuffer> ): number {
+	return viewOf( bytes ).getUint32( bytes.length - GZIP_SIZE_BYTES, true );
+}
+
+/*
+================
 gunzipBytes
 
 Inflates gzip bytes already in memory, bounded by limit. The bytes enter the
 DecompressionStream as one chunk: wrapping them in a Blob first registers
 and copies them through the browser's blob registry (1 s of worker time in
-a 17 s streaming trace). The input is read, never detached.
+a 17 s streaming trace). The input is read, never detached. With its exact
+size known the output is written once, not joined from its pieces.
 ================
 */
 export function gunzipBytes(
 	bytes: Uint8Array<ArrayBuffer>,
 	limit: number,
-	singleMember = false
+	exactSize?: number
 ): Promise<Uint8Array<ArrayBuffer>> {
 	const source = new ReadableStream<BufferSource>( {
 		/*
@@ -150,8 +167,5 @@ export function gunzipBytes(
 			controller.close();
 		}
 	} );
-	// Single-member gzip has a little-endian ISIZE trailer. The limit
-	// still governs allocation and DecompressionStream verifies the CRC.
-	const exactSize = singleMember ? viewOf( bytes ).getUint32( bytes.length - 4, true ) : undefined;
 	return readBytes( source.pipeThrough( new DecompressionStream( "gzip" ) ), limit, { exactSize } );
 }

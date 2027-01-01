@@ -20,7 +20,7 @@ the loads these reads serve.
 ===========================================================================
 */
 
-import { gunzipBytes, readBytes } from "@/engine/foundation/assets/read-bytes";
+import { gunzipBytes, gzipSize, readBytes } from "@/engine/foundation/assets/read-bytes";
 import { assetFailure, transientAssetFailure } from "@/engine/foundation/assets/asset-recovery";
 import type { createPackMirror } from "@/engine/foundation/assets/pack-mirror";
 import type { ByteRange, DownloadMeter } from "./internal/loader-contract";
@@ -243,7 +243,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		}
 		if ( compressed.length !== size ) return null;
 		try {
-			const bytes = await gunzipBytes( compressed, limit, true );
+			const bytes = await gunzipBytes( compressed, limit, gzipSize( compressed ) );
 			signal.throwIfAborted();
 			observe( tag );
 			return bytes;
