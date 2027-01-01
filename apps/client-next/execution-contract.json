@@ -5629,6 +5629,11 @@
 			"functions": [ "has" ]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [ "run" ]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/party-board-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"functions": [

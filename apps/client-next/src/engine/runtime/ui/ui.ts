@@ -2388,6 +2388,8 @@ export function createUi( ports: UiPorts ) {
 	} );
 	const minimapHud = createMinimapHud( {
 		draw: hudDraw,
+		fitLabel: ( frame, node, room, values ) => frameDraw.labelFit( frame, { node, room, values } ),
+		drawFittedLabel: ( frame, fit ) => frameDraw.drawLabelFit( frame, fit ),
 		minimapResources,
 		experimental,
 		mapHud,

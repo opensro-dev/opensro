@@ -230,6 +230,20 @@ export interface UiFrame {
 
 /*
 ================
+LabelFit
+
+The lines fittedLabel lays, their face and the room and node they keep.
+================
+*/
+export interface LabelFit {
+	node: AuthoredControl;
+	room: UiRect;
+	fontIndex: number;
+	lines: readonly string[];
+}
+
+/*
+================
 UiAuthoredFrame
 
 The frame the authored widgets (authored.ts) draw into: the whole text

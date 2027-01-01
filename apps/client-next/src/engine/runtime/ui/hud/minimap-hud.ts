@@ -47,8 +47,7 @@ import {
 } from "@/engine/foundation/ui/hud-readouts";
 import { minimapZoomTarget, advanceMinimapZoom } from "@/engine/foundation/ui/minimap-zoom";
 import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
-import type { UiAuthoredFrame } from "../frame/frame-contract";
-import { drawLabelFit, labelFit } from "../frame/label-fit";
+import type { LabelFit, UiAuthoredFrame } from "../frame/frame-contract";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
@@ -129,6 +128,13 @@ MinimapHudDeps
 */
 export interface MinimapHudDeps {
 	draw: ReturnType<typeof createHudDraw>;
+	fitLabel(
+		frame: UiAuthoredFrame,
+		node: AuthoredControl,
+		room: UiRect,
+		values: readonly string[]
+	): LabelFit | undefined;
+	drawFittedLabel( frame: UiAuthoredFrame, fit: LabelFit ): void;
 	skin: { v1696(): boolean; };
 	v1696: { hud(): V1696HudData | null; };
 	minimapResources: {
@@ -151,7 +157,7 @@ createMinimapHud
 */
 export function createMinimapHud( deps: MinimapHudDeps ) {
 	const { authoredImage, authoredText, authoredButton, rect } = deps.draw;
-	const { minimapResources, experimental, mapHud, ROOT } = deps;
+	const { minimapResources, experimental, mapHud, ROOT, fitLabel, drawFittedLabel } = deps;
 	const motion = createMinimapMotion();
 	// The published marker stem and the native character sign, spelled once:
 	// built per marker per frame, they were most of the HUD's garbage after
@@ -377,15 +383,14 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 	function drawAreaName( drawFrame: UiAuthoredFrame, node: AuthoredControl, mx: number, my: number, name: string ) {
 		const room = authoredRect( node, mx, my ), [x, y, width, height] = room;
 		const wide = drawFrame.text.run( name, 0, node.fontIndex ).width > width;
-		const fit = wide &&
-			labelFit( drawFrame, { node: { ...node, fontIndex: NARROW_FONT_INDEX }, room, values: [ name ] } );
+		const fit = wide && fitLabel( drawFrame, { ...node, fontIndex: NARROW_FONT_INDEX }, room, [ name ] );
 		if ( !fit ) {
 			authoredText( drawFrame, node, mx, my, name );
 			return;
 		}
 		const top = y + (height - fit.lines.length * NAME_LINE_PITCH) / HALF_DIVISOR;
 		fit.lines.forEach( ( line, index ) =>
-			drawLabelFit( drawFrame, {
+			drawFittedLabel( drawFrame, {
 				...fit,
 				lines: [ line ],
 				room: [ x, top + index * NAME_LINE_PITCH, width, NAME_LINE_PITCH ]
