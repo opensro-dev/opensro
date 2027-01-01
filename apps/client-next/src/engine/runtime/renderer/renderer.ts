@@ -371,7 +371,7 @@ export function createRenderer(
 	// each frame; its glyphs stay resident while such a scene is.
 	let damageRows: readonly import("@/engine/contracts/damage-text").DamageText[] = [];
 	const damageTextures = damageTextAssets();
-	const world = createWorldRenderer( undefined, readPickAlpha, random, sound ),
+	const world = createWorldRenderer( undefined, readPickAlpha, random, sound, phone ),
 		characters = createCharacters( random );
 	// Stale-draw release stacks cost an Error per released draw: a probe only.
 	const releaseStacks = diagnostics.drawReleaseStacks === true;

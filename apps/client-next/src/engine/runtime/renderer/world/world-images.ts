@@ -10,6 +10,12 @@ per-frame lookups (footprints, decal, flares, weather) allocate nothing.
 The owner accounts every resident texture's bytes against the world
 residency budget (world-scenes.ts reads bytes()).
 
+A phone has no memory to hold every texture twice (#4545), so there
+(spendPixels) a texture gives up its pixels once its image draw exists and
+keeps its size and the picking mask made before. A spent path is asked for
+again only when something new needs it: another image draw, a mask nobody
+made yet, or a new device.
+
 ===========================================================================
 */
 import type { WorldTexture } from "@/engine/contracts/texture";
@@ -34,35 +40,118 @@ export function closeTexture( image: WorldTexture ) {
 
 /*
 ================
+WorldImage
+
+One resident texture: its accounted bytes, its pixels until they are spent,
+and its picking mask once made.
+================
+*/
+type WorldImage = { readonly size: number; source: WorldTexture | null; mask?: PickAlpha; };
+
+/*
+================
 createWorldImages
 
 readAlpha reads a bitmap's alpha back for picking; without it a bitmap
-keeps the mask its worker decoded, or none.
+keeps the mask its worker decoded, or none. spendPixels releases a
+texture's pixels once it is on the GPU.
 ================
 */
-export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlpha ) {
-	const images = new Map<string, { source: WorldTexture; }>(), draws = new Map<string, ImageDraw>();
-	const alphaMasks = new WeakMap<WorldTexture, PickAlpha>();
+export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlpha, spendPixels = false ) {
+	const images = new Map<string, WorldImage>(), draws = new Map<string, ImageDraw>();
 	let bytes = 0;
+
+	/*
+	================
+	sourceOf
+
+	A path's pixels, while they are held.
+	================
+	*/
+	function sourceOf( path: string ): WorldTexture | undefined {
+		return images.get( path )?.source ?? undefined;
+	}
+
+	/*
+	================
+	spend
+
+	The pixels of paths are on the GPU: a phone releases them here.
+	================
+	*/
+	function spend( paths: readonly string[] ) {
+		if ( !spendPixels ) return;
+		for ( const path of paths ) {
+			const image = images.get( path );
+			if ( !image?.source ) continue;
+			closeTexture( image.source );
+			image.source = null;
+		}
+	}
+
+	/*
+	================
+	drop
+
+	Forgets a path's texture and its bytes.
+	================
+	*/
+	function drop( path: string ) {
+		const image = images.get( path );
+		if ( !image ) return;
+		bytes -= image.size;
+		if ( image.source ) closeTexture( image.source );
+		images.delete( path );
+	}
 
 	/*
 	================
 	cached
 
-	The image draw at key, or one made by upload.
+	The image draw at path, or one made from its pixels; undefined while
+	neither is resident.
 	================
 	*/
-	function cached( key: string, textures: ImageCommands, source: WorldTexture, flat: boolean ): ImageDraw {
-		let draw = draws.get( key );
-		if ( draw ) return draw;
+	function cached( path: string, textures: ImageCommands, flat: boolean ): ImageDraw | undefined {
+		let draw = draws.get( path );
+		const source = sourceOf( path );
+		if ( draw || !source ) return draw;
 		draw = flat ? textures.upload( source, [ source ], false ) : textures.upload( source );
-		draws.set( key, draw );
+		draws.set( path, draw );
+		spend( [ path ] );
 		return draw;
 	}
 
+	/*
+	================
+	has
+
+	Whether path can be drawn on its own: its pixels or its image draw.
+	================
+	*/
+	function has( path: string ): boolean {
+		return !!sourceOf( path ) || images.has( path ) && draws.has( path );
+	}
+
 	return {
-		has: ( path: string ) => images.has( path ),
-		source: ( path: string ): WorldTexture | undefined => images.get( path )?.source,
+		has,
+		holdsPixels: ( path: string ) => !!sourceOf( path ),
+		/*
+		================
+		lacking
+
+		The paths of a group's ordered frames it cannot be admitted without:
+		those whose pixels its image draw, or the mask picking reads
+		(masked), still has to be made from.
+		================
+		*/
+		lacking( paths: readonly string[], masked: boolean ): readonly string[] {
+			const drawn = draws.has( imageDrawKey( paths ) );
+			return paths.filter( path => {
+				const image = images.get( path );
+				return !image?.source && !(image && drawn && (!masked || image.mask));
+			} );
+		},
 		drawOf: ( key: string ): ImageDraw | undefined => draws.get( key ),
 		bytes: () => bytes,
 		/*
@@ -74,8 +163,7 @@ export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlp
 		================
 		*/
 		flatDraw( textures: ImageCommands, path: string ): ImageDraw | undefined {
-			const source = images.get( path )?.source;
-			return source ? cached( path, textures, source, true ) : undefined;
+			return cached( path, textures, true );
 		},
 		/*
 		================
@@ -85,51 +173,55 @@ export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlp
 		================
 		*/
 		draw( textures: ImageCommands, path: string ): ImageDraw | undefined {
-			const source = images.get( path )?.source;
-			return source ? cached( path, textures, source, false ) : undefined;
+			return cached( path, textures, false );
 		},
 		/*
 		================
 		framesDraw
 
-		The image draw of a group's ordered frames, every one resident.
+		The image draw of a group's ordered frames, none of them lacking.
 		================
 		*/
 		framesDraw( textures: ImageCommands, paths: readonly string[] ): ImageDraw | undefined {
 			if ( !paths.length ) return undefined;
 			const key = imageDrawKey( paths );
 			let draw = draws.get( key );
-			if ( draw ) return draw;
-			const frames = paths.map( path => images.get( path )!.source );
-			draw = textures.upload( frames[0]!, frames );
-			draws.set( key, draw );
+			if ( !draw ) {
+				const frames = paths.map( path => images.get( path )!.source! );
+				draw = textures.upload( frames[0]!, frames );
+				draws.set( key, draw );
+			}
+			spend( paths );
 			return draw;
 		},
 		/*
 		================
 		pickMask
 
-		A resident texture's picking mask, made once: a native texture decodes
-		its first level, a bitmap is read back (readAlpha).
+		A resident path's picking mask, made once: a native texture decodes
+		its first level, a bitmap is read back (readAlpha). Undefined while
+		the path holds neither a mask nor pixels.
 		================
 		*/
-		pickMask( texture: WorldTexture ): PickAlpha {
-			let alpha = alphaMasks.get( texture );
-			if ( alpha ) return alpha;
-			if ( "kind" in texture ) alpha = nativePickAlpha( texture );
-			else if ( readAlpha ) alpha = readAlpha( texture );
+		pickMask( path: string ): PickAlpha | undefined {
+			const image = images.get( path ), texture = image?.source;
+			if ( !image || image.mask || !texture ) return image?.mask;
+			if ( "kind" in texture ) image.mask = nativePickAlpha( texture );
+			else if ( readAlpha ) image.mask = readAlpha( texture );
 			else throw new Error( "Missing picking readback capability" );
-			alphaMasks.set( texture, alpha );
-			return alpha;
+			return image.mask;
 		},
 		/*
 		================
 		canPick
 
-		Whether a texture's mask can be made now (native, or readAlpha).
+		Whether path has a mask or one can be made now (native, or readAlpha).
 		================
 		*/
-		canPick: ( texture: WorldTexture ) => "kind" in texture || !!readAlpha,
+		canPick( path: string ): boolean {
+			const image = images.get( path ), texture = image?.source;
+			return !!image?.mask || !!texture && ("kind" in texture || !!readAlpha);
+		},
 		/*
 		================
 		sizeOf
@@ -142,16 +234,19 @@ export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlp
 		================
 		add
 
-		Admits a decoded texture at path with its accounted bytes; a mask
-		decoded with it spares the main-thread readback.
+		Admits a decoded texture at path with its accounted bytes, over the
+		spent one it was asked for again; a mask decoded with it spares the
+		main-thread readback.
 		================
 		*/
 		add( path: string, image: WorldTexture, size: number, alpha?: PickAlpha ) {
+			const made = images.get( path )?.mask;
+			const decoded = !("kind" in image) && validPickAlpha( alpha, image.width, image.height ) ?
+				alpha :
+				undefined;
+			drop( path );
 			bytes += size;
-			images.set( path, { source: image } );
-			if ( !("kind" in image) && validPickAlpha( alpha, image.width, image.height ) ) {
-				alphaMasks.set( image, alpha );
-			}
+			images.set( path, { source: image, size, mask: made ?? decoded } );
 		},
 		/*
 		================
@@ -167,22 +262,19 @@ export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlp
 				textures.release( draw );
 				draws.delete( key );
 			}
-			for ( const [path, image] of images ) {
-				if ( usedPaths.has( path ) ) continue;
-				bytes -= image.source.width * image.source.height * BYTES_PER_PIXEL;
-				closeTexture( image.source );
-				images.delete( path );
-			}
+			for ( const path of images.keys() ) if ( !usedPaths.has( path ) ) drop( path );
 		},
 		/*
 		================
 		invalidate
 
-		The device is gone: its image draws with it; the pixels stay.
+		The device is gone: its image draws with it. Held pixels stay; a
+		spent texture has none, so it is forgotten and asked for again.
 		================
 		*/
 		invalidate() {
 			draws.clear();
+			for ( const [path, image] of images ) if ( !image.source ) drop( path );
 		},
 		/*
 		================
@@ -192,9 +284,7 @@ export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlp
 		dispose( textures: ImageCommands | null ) {
 			for ( const draw of draws.values() ) textures?.release( draw );
 			draws.clear();
-			for ( const image of images.values() ) closeTexture( image.source );
-			images.clear();
-			bytes = 0;
+			for ( const path of images.keys() ) drop( path );
 		}
 	};
 }

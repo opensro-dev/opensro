@@ -29,7 +29,7 @@ import { closeTexture, type WorldImages } from "./world-images";
 import type { WorldScenes } from "./world-scenes";
 import { instanceSelection, type WorldSelections } from "./world-selections";
 import { createAdmissionIndex } from "./world-admission-index";
-import { warmPicking } from "./world-pick-warm";
+import { picksAlpha, warmPicking } from "./world-pick-warm";
 import { selectionDemand } from "./world-selection-demand";
 import { createCrossingFloor, createLoadingSlice } from "./world-loading-slice";
 
@@ -92,8 +92,10 @@ export function createWorldAdmission( ports: AdmissionPorts ) {
 	================
 	*/
 	function missingPaths( group: WorldGroup ): Set<string> {
-		const wanted = [ ...texturePaths( group ), ports.scenes.stageOf( group ) ];
-		return new Set( wanted.filter( ( path ): path is string => path !== undefined && !images.has( path ) ) );
+		const missing = new Set( images.lacking( texturePaths( group ), picksAlpha( group ) ) );
+		const stage = ports.scenes.stageOf( group );
+		if ( stage && !images.has( stage ) ) missing.add( stage );
+		return missing;
 	}
 
 	/*
@@ -178,7 +180,7 @@ export function createWorldAdmission( ports: AdmissionPorts ) {
 	================
 	*/
 	function texture( path: string, image: WorldTexture, alpha?: PickAlpha ) {
-		if ( images.has( path ) ) {
+		if ( images.holdsPixels( path ) ) {
 			closeTexture( image );
 			return;
 		}
@@ -235,6 +237,13 @@ export function createWorldAdmission( ports: AdmissionPorts ) {
 		let groups = drawn ? UPLOAD_GROUPS_PER_FRAME : Infinity, bytes = drawn ? UPLOAD_BYTES_PER_FRAME : Infinity;
 		for ( const group of waits.ready() ) {
 			if ( !groups-- || bytes <= 0 || (frameWork && frameWork.remaining() <= 0) ) break;
+			// An earlier group of this pass may have spent pixels this one
+			// needs for another image draw (world-images.ts).
+			const missing = missingPaths( group );
+			if ( missing.size ) {
+				waits.rewait( group, missing );
+				continue;
+			}
 			const started = frameWork ? performance.now() : 0;
 			bytes -= uploadBytes( group );
 			uploadGroup( geometry, textures, group );

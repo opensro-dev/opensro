@@ -112,6 +112,19 @@ export function createAdmissionIndex() {
 
 	/*
 	================
+	rewait
+
+	A ready group misses paths after all: it waits for them again.
+	================
+	*/
+	function rewait( group: WorldGroup, paths: ReadonlySet<string> ) {
+		readyGroups.delete( group );
+		groupWaits.set( group, paths.size );
+		for ( const path of paths ) waitFor( group, path );
+	}
+
+	/*
+	================
 	uploaded
 
 	A ready group's draw exists: it leaves the index.
@@ -127,6 +140,7 @@ export function createAdmissionIndex() {
 		miss,
 		track,
 		arrived,
+		rewait,
 		uploaded,
 		ready: (): ReadonlySet<WorldGroup> => readyGroups,
 		missing: (): ReadonlySet<string> => missingTextures,

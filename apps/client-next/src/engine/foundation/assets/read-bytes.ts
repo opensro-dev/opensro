@@ -43,6 +43,15 @@ export interface ReadBytesOptions {
 
 /*
 ================
+overLimit
+================
+*/
+function overLimit() {
+	return Object.assign( new Error( "Response exceeds byte limit" ), { code: "ASSET_BYTE_LIMIT" } );
+}
+
+/*
+================
 readBytes
 
 Reads a stream into one buffer, failing once it exceeds limit bytes. A
@@ -58,9 +67,10 @@ export async function readBytes(
 ): Promise<Uint8Array<ArrayBuffer>> {
 	if ( !Number.isSafeInteger( limit ) || limit < 1 ) throw new Error( "Invalid byte limit" );
 	signal?.throwIfAborted();
-	if ( exactSize !== undefined && (!Number.isSafeInteger( exactSize ) || exactSize < 0 || exactSize > limit) ) {
+	if ( exactSize !== undefined && (!Number.isSafeInteger( exactSize ) || exactSize < 0) ) {
 		throw Error( "Invalid decoded size" );
 	}
+	if ( exactSize !== undefined && exactSize > limit ) throw overLimit();
 	const output = exactSize === undefined ? undefined : new Uint8Array( exactSize );
 	const reader = stream.getReader(), chunks: Uint8Array[] = [];
 	let cancelling = false;
@@ -80,7 +90,7 @@ export async function readBytes(
 			if ( part.done ) break;
 			size += part.value.byteLength;
 			if ( size > limit ) {
-				throw Object.assign( new Error( "Response exceeds byte limit" ), { code: "ASSET_BYTE_LIMIT" } );
+				throw overLimit();
 			}
 			if ( output && size > output.length ) throw Error( "Unexpected decoded size" );
 			if ( output ) output.set( part.value, size - part.value.length );

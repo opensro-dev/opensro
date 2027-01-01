@@ -31,18 +31,26 @@ export type PickWarmPorts = {
 
 /*
 ================
+picksAlpha
+
+Whether picking reads the alpha of group's textures: sky, lightmapped and
+additive groups are never picked through it.
+================
+*/
+export function picksAlpha( group: WorldGroup ): boolean {
+	return !group.material.sky && !group.material.lightmap && !blendAdds( group.material );
+}
+
+/*
+================
 warmPickMasks
 
-The alpha masks of group's textures, animated frames included. Sky,
-lightmapped and additive groups are never picked through their alpha.
+The alpha masks of group's textures, animated frames included.
 ================
 */
 function warmPickMasks( ports: PickWarmPorts, group: WorldGroup, paths: readonly string[] ) {
-	if ( group.material.sky || group.material.lightmap || blendAdds( group.material ) ) return;
-	for ( const path of paths ) {
-		const texture = ports.images.source( path );
-		if ( texture && ports.images.canPick( texture ) ) ports.images.pickMask( texture );
-	}
+	if ( !picksAlpha( group ) ) return;
+	for ( const path of paths ) if ( ports.images.canPick( path ) ) ports.images.pickMask( path );
 }
 
 /*
