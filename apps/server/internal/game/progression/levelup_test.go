@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"testing"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/staff"
@@ -180,6 +181,46 @@ func TestLevelGrantDoesNotPartiallyCommitWhenCombatGraphFails(t *testing.T) {
 		*character.Intellect != enterworld.BaseStat ||
 		character.CurrentHP != nil || character.CurrentMP != nil {
 		t.Fatalf("refused grant leaked progression: %+v", character)
+	}
+}
+
+/*
+================
+TestLevelUpStatsSeeThePetInTheBag
+
+A summoned pet gives its owner stats and its record sits in the bag row of
+its scroll. The level-up's stat block must carry what it gives.
+================
+*/
+func TestLevelUpStatsSeeThePetInTheBag(t *testing.T) {
+	const petHP = 1000
+	maxHP := func(withPet bool) uint32 {
+		character := levelupTestCharacter()
+		if withPet {
+			character.MissionInventory = append(character.MissionInventory, domain.InventoryRow{
+				Slot: domain.EquipmentSlotEnd + 7, RefObjID: 1, Summon: &domain.CharacterCOS{GID: 9, Summoned: true},
+			})
+		}
+		rt := newTestRuntime(character)
+		plain := newTestRuntime(character)
+		var sent uint32
+		rt.BaseStats = func(candidate *enterworld.Character) (wire.BaseStats, error) {
+			stats, err := plain.playerBaseStats(candidate)
+			for _, pet := range candidate.Companions() {
+				if pet.Summoned {
+					stats.MaxHP += petHP
+				}
+			}
+			sent = uint32(stats.MaxHP)
+			return stats, err
+		}
+		if result := rt.GrantExperience(character, 550, 0, 0); len(result.Frames) == 0 || result.Frames[0].Opcode != wire.OpLevelUpEffect {
+			t.Fatalf("no level-up: %+v", result.Frames)
+		}
+		return sent
+	}
+	if with, without := maxHP(true), maxHP(false); with != without+petHP {
+		t.Fatalf("max HP after the level-up: %d with the pet, %d without", with, without)
 	}
 }
 
