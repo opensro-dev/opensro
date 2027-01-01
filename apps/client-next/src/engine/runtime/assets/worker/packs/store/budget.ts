@@ -11,8 +11,9 @@ re-downloads areas already visited. The quota is read again at most once
 per ESTIMATE_INTERVAL_MS, before a write.
 
 A browser that hides its quota gets the largest budget. Its real limit is
-learnt from the first put it refuses: what the store held then is the most
-it may hold for the rest of the session (publication.ts learnCeiling).
+learnt from the first put it refuses: what the store holds once room is
+made is the most it may hold for the rest of the session (publication.ts
+learnCeiling).
 
 The whole game must fit as the store keeps it, unpacked: the install list
 of 31 December 2026 is 48,612 files, 2.8 GiB in the packs and 6.2 GiB

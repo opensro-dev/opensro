@@ -140,10 +140,25 @@ test("where the quota is hidden, the first refusal sets the budget, and only the
 		return { rows: s.rows.size, evictions, writesStopped };
 	}
 	const hidden = await stored( HIDDEN );
-	assert.equal( hidden.rows, ROOM, "the store stays within what it held when refused" );
-	assert.equal( hidden.evictions, 3 );
+	assert.equal( hidden.rows, ROOM - 1, "the store stays within what it held once room was made" );
+	assert.equal( hidden.evictions, 4 );
 	assert.equal( hidden.writesStopped, false );
 	assert.equal( (await stored( KNOWN )).rows, ROOM + 2, "a browser that tells its quota keeps its budget" );
+});
+
+test("a hidden quota's refusal frees a little room, not a quarter of the game", async t => {
+	const FILES = 40, FILE_BYTES = 8 << 20, HIDDEN = 2 ** 31;
+	const s = storage( t, HIDDEN ), seed = createPersistentAssets();
+	const digests = Array.from( { length: FILES }, ( _, i ) => "file" + i );
+	for ( const digest of digests ) await seed.write( ORIGIN, digest, BYTES );
+	// A new visit sizes the stored files by its manifest.
+	const store = createPersistentAssets();
+	store.addSizes( ORIGIN, digests.map( digest => [ digest, FILE_BYTES ] ) );
+	s.hooks.refuse = true;
+	await store.write( ORIGIN, "new", BYTES );
+	assert.equal( store.stats().evictions, 2, "16 MiB in files of 8" );
+	assert.equal( store.stats().writes, 1 );
+	assert.equal( store.hasSpareRoom( FILE_BYTES ), false, "the whole-game pass ends here" );
 });
 
 test("a quota that cannot be read yet evicts nothing, and the next write reads it", async t => {

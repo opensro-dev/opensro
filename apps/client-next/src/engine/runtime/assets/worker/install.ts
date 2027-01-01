@@ -45,7 +45,8 @@ import type {
 	BackgroundInstallStatus,
 	BackgroundInstallStorage
 } from "@/engine/contracts/assets";
-import { quotaHidden } from "@/engine/foundation/assets/persistent-storage";
+// By path: the list builder runs this file in plain Node (buildBackgroundInstallAsset.mjs).
+import { quotaHidden } from "../../../foundation/assets/persistent-storage.ts";
 
 export const BACKGROUND_INSTALL_FORMAT = "sro-background-install";
 export const BACKGROUND_INSTALL_VERSION = 1;
