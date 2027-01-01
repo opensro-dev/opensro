@@ -16,12 +16,9 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
-	"opensro.online/server/internal/game/world/battlearena"
-	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
-	"opensro.online/server/internal/game/world/styria"
 	"opensro.online/server/internal/game/world/worldarea"
 )
 
@@ -158,6 +155,10 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 	}
 	chatConfig := LoadMissionChatConfig(chatPath)
 
+	if err := registerPortOnlyWorlds(); err != nil {
+		return nil, fmt.Errorf("bootstrap: %w", err)
+	}
+
 	npcSpawns := paths.NpcSpawns
 	var nestWorldNpcs []simulation.WorldNpc
 	if len(npcSpawns.Roster) == 0 {
@@ -266,24 +267,9 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
-		if monster.PharaohTombEnabled() {
-			// Port-only (#1750): the tomb worlds join the catalogue only
-			// while their switch is on, before any division opens.
-			if err := instance.RegisterPortOnly(instance.PharaohTombDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-		}
 		template, err = monster.AppendPharaohTomb(template, textdataDir, monster.PharaohTombEnabled())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
-		}
-		if monster.TempleEnabled() {
-			// Port-only (#1800 step 3): the temple band worlds join the
-			// catalogue only while their switch is on, before any
-			// division opens.
-			if err := instance.RegisterPortOnly(instance.TempleDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
 		}
 		template, err = monster.AppendTemple(template, textdataDir, monster.TempleEnabled())
 		if err != nil {
@@ -301,72 +287,17 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
-		if monster.BaghdadDungeonEnabled() {
-			// Port-only (#4134): the Baghdad dungeon worlds join the
-			// catalogue only while their own switch is on, apart from
-			// the continent's, before any division opens.
-			if err := instance.RegisterPortOnly(instance.ArabiaDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-		}
 		template, err = monster.AppendArabia(template, textdataDir, monster.ArabiaEnabled(), monster.BaghdadDungeonEnabled())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
-		}
-		if monster.JupiterEnabled() {
-			// Port-only (#3267): the Jupiter field world joins the
-			// catalogue only while its switch is on, before any
-			// division opens.
-			if err := instance.RegisterPortOnly(instance.JupiterFieldDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
 		}
 		template, err = monster.AppendJupiter(template, textdataDir, monster.JupiterEnabled())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
-		if monster.JupiterTempleEnabled() {
-			// Port-only (#3267): the temple worlds join beside the
-			// field while their switch is on.
-			if err := instance.RegisterPortOnly(instance.JupiterTempleDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-		}
 		template, err = monster.AppendJupiterTemple(template, textdataDir, monster.JupiterTempleEnabled())
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: %w", err)
-		}
-		if monster.MuhanEnabled() {
-			// Port-only (#3273): the Muhan wave worlds join the
-			// catalogue only while their switch is on, before any
-			// division opens.
-			if err := instance.RegisterPortOnly(instance.MuhanDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-		}
-		if styria.Enabled() {
-			// Port-only (#3648): the Styria Clash arena world joins
-			// the catalogue only while its switch is on, before any
-			// division opens.
-			if err := instance.RegisterPortOnly(instance.StyriaDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-		}
-		if battlearena.Enabled() {
-			// Port-only (#3910): the Battle Arena worlds join the
-			// catalogue only while their switch is on, before any
-			// division opens.
-			if err := instance.RegisterPortOnly(instance.BattleArenaDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
-		}
-		if siegedungeon.Enabled() {
-			// Port-only (#5726): the Cave of Discipline world joins
-			// the catalogue only while its switch is on, before any
-			// division opens.
-			if err := instance.RegisterPortOnly(instance.SiegeDungeonDefinitions()); err != nil {
-				return nil, fmt.Errorf("bootstrap: %w", err)
-			}
 		}
 		template, err = monster.AppendSiegeDungeon(template, siegedungeon.Enabled(), int64(monsterSpawns.LevelCap))
 		if err != nil {

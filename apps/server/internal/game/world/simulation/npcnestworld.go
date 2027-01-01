@@ -16,7 +16,7 @@ answers nobody.
 Some rows have no nest: a fortress gate pulley (characterdata column 4
 names its gate's event zone, whose eventzonedata row names INS_FORT_JA)
 and a placed gate building (its teleportdata row names world 2 for
-Jangan's inner gates). Their own row's world (NpcDef.WorldCode) places
+Jangan's inner gates, 112 for the Baghdad dungeon's portals). Their own row's world (NpcDef.WorldCode) places
 them; the v1.188 server spawns the pulleys as NPCs too, from the
 fortress's own tables.
 
@@ -61,9 +61,9 @@ func SplitNestWorldNpcs(roster []NpcDef) ([]NpcDef, []WorldNpc, error) {
 			field = append(field, npc)
 			continue
 		}
-		definition, found := shippedWorldByCode(code)
+		definition, found := worldByCode(code)
 		if !found {
-			return nil, nil, fmt.Errorf("npc %s: nest world %s is not a shipped world", npc.Codename, code)
+			return nil, nil, fmt.Errorf("npc %s: nest world %s is not in the catalogue", npc.Codename, code)
 		}
 		world = append(world, WorldNpc{World: definition.ID, Npc: npc})
 	}
@@ -72,11 +72,13 @@ func SplitNestWorldNpcs(roster []NpcDef) ([]NpcDef, []WorldNpc, error) {
 
 /*
 ================
-shippedWorldByCode
+worldByCode
+
+The shipped worlds and the port-only ones whose switch is on.
 ================
 */
-func shippedWorldByCode(code string) (instance.Definition, bool) {
-	for _, definition := range instance.Shipped() {
+func worldByCode(code string) (instance.Definition, bool) {
+	for _, definition := range instance.Definitions() {
 		if definition.CodeName == code {
 			return definition, true
 		}

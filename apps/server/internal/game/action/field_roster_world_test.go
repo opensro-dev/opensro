@@ -17,11 +17,13 @@ package action
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
+	"opensro.online/server/internal/game/world/arabia"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/simulation"
@@ -48,7 +50,6 @@ bound, with a character standing in the field world and one in world.
 */
 func shippedRosterRuntime(t *testing.T, world instance.ID) (*Runtime, *enterworld.Character, *enterworld.Character) {
 	t.Helper()
-	clientdata.RequireNativeGameData(t)
 	paths := gamedatatest.Paths(t)
 	textdata, err := enterworld.LoadTextdataCatalogs(paths.TextdataDir)
 	if err != nil {
@@ -117,6 +118,7 @@ requests inside the ritual layers laid over their field regions.
 ================
 */
 func TestFieldNpcsStandOutsideTheHwanRituals(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	for _, row := range []struct {
 		npc   string
 		world instance.DefinitionID
@@ -152,6 +154,7 @@ teleport and takes a player inside back to the field.
 ================
 */
 func TestJanganPulleysAndInnerGatesStandInTheFortressWorld(t *testing.T) {
+	clientdata.RequireNativeGameData(t)
 	packed := fortressWorldOf(t)
 	rt, field, inside := shippedRosterRuntime(t, instance.ID(packed))
 	want := map[string]bool{
@@ -196,5 +199,42 @@ func TestJanganPulleysAndInnerGatesStandInTheFortressWorld(t *testing.T) {
 	}
 	if domain.CharacterWorldInstance(inside) != domain.DefaultWorldInstance {
 		t.Fatalf("the inner gate left the player in world %08x", domain.CharacterWorldInstance(inside))
+	}
+}
+
+/*
+================
+TestBaghdadDungeonPortalsStandInsideIt
+
+The portals at both ends of the dungeon and the one out of Kalia's lair
+answer a player inside only. They stood in the field: the worlds joined the
+catalogue after the roster was read.
+================
+*/
+func TestBaghdadDungeonPortalsStandInsideIt(t *testing.T) {
+	clientdata.RequireGameDataImport(t, "arabia")
+	t.Setenv(monster.EnvBaghdadDungeon, "on")
+	for _, row := range []struct {
+		portal string
+		world  instance.DefinitionID
+	}{
+		{"STORE_ARABIA_DUNGEON_START_GATE", arabia.DungeonWorldID},
+		{"STORE_ARABIA_DUNGEON_END_GATE", arabia.DungeonWorldID},
+		{"STORE_BOSS_TO_MONG_GATE", arabia.HideoutWorldID},
+	} {
+		layer := instance.Pack(row.world, portalWorldLayer)
+		rt, field, inside := shippedRosterRuntime(t, layer)
+		named := func(npc simulation.NpcDef) bool { return npc.Codename == row.portal }
+		standing := rt.WorldNpcs(testDivision, uint32(layer))
+		at := slices.IndexFunc(standing, named)
+		if at < 0 {
+			t.Fatalf("%s is not in its world; in the field: %v", row.portal, slices.ContainsFunc(rt.NpcRoster, named))
+		}
+		if !standing[at].Services.Has(simulation.NpcServiceTeleport) {
+			t.Fatalf("%s offers no way on", row.portal)
+		}
+		if !selects(rt, inside, standing[at]) || selects(rt, field, standing[at]) {
+			t.Fatalf("%s must answer a player inside and no one in the field", row.portal)
+		}
 	}
 }
