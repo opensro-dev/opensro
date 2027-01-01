@@ -48,6 +48,7 @@ const REFUSAL_TEXTS = [
 	[ 0x8804, "UIIT_MSG_MK_ERR_CANT_LEARN_RECIPE_NOT_ENOUTH_COST" ],
 	[ 0x8805, "UIIT_MSG_MK_ERR_NOTEXITS_RC" ],
 	[ 0x8806, "UIIT_MSG_MK_ERR_ALREADY_LEARNED_RECIPE" ],
+	[ 0x8808, "UIIT_MSG_MK_ERR_CANT_MAKE" ],
 	[ 0x8810, "UIIT_MSG_MK_ERR_NOT_ENOUGH_SLOT" ]
 ] as const;
 const OTHER_REFUSAL_TEXT = "UIIT_MSG_MK_ERR_CONDITION";
@@ -157,13 +158,18 @@ export function decodeCraftResult( payload: Uint8Array ): CraftAnswer {
 /*
 ================
 decodeCraftLearned
+
+Every learned recipe and the seconds before it can be crafted again.
 ================
 */
-export function decodeCraftLearned( payload: Uint8Array ): readonly number[] {
+export function decodeCraftLearned( payload: Uint8Array ): readonly (readonly [number, number])[] {
 	const count = payload[0];
 	if ( count === undefined || payload.length !== 1 + count * LIST_ROW ) throw Error( "Invalid learned recipes" );
 	const view = new DataView( payload.buffer, payload.byteOffset, payload.byteLength );
-	return Array.from( { length: count }, ( _, i ) => view.getUint32( 1 + i * LIST_ROW, true ) );
+	return Array.from( { length: count }, ( _, i ) => {
+		const at = 1 + i * LIST_ROW;
+		return [ view.getUint32( at, true ), view.getUint32( at + ID_BYTES, true ) ] as const;
+	} );
 }
 
 /*

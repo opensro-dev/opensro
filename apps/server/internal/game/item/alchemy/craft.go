@@ -3,8 +3,8 @@
 
 craft.go - learning a recipe and crafting one piece
 
-Port-only, later-native (v1.696, #4575), behind SRO_CRAFTING and
-SRO_JOB_EQUIPMENT. The later client shows the rules it knows: the materials it lets into its slots, the
+Port-only, later-native (v1.696, #4575), behind SRO_CRAFTING, SRO_JOB_EQUIPMENT
+and SRO_FORTRESS_SIEGE_ENGINES. The later client shows the rules it knows: the materials it lets into its slots, the
 count it derives from them and a text per refusal. How its server spends the
 materials is inferred from those:
 
@@ -30,14 +30,16 @@ import (
 	"opensro.online/server/internal/game/item/inventory"
 )
 
-// The later client's crafting refusals (0xB534 and 0xB538). Its text for a
-// low level exists; the number is inferred from its neighbours.
+// The later client's crafting refusals (0xB534 and 0xB538). Its texts for a
+// low level and for a recipe that still waits exist; their numbers are
+// inferred from the neighbours'.
 const (
 	CraftErrLevel     CraftRefusal = 0x8803
 	CraftErrGold      CraftRefusal = 0x8804
 	CraftErrNoRecipe  CraftRefusal = 0x8805
 	CraftErrLearned   CraftRefusal = 0x8806
 	CraftErrCondition CraftRefusal = 0x8807
+	CraftErrWait      CraftRefusal = 0x8808
 	CraftErrRoom      CraftRefusal = 0x8810
 )
 
@@ -109,6 +111,26 @@ func (r *CraftRules) Lesson(npc string, id uint32, level int64, gold uint64, lea
 		return 0, CraftErrGold
 	}
 	return price, nil
+}
+
+/*
+================
+CraftRules.ScrollLesson
+
+The recipe a scroll teaches this player, or why it does not.
+================
+*/
+func (r *CraftRules) ScrollLesson(scroll string, level int64, learned []uint32) (uint32, error) {
+	id, teaches := r.Scrolls[scroll]
+	switch {
+	case !teaches:
+		return 0, CraftErrNoRecipe
+	case slices.Contains(learned, id):
+		return 0, CraftErrLearned
+	case level < r.Recipes[id].Level:
+		return 0, CraftErrLevel
+	}
+	return id, nil
 }
 
 /*

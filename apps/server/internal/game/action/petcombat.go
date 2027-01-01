@@ -245,6 +245,9 @@ func (rt *Runtime) petTargetRefusal(step petCombatStep, target petCombatTarget) 
 		}
 		return ""
 	}
+	if target.monster == nil && siegeEngineRef(step.ref) {
+		return "a siege engine strikes structures alone"
+	}
 	if target.player != nil && (rt.companionTeamRefusal(snapshot, target.snapshot) != 0 ||
 		rt.playerAttackTargetRefusal(division, snapshot, target.snapshot, nowMs) != 0) {
 		return "player target not attackable"
@@ -608,8 +611,9 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	skill = rt.fellowGearAttack(step.snapshot, step.pet, skill)
 	actor := criticalActor{division: division, monster: step.pet.GID}
 	formulas := make([]combat.Result, 0, skill.Attack.ImpactCount)
+	siegeEngine := siegeEngineRef(step.ref)
 	for range creatureImpactCount(skill) {
-		formula, err := rt.resolveCreatureImpact(actor, skill, attacker, defender)
+		formula, err := rt.companionImpact(siegeEngine, actor, skill, attacker, defender)
 		if err != nil {
 			return petStrikeResult{}, false
 		}
@@ -628,7 +632,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 	}
 	plans, planned := rt.planCreatureMonsterImpacts(monsterImpactCaster{division: division,
 		owner: step.snapshot,
-		actor: actor, credit: ownerGID, level: level, from: rt.petStepPose(step)}, skill, target, formulas, step.nowMs)
+		actor: actor, credit: ownerGID, level: level, from: rt.petStepPose(step), siegeEngine: siegeEngine}, skill, target, formulas, step.nowMs)
 	if !planned {
 		return petStrikeResult{}, false
 	}
@@ -699,6 +703,7 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 		if len(committed) == 0 {
 			return false
 		}
+		rt.noteFortressStructureHit(division, owner, target, step.nowMs)
 		dealt := uint32(0)
 		for _, applied := range committed {
 			dealt += applied.Damage
@@ -772,6 +777,20 @@ func (rt *Runtime) petStrike(step petCombatStep, target monster.Instance, skill 
 		step.state.others = append(step.state.others, settlement.others...)
 	}
 	return petStrikeResult{strike: monsterStrike{gid: target.Gid, pose: targetAt, impacts: impacts, public: public, fatal: fatal}, actor: actorFrames, hpDamage: hpDamage, fatal: fatal}, true
+}
+
+/*
+================
+companionImpact
+
+One hit's damage: a siege engine's own draw, or the shared formula.
+================
+*/
+func (rt *Runtime) companionImpact(siegeEngine bool, actor criticalActor, skill enterworld.SkillRow, attacker, defender combat.Stats) (combat.Result, error) {
+	if siegeEngine {
+		return rt.siegeEngineImpact(skill)
+	}
+	return rt.resolveCreatureImpact(actor, skill, attacker, defender)
 }
 
 /*

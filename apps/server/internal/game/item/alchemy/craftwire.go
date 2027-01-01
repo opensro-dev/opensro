@@ -195,14 +195,13 @@ func CraftLearnedFrame(recipe CraftRecipe) wire.Frame {
 ================
 CraftListFrame
 
-Every learned recipe with the wait left before it can be crafted again: none
-of the staged recipes has one.
+Every learned recipe with the seconds left before it can be crafted again.
 ================
 */
-func CraftListFrame(learned []uint32) wire.Frame {
+func CraftListFrame(learned []uint32, waits map[uint32]uint32) wire.Frame {
 	w := wire.NewWriter(1 + 8*len(learned)).U8(uint8(len(learned)))
 	for _, id := range learned {
-		w = w.U32(id).U32(0)
+		w = w.U32(id).U32(waits[id])
 	}
 	return wire.Frame{Opcode: OpCraftLearned, Payload: w.Payload()}
 }

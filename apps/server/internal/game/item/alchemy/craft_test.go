@@ -587,7 +587,7 @@ func TestCraftAnswers(t *testing.T) {
 		"stopped": {CraftStoppedFrame(), 0xb538, "0102"},
 		"refused": {CraftRefusedFrame(OpCraftResult, CraftErrRoom), 0xb538, "021088"},
 		"learned": {CraftLearnedFrame(CraftRecipe{ID: 21, Code: "MK"}), 0xb534, "0115000000" + "0200" + "4d4b"},
-		"list":    {CraftListFrame([]uint32{21, 22}), 0x3535, "02" + "1500000000000000" + "1600000000000000"},
+		"list":    {CraftListFrame([]uint32{21, 22}, map[uint32]uint32{22: 10}), 0x3535, "02" + "1500000000000000" + "160000000a000000"},
 	} {
 		if got := hex.EncodeToString(test.frame.Payload); test.frame.Opcode != test.op || got != test.want {
 			t.Errorf("%s: %04x %s", name, test.frame.Opcode, got)

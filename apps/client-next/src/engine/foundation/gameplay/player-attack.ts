@@ -18,6 +18,7 @@ structure or a guard on a click while it is selected (siegeTargetAttack).
 */
 
 import type { EntityState } from "@/engine/contracts/world";
+import { siegeEngineBand } from "./cos-bands";
 import { fortressActive, fortressStatus } from "./fortress";
 import { entityHoldType, isNameColorGuard, jobItemType, type NameColorContext, partyName } from "./name-color";
 
@@ -225,7 +226,8 @@ canAttackCos
 CICCos_CanAttack (854860), vtable +0xA4 of a pet. A horse answers for its
 rider and a transport for itself; an attack pet or guild soldier answers
 for its owning player, or for itself when the owner is out of sight; a
-pickup pet is never attacked.
+pickup pet is never attacked. Port-only: a siege engine answers for its owner,
+whose guild decides in a fortress war.
 ================
 */
 export function canAttackCos( target: EntityState, c: NameColorContext, alt: boolean, r: CosRelations ): boolean {
@@ -236,8 +238,9 @@ export function canAttackCos( target: EntityState, c: NameColorContext, alt: boo
 		const rider = r.rider( target.gid );
 		return rider?.kind === "player" ? canAttackPlayer( rider, c, alt ) : false;
 	}
-	if ( tid4 !== COS_TRANSPORT && tid4 !== COS_ATTACK_PET && tid4 !== COS_GUILD_SOLDIER ) return false;
-	if ( tid4 !== COS_TRANSPORT ) {
+	const owned = tid4 === COS_ATTACK_PET || tid4 === COS_GUILD_SOLDIER || siegeEngineBand( tid4 );
+	if ( !owned && tid4 !== COS_TRANSPORT ) return false;
+	if ( owned ) {
 		const owner = target.ownerGid === undefined ? undefined : r.entity( target.ownerGid );
 		if ( owner?.kind === "player" ) return canAttackPlayer( owner, c, alt );
 	}

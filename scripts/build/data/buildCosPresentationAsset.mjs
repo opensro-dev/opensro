@@ -31,14 +31,15 @@ CIFCOSStatus_OpenUseItemQuantityDialog 6A9F50) reads two more:
 	column 17 -> +0xA5 CanSell: zero refuses with UIIT_MSG_COSERR_CANT_SELL_REQUESTED_COS
 	column 31 -> +0xC4 SellPrice, the price the box shows
 
-Every in-service COS reference (TypeID 1/2/3, TID4 band 1..6) ships, keyed by
-its RefObj id: refObjId -> [icon, maxHp, rideable, physicalDefence,
+Every in-service COS reference (TypeID 1/2/3, a band of shared/cosBands.mjs)
+ships, keyed by its RefObj id: refObjId -> [icon, maxHp, rideable, physicalDefence,
 magicalDefence, parry, hit, skills]. The run speeds sit in their own
 refObjId -> speed2 map, so a reader of the rows alone keeps working; the
 rows that can be sold have their SellPrice in a refObjId -> price sale map.
 
 ===========================================================================
 */
+import { shownCosBand } from "../shared/cosBands.mjs";
 import { exportDataAsset } from "../shared/dataAssetExport.mjs";
 import { TEXTDATA_FOLDER } from "../../lib/gameTree.mjs";
 import { listGameTextDataShards, readGameTextDataRows } from "../shared/textDataIo.mjs";
@@ -62,8 +63,6 @@ const COLUMN_PARRY = 81;
 const COLUMN_HIT = 83;
 const COLUMN_SKILL_FIRST = 89;
 const SKILL_SLOTS = 10;
-const COS_BAND_FIRST = 1;
-const COS_BAND_LAST = 6;
 
 /*
 ================
@@ -79,7 +78,7 @@ export async function buildCosPresentationAsset( options = {} ) {
 			if (
 				cols[COLUMN_SERVICE]?.trim() !== "1" || cols[COLUMN_TYPE_ID1]?.trim() !== "1" ||
 				cols[COLUMN_TYPE_ID2]?.trim() !== "2" || cols[COLUMN_TYPE_ID3]?.trim() !== "3" ||
-				!(band >= COS_BAND_FIRST && band <= COS_BAND_LAST)
+				!shownCosBand( band )
 			) continue;
 			const id = Number( cols[COLUMN_ID] ),
 				maxHp = Number( cols[COLUMN_MAX_HP] ),

@@ -100,6 +100,10 @@ function buildRetailAnimationCatalog( bsr, clips ) {
 // 8E64F0 plays on a body that is dying, so a death BSR without it is broken.
 export const BODY_REQUIRED_STATES = [ 0 ];
 export const DEATH_REQUIRED_STATES = [ 4 ];
+// A siege engine needs its walk (1): neither of the two authors a stand. The
+// native client fades the walk out when one stops and starts nothing (8E7150),
+// so it rests in its bind pose.
+export const SIEGE_ENGINE_REQUIRED_STATES = [ 1 ];
 const nonDefaultSkillStatesByTomb = new Map();
 
 /*

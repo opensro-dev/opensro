@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"math"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	worldgeom "opensro.online/server/internal/game/world"
@@ -53,7 +54,8 @@ func cosRideFailure(code uint8) OpResult {
 cosRideAdmitted
 
 The COS kinds the ride transition serves: bands 1 and 2 (the riding
-mounts and the trade transports) natively, and a Fellow kind only
+mounts and the trade transports) natively, the two siege engines
+(siege_engine.go), and a Fellow kind only
 while SRO_FELLOW_RIDING runs (fellowriding.go, #4796) — a Fellow is a
 band-3 growth pet on this client's wire, so the switch is the only
 door. Riding, restoring a ride and refusing one all ask here, so the
@@ -62,7 +64,7 @@ three can never disagree about a kind.
 */
 func (rt *Runtime) cosRideAdmitted(ref *enterworld.CharacterRef) bool {
 	switch ref.TidWord >> 11 {
-	case 1, 2:
+	case 1, 2, domain.BatteringRamBand, domain.CatapultBand:
 		return true
 	}
 	return rt.FellowRiding && ref.TidWord>>11 == attackPetBand && isFellowCodename(ref.Codename)

@@ -8,6 +8,7 @@ quick-status.ts - the health and mana shown above an actor's head
 
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
+import { vehicleBand } from "@/engine/foundation/gameplay/cos-bands";
 import type { GameOptions } from "@/engine/foundation/gameplay/game-options";
 import { monsterMaximumHp } from "./target-status";
 
@@ -48,7 +49,7 @@ export function quickStatus(
 	if ( entity.kind === "cos" ) {
 		if ( !options.cosStatus || !local || entity.ownerGid !== local.gid ) return null;
 		const tid = entity.tidWord ?? 0, band = tid >>> 11;
-		if ( (tid & 0x7fe) === 0x1c6 && (band === 4 || ([ 1, 2 ].includes( band ) && local.mountedOn)) ) return null;
+		if ( (tid & 0x7fe) === 0x1c6 && (band === 4 || (vehicleBand( band ) && local.mountedOn)) ) return null;
 		const cos = game.cosRecords?.find( row => row.gid === entity.gid ),
 			hp = ratio( cos?.hp ?? vital?.hp, entity.maxHp );
 		return hp === undefined ? null : { hp };

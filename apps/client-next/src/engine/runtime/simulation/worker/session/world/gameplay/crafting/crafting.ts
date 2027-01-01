@@ -12,7 +12,7 @@ piece and ends the batch when they are gone.
 
 ===========================================================================
 */
-import type { CraftBatch, CraftCommand, CraftRecipe, CraftState } from "@/engine/contracts/crafting";
+import type { CraftBatch, CraftCommand, CraftRecipe, CraftState, CraftWait } from "@/engine/contracts/crafting";
 import type { WireFrame } from "@/engine/contracts/network";
 import {
 	CRAFT_LEARNED_OPCODE,
@@ -36,6 +36,7 @@ const MS_PER_SECOND = 1000;
 // no longer counts as running. A late answer still prints its line.
 export const CRAFT_ANSWER_TIMEOUT_MS = 10_000;
 const NONE_LEARNED: readonly number[] = [];
+const NO_WAITS: readonly CraftWait[] = [];
 
 /*
 ================
@@ -43,7 +44,7 @@ createCrafting
 ================
 */
 export function createCrafting() {
-	let recipes: readonly CraftRecipe[] = [], learned = NONE_LEARNED;
+	let recipes: readonly CraftRecipe[] = [], learned = NONE_LEARNED, waits = NO_WAITS;
 	let batch: CraftBatch | null = null, notice: SystemNotice | null = null;
 
 	/*
@@ -81,6 +82,19 @@ export function createCrafting() {
 		batch = answer.kind === "piece" && done < batch.count ? { ...batch, done, pieceStartedAtMs: now } : null;
 	}
 
+	/*
+	================
+	knownNow
+
+	The server's list: what is learned, and which of it waits.
+	================
+	*/
+	function knownNow( rows: readonly (readonly [number, number])[], now: number ) {
+		learned = rows.map( ( [recipe] ) => recipe );
+		waits = rows.filter( ( [, seconds] ) => seconds > 0 )
+			.map( ( [recipe, seconds] ) => ({ recipe, endsAtMs: now + seconds * MS_PER_SECOND }) );
+	}
+
 	return {
 		/*
 		================
@@ -114,7 +128,7 @@ export function createCrafting() {
 		*/
 		receive( frame: WireFrame, now: number ): boolean {
 			if ( frame.opcode === CRAFT_LEARNED_OPCODE ) {
-				learned = decodeCraftLearned( frame.payload );
+				knownNow( decodeCraftLearned( frame.payload ), now );
 				return true;
 			}
 			const answer = craftAnswer( frame.opcode, frame.payload );
@@ -153,7 +167,7 @@ export function createCrafting() {
 		================
 		*/
 		view(): { readonly craftRecipes: readonly CraftRecipe[]; readonly craft: CraftState; } | null {
-			return recipes.length ? { craftRecipes: recipes, craft: { learned, batch } } : null;
+			return recipes.length ? { craftRecipes: recipes, craft: { learned, waits, batch } } : null;
 		},
 		/*
 		================
@@ -164,6 +178,7 @@ export function createCrafting() {
 		*/
 		clear() {
 			learned = NONE_LEARNED;
+			waits = NO_WAITS;
 			batch = notice = null;
 		}
 	};

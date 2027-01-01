@@ -112,6 +112,7 @@ var catalogueReaders = map[string]string{
 	"SRO_TOWN_XL_POTIONS":                    "shardShops reads it (commerce.TownXLPotionGoodsFromEnv) into every non-Hotan potion tab, and Jangan's large pill",
 	"SRO_CRAFTING":                           "shardShops reads it (commerce.CraftGoodsFromEnv) into the accessory shops' tabs",
 	"SRO_JOB_EQUIPMENT":                      "shardShops reads it (commerce.CraftGoodsFromEnv) into the accessory shops' tabs",
+	"SRO_FORTRESS_SIEGE_ENGINES":             "shardShops reads it (commerce.CraftGoodsFromEnv) into the official's and the guild shops' tabs",
 	"SRO_STACK_SIZES":                        "shardItems reads it (enterworld.StackSizesFromEnv) into items.json's stack caps",
 	"SRO_UNICORN_LIKE_RUDOLPH":               "shardItems reads it (enterworld.UnicornLikeRudolphFromEnv) into the Unicorn summon's items.json sell price and stack cap",
 	"SRO_CHRISTMAS_REWARD_STACKS":            "shardItems reads it (enterworld.ChristmasRewardStacksFromEnv) into the winter rewards' items.json stack caps",

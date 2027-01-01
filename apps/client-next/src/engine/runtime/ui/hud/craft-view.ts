@@ -13,6 +13,7 @@ window). Pure: the state is craft-hud.ts, the painting craft-windows.ts.
 import type { CraftBatch, CraftRecipe } from "@/engine/contracts/crafting";
 import type { InventoryItem } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
+import { remainingText } from "@/engine/foundation/gameplay/server-mission-buff";
 import { imageFace } from "@/engine/foundation/assets/native-image-path";
 import {
 	CRAFT_EMPTY_SLOT,
@@ -90,7 +91,7 @@ type Copy = ( key: string ) => string;
 CraftListView
 
 Known holds the learned recipes' ids in a lesson window; level is the
-character's.
+character's. waitMs is how long a recipe cannot be crafted yet.
 ================
 */
 export interface CraftListView {
@@ -102,6 +103,7 @@ export interface CraftListView {
 		readonly level: number;
 		readonly hideKnown: boolean;
 	} | null;
+	readonly waitMs: ( recipe: number ) => number;
 	readonly copy: Copy;
 }
 
@@ -157,11 +159,13 @@ function folderRow( at: LayoutPainter, row: UiRect, page: CraftPage, view: Craft
 recipeNote
 
 What a lesson window says beside a recipe: learned already, or the level it
-asks for, red while the character is below it.
+asks for, red while the character is below it. A recipe that waits shows the
+time left instead.
 ================
 */
 function recipeNote( recipe: CraftRecipe, view: CraftListView ): readonly [string, Color] {
-	const { lesson, copy } = view;
+	const { lesson, copy } = view, waitMs = view.waitMs( recipe.id );
+	if ( waitMs ) return [ remainingText( waitMs ), RED ];
 	if ( lesson?.known.includes( recipe.id ) ) return [ copy( "UIIT_PORT_CRAFT_KNOWN" ), GREY ];
 	const short = lesson !== null && lesson.level < recipe.level;
 	return [ copy( "UIIT_STT_LEVEL" ) + " " + recipe.level, short ? RED : WHITE ];
@@ -250,7 +254,8 @@ export function craftListView( at: LayoutPainter, view: CraftListView ) {
 ================
 CraftWindowView
 
-nowMs is the simulation clock the batch began on.
+nowMs is the simulation clock the batch began on, waitMs how long the recipe
+cannot be crafted yet.
 ================
 */
 export interface CraftWindowView {
@@ -260,6 +265,7 @@ export interface CraftWindowView {
 	readonly level: number;
 	readonly batch: CraftBatch | null;
 	readonly nowMs: number;
+	readonly waitMs: number;
 	readonly iconPath: ( icon?: string ) => string | null;
 	readonly copy: Copy;
 }
@@ -270,7 +276,7 @@ recipeTexts
 ================
 */
 function recipeTexts( at: LayoutPainter, recipe: CraftRecipe, view: CraftWindowView ) {
-	const { inventory, level, iconPath, copy } = view, result = recipe.results[0];
+	const { inventory, level, waitMs, iconPath, copy } = view, result = recipe.results[0];
 	const icon = at.at( at.node( RESULT_ICON ) ), name = result?.name ?? recipe.name;
 	at.label( RESULT_NAME, name, WHITE, 1 );
 	const picture = iconPath( result?.icon );
@@ -281,7 +287,8 @@ function recipeTexts( at: LayoutPainter, recipe: CraftRecipe, view: CraftWindowV
 		if ( key ) at.label( key, line.text, line.enough ? WHITE : RED );
 	}
 	at.label( LEVEL_VALUE, copy( "UIIT_STT_LEVEL" ) + " " + recipe.level, level < recipe.level ? RED : WHITE );
-	at.label( TIME_VALUE, recipe.seconds + " " + copy( "PARAM_SECOND" ) );
+	const seconds = recipe.seconds + " " + copy( "PARAM_SECOND" );
+	at.label( TIME_VALUE, waitMs ? remainingText( waitMs ) : seconds, waitMs ? RED : WHITE );
 }
 
 /*

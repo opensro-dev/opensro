@@ -18,9 +18,20 @@ const (
 	// PickupPetBand is the grab (pickup) pet family, as the v1.188
 	// research server's pickup-pet test classifies it.
 	PickupPetBand = 4
+	// BatteringRamBand and CatapultBand are a fortress war's two siege
+	// engines (later-native, #4982): vehicles their owner rides.
+	BatteringRamBand = 10
+	CatapultBand     = 11
 )
 
 // CombatPetDeathCooldownGroup is a server-only item reuse group for
 // all of an owner?s combat-pet summoners and revival items. Native item
 // cooldown groups occupy the low byte.
 const CombatPetDeathCooldownGroup uint32 = 0x100
+
+/*
+================
+SiegeEngineBand
+================
+*/
+func SiegeEngineBand(band uint16) bool { return band == BatteringRamBand || band == CatapultBand }

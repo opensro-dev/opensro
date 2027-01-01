@@ -20,6 +20,7 @@ without that import.
 | `SRO_FORT_HOTAN` | Build and server | off | The Hotan fortress: 40 regions, 52 event zones, its fort stone and big gate, its siegefortress row (id 3) and its staff |
 | `SRO_FORT_CONSTANTINOPLE` | Build and server | off | The Constantinople fortress ([CONSTANTINOPLE.md](CONSTANTINOPLE.md)) |
 | `SRO_FORTRESS_BLESS` | Build and server | off | The v1.188 blessing at the Jangan, Hotan and Bandit fortress managers (#4980): a member of the holding guild or its union pays gold and their guild pays GP for a 30 or 60 minute buff. The build adds the six skills; without them the row stays away |
+| `SRO_FORTRESS_SIEGE_ENGINES` | Build and server | off | The catapult and the battering ram of every fortress war ([SIEGE_ENGINES.md](SIEGE_ENGINES.md)) |
 | `SRO_FORTRESS_QUESTS` | Build and server | off | The v1.188 siege quests (#4979), below. The build adds the five scrolls and their skills from the v1.696 client; without them a step pays its points alone |
 
 ### Siege quests

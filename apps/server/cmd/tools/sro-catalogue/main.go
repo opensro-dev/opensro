@@ -215,7 +215,8 @@ func shopsWithMallMoves(dir string, items enterworld.ItemRefSource, moved map[st
 	extra = append(extra, xl...)
 	// The GameWorld appends the same Devil's Spirit token goods (SRO_NASRUN_UNIQUE_DROPS).
 	extra = append(extra, commerce.NasrunGoodsFromEnv()...)
-	// And the same crafting goods (SRO_CRAFTING, SRO_JOB_EQUIPMENT).
+	// And the same crafting goods (SRO_CRAFTING, SRO_JOB_EQUIPMENT,
+	// SRO_FORTRESS_SIEGE_ENGINES).
 	craftGoods, err := commerce.CraftGoodsFromEnv()
 	if err != nil {
 		return nil, err

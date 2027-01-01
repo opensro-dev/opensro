@@ -3,12 +3,16 @@
 
 crafting.go - learning recipes and crafting from the bag (#4575)
 
-Port-only, later-native (v1.696), behind SRO_CRAFTING; the rules are
-alchemy/craft.go's. An NPC teaches a recipe for gold, once and for good. A
+Port-only, later-native (v1.696), behind SRO_CRAFTING, SRO_JOB_EQUIPMENT and
+SRO_FORTRESS_SIEGE_ENGINES; the rules are alchemy/craft.go's. An NPC teaches a
+recipe for gold, once and for good, or a scroll does (craftscroll.go). A
 batch makes its pieces one after another, each after the recipe's seconds and
 in its own commit, in the job slot the other alchemy uses (alchemybatch.go):
 a character does one alchemy at a time, and what ends a compound (a cancel, a
 death, a teleport, a logout) ends a batch with its finished pieces kept.
+
+A recipe with a wait makes one piece, and then none until the wait is over.
+The wait is the character's and outlives the session.
 
 ===========================================================================
 */
@@ -206,8 +210,15 @@ func (rt *Runtime) startCraft(key compoundKey, character *enterworld.Character, 
 	if err != nil {
 		return craftFailure(alchemy.OpCraftResult, err)
 	}
+	now := rt.Now().UnixMilli()
+	if snapshot.CraftWaitLeft(recipe.ID, now) != 0 {
+		return craftFailure(alchemy.OpCraftResult, alchemy.CraftErrWait)
+	}
 	craft := craftJob{recipe: recipe, stacks: stacks, left: request.Count}
-	craft.dueMs = rt.Now().UnixMilli() + craft.pieceMs()
+	if recipe.Wait != 0 {
+		craft.left = 1
+	}
+	craft.dueMs = now + craft.pieceMs()
 	rt.storeCompoundJob(key, compoundJob{character: character, craft: &craft})
 	return nil
 }
@@ -230,7 +241,7 @@ func (rt *Runtime) advanceCraft(key compoundKey, job compoundJob, nowMs int64) [
 	if rt.bagHeldByTrade(key.division, key.name) {
 		return craftFailure(alchemy.OpCraftResult, alchemy.CraftErrCondition)
 	}
-	frames, made := rt.commitCraftPiece(job.character, craft, rt.tickDoors())
+	frames, made := rt.commitCraftPiece(job.character, craft, nowMs, rt.tickDoors())
 	if craft.left--; made && craft.left > 0 {
 		craft.dueMs += craft.pieceMs()
 		job.craft = &craft
@@ -254,7 +265,7 @@ One durable change of the bag; false when the piece could not be made, which
 ends the batch.
 ================
 */
-func (rt *Runtime) commitCraftPiece(character *enterworld.Character, craft craftJob, doors characterDoors) ([]wire.Frame, bool) {
+func (rt *Runtime) commitCraftPiece(character *enterworld.Character, craft craftJob, nowMs int64, doors characterDoors) ([]wire.Frame, bool) {
 	var frames []wire.Frame
 	var err error
 	committed := doors.update(character, craftPieceDoor, func() bool {
@@ -273,6 +284,10 @@ func (rt *Runtime) commitCraftPiece(character *enterworld.Character, craft craft
 		// The client may never have been told of a result.
 		frames = append(rt.itemReferenceFrames(changedItems(out.Items, before)), alchemy.CraftPieceFrames(before, out)...)
 		character.MissionInventory = alchemyRows(character.MissionInventory, before, out.Items)
+		if craft.recipe.Wait != 0 {
+			character.StartCraftWait(craft.recipe.ID, craft.recipe.Wait, nowMs)
+			frames = append(frames, rt.craftListFrame(character, nowMs))
+		}
 		if rt.UpdateQuestInventory != nil {
 			quest, _ := rt.UpdateQuestInventory(character)
 			frames = append(frames, quest...)

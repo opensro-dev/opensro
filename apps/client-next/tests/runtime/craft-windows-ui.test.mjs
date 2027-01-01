@@ -103,7 +103,7 @@ test("closing the craft window ends the running batch", t => {
 	press( "craft-use" );
 	f.state.gameplay = {
 		...f.state.gameplay,
-		craft: { learned: [ 1 ], batch: { recipe: 1, count: 3, done: 0, pieceStartedAtMs: 0 } }
+		craft: { learned: [ 1 ], waits: [], batch: { recipe: 1, count: 3, done: 0, pieceStartedAtMs: 0 } }
 	};
 	assert.ok( settle().includes( "craft-stop" ) );
 	assert.equal( press( "close-window:Craft" ).includes( "craft-stop" ), false );

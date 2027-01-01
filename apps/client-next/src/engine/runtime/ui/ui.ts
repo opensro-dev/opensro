@@ -567,6 +567,7 @@ import { drawMagicOptionWindow } from "./hud/magic-option-window";
 import { premiumCommand } from "@/engine/foundation/gameplay/count-job";
 import { partyChatCommand, partyChatOrder } from "@/engine/foundation/gameplay/party-chat-command";
 import { tradeChatCommand, tradeChatOrder } from "@/engine/foundation/gameplay/trade-chat-command";
+import { vehicleBand } from "@/engine/foundation/gameplay/cos-bands";
 import { cosChatCommand, cosChatStance, type CosChatCommand } from "@/engine/foundation/gameplay/cos-chat-command";
 import { avatarMagicOptionsForItem } from "@/engine/foundation/gameplay/avatar-magic-option";
 import {
@@ -10837,9 +10838,7 @@ export function createUi( ports: UiPorts ) {
 					if ( binding === 15 ) {
 						const game = view.gameplay;
 						const local = view.entities.find( entity => entity.gid === game?.localGid );
-						const record = game?.cosRecords?.find( r =>
-							(r.band === 1 || r.band === 2) && !r.dead && r.hp > 0
-						);
+						const record = game?.cosRecords?.find( r => vehicleBand( r.band ) && !r.dead && r.hp > 0 );
 						if ( record && local ) {
 							sendGameplay( {
 								kind: "cos-ride",

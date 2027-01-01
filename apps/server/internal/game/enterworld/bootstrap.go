@@ -540,7 +540,7 @@ func companionRefusal(cos *CharacterCOS, ref *CharacterRef, expectedGID uint32, 
 		return fmt.Errorf("companion %s (stored id %d): codename not in the catalogue", cos.Codename, cos.RefObjID)
 	case ref.RefObjID != cos.RefObjID:
 		return fmt.Errorf("companion %s: stored id %d, catalogue id %d", cos.Codename, cos.RefObjID, ref.RefObjID)
-	case ref.TidWord>>11 < 1 || ref.TidWord>>11 > 5:
+	case !restoredCOSBand(ref.TidWord >> 11):
 		return fmt.Errorf("companion %s (id %d): band %d is not a companion band", cos.Codename, ref.RefObjID, ref.TidWord>>11)
 	case !gidOK || cos.GID != expectedGID:
 		return fmt.Errorf("companion %s (id %d): gid %d, expected %d (derivable %v)", cos.Codename, ref.RefObjID, cos.GID, expectedGID, gidOK)
@@ -548,6 +548,18 @@ func companionRefusal(cos *CharacterCOS, ref *CharacterRef, expectedGID uint32, 
 		return fmt.Errorf("companion %s (id %d): gid %d is held by another companion record", cos.Codename, ref.RefObjID, cos.GID)
 	}
 	return fmt.Errorf("companion %s (id %d) failed validation", cos.Codename, ref.RefObjID)
+}
+
+/*
+================
+restoredCOSBand
+
+The companion kinds an entry presents. The captured quest monster is not one:
+its quest puts it back.
+================
+*/
+func restoredCOSBand(band uint16) bool {
+	return band >= 1 && band <= domain.MercenaryBand || domain.SiegeEngineBand(band)
 }
 
 /*
@@ -592,7 +604,7 @@ func companionEntry(deps *Deps, divisionID string, character *Character, entry *
 	if ref != nil && ref.TidWord>>11 == domain.MercenaryBand {
 		expectedGID, gidOK = cos.GID, character.OwnsMercenaryID(cos.GID)
 	}
-	if !found || ref == nil || ref.RefObjID != cos.RefObjID || (ref.TidWord>>11 < 1 || ref.TidWord>>11 > 5) ||
+	if !found || ref == nil || ref.RefObjID != cos.RefObjID || !restoredCOSBand(ref.TidWord>>11) ||
 		!gidOK || cos.GID != expectedGID || character.CompanionByGID(cos.GID) != cos {
 		return Packet{}, Packet{}, companionRefusal(cos, ref, expectedGID, gidOK, character.CompanionByGID(cos.GID) == cos)
 	}

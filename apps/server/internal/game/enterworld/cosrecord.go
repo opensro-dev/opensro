@@ -114,7 +114,7 @@ func checkCOSIdentity(cos *CharacterCOS, ref *CharacterRef) error {
 		return fmt.Errorf("invalid COS record identity")
 	}
 	band := ref.TidWord >> 11
-	if band < 1 || band > 6 || len(cos.Name) > 65535 {
+	if (band < 1 || band > 6) && !domain.SiegeEngineBand(band) || len(cos.Name) > 65535 {
 		return fmt.Errorf("unsupported COS record family or name")
 	}
 	return nil
