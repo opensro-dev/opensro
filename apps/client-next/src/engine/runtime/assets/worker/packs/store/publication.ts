@@ -17,6 +17,7 @@ in memory, so the store stops writing for the session (writesStopped).
 ===========================================================================
 */
 
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { admit, MAX_CACHE_OPERATIONS } from "./admission";
 import { refreshBudget } from "./budget";
 import { isQuotaRefusal } from "./failures";
@@ -67,8 +68,10 @@ export function enqueue( state: StoreState, origin: string, digest: string, byte
 	}
 	const owned = bytes.slice();
 	state.queuedBytes += owned.length;
+	const length = owned.length;
 	const operation = write( state, origin, digest, owned ).finally( () => {
-		state.queuedBytes -= owned.length;
+		state.queuedBytes -= length;
+		freeBytes( owned );
 		state.pending.delete( id );
 	} );
 	state.pending.set( id, operation );

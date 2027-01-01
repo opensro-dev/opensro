@@ -36,7 +36,7 @@ import {
 	paletteStride,
 	textureFactorOffset
 } from "./geometry-material";
-import { packedVertices, packSkinTable, type SharedMeshes } from "./geometry-meshes";
+import { keptVertices, packedVertices, packSkinTable, type SharedMeshes } from "./geometry-meshes";
 import { validatePaletteOffsets, type SharedPalettes } from "./geometry-palettes";
 import { foldOf } from "./geometry-folds";
 import type { GeometryShadows, SceneState } from "./geometry-shadows";
@@ -243,7 +243,7 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 		if ( isSkinned ) {
 			const vertices = buffer( gpu, made, "geometry-vertices", interleaved, GPUBufferUsage.VERTEX );
 			const indices = buffer( gpu, made, "geometry-indices", data.indices, GPUBufferUsage.INDEX );
-			return { vertices, indices, interleaved };
+			return { vertices, indices, interleaved: keptVertices( data, interleaved ) };
 		}
 		const vertexStore = slice( gpu, made, stores.vertexSlabs.allocate( interleaved.byteLength ), interleaved );
 		const indexStore = slice( gpu, made, stores.indexSlabs.allocate( data.indices.byteLength ), data.indices );
@@ -252,7 +252,7 @@ export function createGeometryLifetime( ports: LifetimePorts ) {
 			indices: indexStore.binding.buffer,
 			vertexStore,
 			indexStore,
-			interleaved
+			interleaved: keptVertices( data, interleaved )
 		};
 	}
 

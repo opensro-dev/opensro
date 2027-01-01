@@ -18,6 +18,8 @@ made yet, or a new device.
 
 ===========================================================================
 */
+import type { NativeTexture } from "@/engine/contracts/texture";
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import type { WorldTexture } from "@/engine/contracts/texture";
 import type { ImageCommands, ImageDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { nativePickAlpha, validPickAlpha } from "@/engine/foundation/rendering/pick-alpha";
@@ -47,6 +49,17 @@ and its picking mask once made.
 ================
 */
 type WorldImage = { readonly size: number; source: WorldTexture | null; mask?: PickAlpha; };
+
+/*
+================
+freeLevels
+
+Gives back the pixels of a texture that is on the GPU.
+================
+*/
+function freeLevels( texture: NativeTexture ) {
+	for ( const level of texture.levels ) freeBytes( level );
+}
 
 /*
 ================
@@ -85,6 +98,7 @@ export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlp
 			const image = images.get( path );
 			if ( !image?.source ) continue;
 			closeTexture( image.source );
+			if ( "kind" in image.source ) freeLevels( image.source );
 			image.source = null;
 		}
 	}

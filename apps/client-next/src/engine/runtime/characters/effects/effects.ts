@@ -15,6 +15,7 @@ lifecycles that belong in separate owners (see the size ledger).
 
 ===========================================================================
 */
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import {
 	createPenguinBolts,
 	penguinEffectActors,
@@ -946,13 +947,13 @@ export function createCharacterEffects(
 					if ( kind === "named" && result.kind === "effects" ) namedCatalog = result.catalog;
 					else if ( kind === "markers" && result.kind === "bytes" ) {
 						markerCategories = decodeQuestMarkerCategories(
-							JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
+							receivedJson( result.buffer )
 						);
 					} else if ( kind === "records" && result.kind === "effects" ) {
 						catalog = result.catalog;
 						impactIndexes.clear();
 					} else if ( kind === "models" && result.kind === "bytes" ) {
-						const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
+						const value = receivedJson( result.buffer );
 						if (
 							value?.format !== "sro-skill-stage-models" || !value.models ||
 							typeof value.models !== "object" || Array.isArray( value.models )

@@ -124,9 +124,8 @@ that builds a fixture per family or race would otherwise stringify and
 encode the same multi-megabyte roster and item payloads for every
 fixture (#2924). The key carries the wrap because one source under two
 envelopes is two payloads; the wraps are the module constants above, so
-their identity is stable across calls. The presentation decodes the
-bytes read-only, so one buffer can serve every fixture that admits the
-same payload.
+their identity is stable across calls. Each call hands out a copy, as a
+worker's transfer does: the presentation frees the file it receives.
 ================
 */
 function appearanceBuffer( source, wrap = barePayload ) {
@@ -143,7 +142,7 @@ function appearanceBuffer( source, wrap = barePayload ) {
 		buffer = new TextEncoder().encode( JSON.stringify( wrap( source ) ) ).buffer;
 		byWrap.set( wrap, buffer );
 	}
-	return buffer;
+	return buffer.slice( 0 );
 }
 /*
 ================

@@ -16,6 +16,7 @@ worker-side clear or failure then retires it without a guess here.
 
 ===========================================================================
 */
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { Pose, GameplayCommand } from "@/engine/contracts/gameplay";
 import { assetFailure, assetFailurePath, createAssetRecovery } from "@/engine/foundation/assets/asset-recovery";
@@ -216,7 +217,7 @@ export function createNavigationStream(
 					if ( result.kind === "error" ) throw assetFailure( result.error, result.transient === true );
 					if ( state.catalog ) {
 						if ( result.kind !== "bytes" ) throw new Error( "Navigation catalog response" );
-						const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
+						const value = receivedJson( result.buffer );
 						if ( !value.regionsById || typeof value.regionsById !== "object" ) {
 							throw new Error( "Navigation catalog" );
 						}
