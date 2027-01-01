@@ -304,6 +304,41 @@ function catalystSelection( mode: AlchemyMode, slots: readonly number[], item: I
 	return behindStone ? { mode, slots: [ ...slots, item.slot ] } : null;
 }
 
+/*
+================
+withoutSlot
+
+The selection once a placed item is clicked again. The target takes all with
+it, and a stone takes the catalyst behind it: the server refuses one alone.
+================
+*/
+function withoutSlot( mode: AlchemyMode, slots: readonly number[], index: number ): number[] {
+	const last = index === 0 || index === 1 && (mode === "magic" || mode === "attribute");
+	return last ? slots.slice( 0, index ) : slots.filter( ( _, i ) => i !== index );
+}
+
+/*
+================
+afterAlchemyOutcome
+
+Port-only, not native: what a finished run leaves in the slots. An empty Magic
+Cube stays in the bag and a spent catalyst leaves it; either would hold its
+slot and stop the next run.
+================
+*/
+export function afterAlchemyOutcome(
+	mode: AlchemyMode,
+	slots: readonly number[],
+	inventory: readonly InventoryItem[]
+): number[] {
+	const stone = mode === "magic" || mode === "attribute";
+	return slots.filter( ( slot, index ) => {
+		const row = inventory.find( item => item.slot === slot );
+		if ( index === 2 && stone ) return row?.codename === ALCHEMY_CATALYST;
+		return index === 0 || !row || !isMagicCube( row.typeFlags ) || row.quantity > 0;
+	} );
+}
+
 // The type words of the stones (3/3/11/1, 3/3/11/7, 3/3/11/2), the elixir
 // (3/3/10/1) and Lucky Powder (3/3/10/2).
 const MAGIC_STONE_FLAGS = [ 0x0dec, 0x3dec ] as const,
@@ -370,7 +405,7 @@ export function alchemySelection(
 	target?: InventoryItem
 ): { mode: AlchemyMode; slots: number[]; refusal?: string; } | null {
 	const index = slots.indexOf( item.slot );
-	if ( index >= 0 ) return { mode, slots: index === 0 ? [] : slots.filter( s => s !== item.slot ) };
+	if ( index >= 0 ) return { mode, slots: withoutSlot( mode, slots, index ) };
 	if ( item.slot < 13 ) return null;
 	const flags = item.typeFlags & 0xfffe,
 		equipment = isAlchemyEquipment( flags );

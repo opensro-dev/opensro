@@ -151,6 +151,7 @@ import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engin
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import {
+	afterAlchemyOutcome,
 	alchemyBoxSelection,
 	alchemyBoxTabMode,
 	alchemyDisjointAll,
@@ -11118,14 +11119,8 @@ export function createUi( ports: UiPorts ) {
 				// (BR-261020-1019-8648), so free the selection: the next item
 				// clicked binds as the new target.
 				if ( outcome.flags & ALCHEMY_DESTROYED ) alchemySlots = [];
-				else if ( alchemySlots.length > 1 && next.gameplay?.inventory ) {
-					// A Magic Cube stays in the bag after spending its last elixir;
-					// clear its reagent slot once empty so it cannot sit stale.
-					alchemySlots = alchemySlots.filter( ( slot, idx ) => {
-						if ( idx === 0 ) return true;
-						const row = next.gameplay!.inventory.find( r => r.slot === slot );
-						return !row || !isMagicCube( row.typeFlags ) || row.quantity > 0;
-					} );
+				else if ( next.gameplay?.inventory ) {
+					alchemySlots = afterAlchemyOutcome( alchemyMode, alchemySlots, next.gameplay.inventory );
 				}
 				dirty = true;
 			}

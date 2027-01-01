@@ -67,6 +67,7 @@ test("Ctrl+click on a bag item places it in the open alchemy window, as double-c
 });
 
 test("the classic window takes the Alchemy catalyst behind a stone and sends it with the stone", t => {
+	/** @type {{ command?: { kind: string; }; }[]} */
 	const sent = [];
 	const { f, step } = alchemyFixture( t, [ SWORD, STONE, CATALYST ], row => sent.push( row ) );
 	for ( const item of [ SWORD, STONE, CATALYST ] ) {
@@ -76,6 +77,18 @@ test("the classic window takes the Alchemy catalyst behind a stone and sends it 
 	const held = step().controls.find( c => c.id === "alchemy-slot:" + CATALYST.slot );
 	assert.ok( held && !held.disabled, "the catalyst is not in the window" );
 	f.ui.event( { kind: "activate", id: "alchemy-start" } );
-	const start = sent.find( row => row.command?.kind === "alchemy-start" )?.command;
-	assert.deepEqual( start, { kind: "alchemy-start", mode: "attribute", slots: [ 13, 14, 15 ] } );
+	const started = () => sent.find( row => row.command?.kind === "alchemy-start" )?.command;
+	assert.deepEqual( started(), { kind: "alchemy-start", mode: "attribute", slots: [ 13, 14, 15 ] } );
+
+	// The run spent the only catalyst; the next one goes without it.
+	Object.assign( f.state.gameplay, { inventory: [ SWORD, STONE ] } );
+	f.state.gameplay.alchemy = {
+		visible: true,
+		outcome: { sequence: 1, flags: 0x10, plus: 0, previousPlus: 0, durability: 1, previousDurability: 1 }
+	};
+	step();
+	for ( let i = 0; i < 20; i++ ) step();
+	sent.length = 0;
+	f.ui.event( { kind: "activate", id: "alchemy-start" } );
+	assert.deepEqual( started(), { kind: "alchemy-start", mode: "attribute", slots: [ 13, 14 ] } );
 });

@@ -17,6 +17,7 @@ import "../helpers/native-source-loader.mjs";
 
 const {
 	ALCHEMY_CATALYST,
+	afterAlchemyOutcome,
 	alchemyBoxSelection,
 	alchemyBoxTip,
 	alchemyDisjointAll,
@@ -89,6 +90,23 @@ test("the classic page takes the catalyst behind a magic or an attribute stone",
 		alchemySelection( "magic", [ 13, 14, 15 ], item( 17, magicStone.codename, MAGIC_STONE ), weapon )?.slots,
 		[ 13, 17 ]
 	);
+});
+
+test("taking the stone out takes the catalyst along, on the page and in the box", () => {
+	const page = alchemySelection( "magic", [ 13, 14, 15 ], magicStone, weapon );
+	const box = alchemyBoxSelection( "strengthen", "magic", [ 13, 14, 15 ], magicStone, weapon );
+	assert.deepEqual( page?.slots, [ 13 ] );
+	assert.deepEqual( box?.slots, [ 13 ] );
+});
+
+test("a spent catalyst leaves its slot, and a left one keeps it", () => {
+	const bag = [ weapon, magicStone ];
+	assert.deepEqual( afterAlchemyOutcome( "magic", [ 13, 14, 15 ], [ ...bag, catalyst ] ), [ 13, 14, 15 ] );
+	assert.deepEqual( afterAlchemyOutcome( "magic", [ 13, 14, 15 ], bag ), [ 13, 14 ] );
+	// Something else can move into the emptied bag slot.
+	assert.deepEqual( afterAlchemyOutcome( "magic", [ 13, 14, 15 ], [ ...bag, item( 15, "X", 0 ) ] ), [ 13, 14 ] );
+	// Lucky Powder behind an elixir is no catalyst and stays as it was.
+	assert.deepEqual( afterAlchemyOutcome( "reinforce", [ 13, 16, 17 ], [ weapon, elixir ] ), [ 13, 16, 17 ] );
 });
 
 test("the stone modes open three slots only with the box", () => {
