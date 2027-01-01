@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 const { createPresentationActions } = await import(
 	"../../src/engine/runtime/characters/presentation-actions.ts"
 );
-const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 
 /*
 ================

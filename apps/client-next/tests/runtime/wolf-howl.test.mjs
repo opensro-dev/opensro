@@ -19,7 +19,7 @@ const { createModelDecoder } = await import( "../../src/engine/runtime/assets/wo
 const { createCharacterPose } = await import( "../../src/engine/foundation/animation/animation-pose.ts" );
 const { withWolfHowl, withWolfRend } = await import( "../../src/engine/foundation/animation/bear-roar.ts" );
 const { createPresentationState } = await import( "../../src/engine/runtime/characters/presentation-state.ts" );
-const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 
 for ( const rig of [ "p_wolf_01", "p_wolf_02", "p_wolf_white_01", "p_wolf_white_02" ] ) {
 	test(`${rig}: the howl lifts the muzzle, opens the jaw and keeps the paws down`, () => {

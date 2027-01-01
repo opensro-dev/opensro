@@ -17,7 +17,7 @@ import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { createAppearanceLookup } = await import( "../../src/engine/runtime/characters/appearance-lookup.ts" );
-const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 
 const BASE = "/assets/npc/cos/p_rabbit.glb";
 const SPOTTED = "/assets/npc/cos/p_rabbit.material-1.glb";

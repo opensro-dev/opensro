@@ -13,7 +13,7 @@ import "../helpers/native-source-loader.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 const { changeLocomotion, locomotionLayers } = await import(
 	"../../src/engine/foundation/animation/locomotion-blend.ts"
 );
