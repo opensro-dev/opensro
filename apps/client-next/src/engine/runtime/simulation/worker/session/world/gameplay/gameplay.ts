@@ -10655,7 +10655,8 @@ native combat step's own fallback (006de280, #5170).
 					!!movement.huntRoute( { ...pose, regionId: drop.regionId, x: drop.x, y: drop.y, z: drop.z } )
 			) :
 			undefined;
-		const broken = brokenHuntGear( bag, settings.gearRefs );
+		// Only Auto-Skills takes a bound weapon back out of the bag.
+		const broken = brokenHuntGear( bag, settings.skillOn ? settings.gearRefs : [] );
 		const returnSlot = huntReturnSlot( bag, partyActiveJob( bag ) === JOB_THIEF );
 		const spiritSkill = findSpiritSkill();
 		const energyUse = macroHuntEnergyUse( now, local );

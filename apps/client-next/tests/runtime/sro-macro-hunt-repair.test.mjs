@@ -74,7 +74,7 @@ The type word of the item the hunt's first step uses, or undefined. rows
 are equipment rows; stacks are the consumables in the bag.
 ================
 */
-function usedItem( rows, stacks, gearRefs = [ 0, 0, 0, 0 ] ) {
+function usedItem( rows, stacks, gearRefs = [ 0, 0, 0, 0 ], skillOn = 1 ) {
 	const local = {
 		gid: 1,
 		refObjId: 1907,
@@ -104,7 +104,7 @@ function usedItem( rows, stacks, gearRefs = [ 0, 0, 0, 0 ] ) {
 	gameplay.seed( local );
 	gameplay.experimental( experimentalGameplay( experimentalOptions( { sroMacro: true } ) ) );
 	gameplay.receive( { opcode: OP_MACRO_GEAR, payload: Uint8Array.from( gearRefs.flatMap( u32 ) ) }, 0 );
-	gameplay.receive( macroReplay( { huntOn: 1, skillOn: 1, hunt: defaultHuntBlock() } ), 0 );
+	gameplay.receive( macroReplay( { huntOn: 1, skillOn, hunt: defaultHuntBlock() } ), 0 );
 	gameplay.step( 10, local );
 	gameplay.dispose();
 	const use = sent.find( f => f.opcode === OP_ITEM_USE );
@@ -125,6 +125,8 @@ test("a broken attack weapon a buff swap carried into the bag is mended too", ()
 	assert.deepEqual( usedItem( rows, [ SCROLL ], refs ), USE_SCROLL );
 	// A broken weapon nobody is bound to is only luggage.
 	assert.equal( usedItem( rows, [ HAMMER, SCROLL ] ), undefined );
+	// Neither is a bound one while Auto-Skills, which swaps it in, is off.
+	assert.equal( usedItem( rows, [ HAMMER, SCROLL ], refs, 0 ), undefined );
 });
 
 test("gear no hammer can mend sends the hunt to town instead of pressing the hammer for ever", () => {
@@ -145,12 +147,13 @@ test("a broken bound weapon counts only while no whole copy lies beside it", () 
 });
 
 test("Auto-Skills does not ask for a broken weapon, and asks once it is mended", () => {
+	/** @type {import("../../src/engine/foundation/gameplay/sro-macro.ts").MacroSettings} */
 	const settings = { ...defaultMacroSettings(), gearRefs: [ ATTACK.refObjId, 0, BUFF.refObjId, 0 ] };
 	const row = ( slot, reference, durability ) => ({ slot, durability, ...reference });
 	const worn = row( WEAPON_SOCKET, BUFF, WHOLE );
 	assert.equal( macroSkillLoadout( settings, "attack", [ worn, row( WEAPON_BAG, ATTACK, 0 ) ] ), null );
 	assert.equal(
-		macroSkillLoadout( settings, "attack", [ worn, row( WEAPON_BAG, ATTACK, WHOLE ) ] )[0].source,
+		macroSkillLoadout( settings, "attack", [ worn, row( WEAPON_BAG, ATTACK, WHOLE ) ] )?.[0].source,
 		WEAPON_BAG
 	);
 	const attacking = row( WEAPON_SOCKET, ATTACK, WHOLE );
