@@ -203,7 +203,7 @@ function sameUiControl( x: UiControl, y: UiControl ): boolean {
 			x.textAlign === y.textAlign && x.textScale === y.textScale &&
 			x.rightActivate === y.rightActivate && x.helpText === y.helpText && x.captureKeys === y.captureKeys &&
 			x.pressable === y.pressable && x.draggable === y.draggable && x.carry === y.carry &&
-			x.inspect === y.inspect &&
+			x.keepsCarry === y.keepsCarry && x.inspect === y.inspect &&
 			x.keepFocusOnAltPress === y.keepFocusOnAltPress && x.min === y.min && x.max === y.max &&
 			x.wheelLimit === y.wheelLimit && x.maxLength === y.maxLength &&
 			tuple( x.rect, y.rect ) && tuple( x.hitRect, y.hitRect ) &&

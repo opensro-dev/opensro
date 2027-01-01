@@ -105,7 +105,16 @@ export function drawStorageWindow( frame: UiAuthoredFrame, draw: StoragePaint, v
 	}
 	if ( spin ) {
 		const pages = storagePages( capacity );
-		draw.nativeSpin( frame, { node: spin, px, py, previous: "storage-prev", next: "storage-next", page, pages } );
+		draw.nativeSpin( frame, {
+			node: spin,
+			px,
+			py,
+			previous: "storage-prev",
+			next: "storage-next",
+			page,
+			pages,
+			keepsCarry: true
+		} );
 	}
 	if ( button ) {
 		const label = frame.copy( GOLD_LABEL );

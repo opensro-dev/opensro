@@ -8638,9 +8638,10 @@ export function createUi( ports: UiPorts ) {
 				) return;
 				if ( "id" in event && event.id !== null && !event.id.startsWith( "ground-drop-" ) ) return;
 			}
-			if ( event.kind === "drag" && !controls.some( c => c.id === event.id && c.draggable && !c.disabled ) ) {
-				return;
-			}
+			if (
+				event.kind === "drag" && event.id !== carriedItem?.source &&
+				!controls.some( c => c.id === event.id && c.draggable && !c.disabled )
+			) return;
 			if ( event.kind === "chat-blocks" ) {
 				blockList.load( event.value );
 				dirty = true;
@@ -10102,8 +10103,9 @@ export function createUi( ports: UiPorts ) {
 					// A store offer lifts by drag only: a click still opens the purchase box.
 					panel === "Shop" && event.id.startsWith( "shop-offer:" ))
 			) {
-				const node = controls.find( c => c.id === event.id && !c.disabled && c.draggable );
-				if ( !node ) return;
+				const rect = controls.find( c => c.id === event.id && !c.disabled && c.draggable )?.rect;
+				// A page arrow (keepsCarry) can turn the lifted item's slot away.
+				const lifted = carriedItem?.source === event.id ? carriedItem : null;
 				const worn = isWornControl( event.id ),
 					slot = event.id === "gacha-card" ?
 						gachaHud.frame( gachaInput() ).cardSlot :
@@ -10114,12 +10116,10 @@ export function createUi( ports: UiPorts ) {
 						worn ?
 						wornItem( event.id, view?.gameplay )?.slot :
 						Number( event.id.slice( event.id.indexOf( ":" ) + 1 ) );
-				if ( slot === undefined ) return;
+				if ( slot === undefined || !rect && !lifted ) return;
 				// Pointer carry replaces click selection; cancel/drop must not leave a second source armed.
 				inventorySlot = -1;
-				const prior = carriedItem?.source === event.id ?
-					carriedItem :
-					{ source: event.id, slot, worn, x: node.rect[0] + 16, y: node.rect[1] + 16 };
+				const prior = lifted ?? { source: event.id, slot, worn, x: rect![0] + 16, y: rect![1] + 16 };
 				carriedItem = { ...prior, x: prior.x + event.dx, y: prior.y + event.dy };
 				dirty = true;
 				return;

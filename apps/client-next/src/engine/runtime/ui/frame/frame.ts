@@ -551,19 +551,20 @@ authoredButton
 */
 export function authoredButton(
 	frame: UiAuthoredFrame,
-	{ node, ox, oy, id, label, disabled = false }: {
+	{ node, ox, oy, id, label, disabled = false, keepsCarry }: {
 		node: AuthoredControl;
 		ox: number;
 		oy: number;
 		id: string;
 		label: string;
 		disabled?: boolean;
+		keepsCarry?: boolean;
 	}
 ) {
 	const pressed = frame.pressed, hover = frame.hover, focus = frame.focus;
 	const r = authoredRect( node, ox, oy ), family = frame.buttonFamily( node.texture );
 	frame.paths.push( ...family );
-	frame.controls.push( { id, label, rect: r, kind: "button", disabled } );
+	frame.controls.push( { id, label, rect: r, kind: "button", disabled, ...(keepsCarry ? { keepsCarry } : {}) } );
 	frame.blocks.push( r );
 	const state = disabled ?
 		3 :
@@ -942,11 +943,12 @@ export function nativeTab(
 nativeSpin
 
 A page spinner: previous and next arrows either side of the page number.
+keepsCarry is for a page of item slots: a carried item stays on the cursor.
 ================
 */
 export function nativeSpin(
 	frame: UiAuthoredFrame,
-	{ node, px, py, previous, next, page, pages }: {
+	{ node, px, py, previous, next, page, pages, keepsCarry }: {
 		node: AuthoredControl;
 		px: number;
 		py: number;
@@ -954,6 +956,7 @@ export function nativeSpin(
 		next: string;
 		page: number;
 		pages: number;
+		keepsCarry?: boolean;
 	}
 ) {
 	const r = authoredRect( node, px, py );
@@ -969,7 +972,7 @@ export function nativeSpin(
 			rect: [ xx, r[1], SPIN_ARROW, SPIN_ARROW ],
 			texture: nativeImage( IFCOMMON + "com_" + side + "_arrow.ddj" )
 		};
-		authoredButton( frame, { node: n, ox: 0, oy: 0, id, label: id, disabled } );
+		authoredButton( frame, { node: n, ox: 0, oy: 0, id, label: id, disabled, keepsCarry } );
 	}
 	frame.quads.push(
 		...frame.text.quads(

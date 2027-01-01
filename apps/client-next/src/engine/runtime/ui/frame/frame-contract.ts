@@ -468,7 +468,15 @@ export interface AuthoredControlPaint extends AuthoredArtPaint {
 	authoredChrome( frame: UiAuthoredFrame, spec: { node: AuthoredControl; ox: number; oy: number; } ): void;
 	authoredButton(
 		frame: UiAuthoredFrame,
-		spec: { node: AuthoredControl; ox: number; oy: number; id: string; label: string; disabled?: boolean; }
+		spec: {
+			node: AuthoredControl;
+			ox: number;
+			oy: number;
+			id: string;
+			label: string;
+			disabled?: boolean;
+			keepsCarry?: boolean;
+		}
 	): void;
 	nativeSpin(
 		frame: UiAuthoredFrame,
@@ -480,6 +488,7 @@ export interface AuthoredControlPaint extends AuthoredArtPaint {
 			next: string;
 			page: number;
 			pages: number;
+			keepsCarry?: boolean;
 		}
 	): void;
 }
