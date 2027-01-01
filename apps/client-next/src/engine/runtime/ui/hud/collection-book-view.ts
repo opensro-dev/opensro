@@ -49,7 +49,8 @@ import {
 	type ResLayoutControl
 } from "@/engine/foundation/ui/res-layout";
 import { restingScrollOps } from "@/engine/foundation/ui/vertical-scroll";
-import { textBoardLines } from "@/engine/foundation/ui/text-lines";
+import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
+import { textBoardLines, textBoxParagraphs, textLines } from "@/engine/foundation/ui/text-lines";
 
 type Color = readonly [number, number, number, number];
 
@@ -63,6 +64,10 @@ const GOLD: Color = [ 1, 222 / 255, 0, 1 ];
 // CIFTextBox or text board (text-lines.ts breaks the rows; ui-glyphs.ts:
 // the board's line box is the font height plus 5).
 const LINE_PITCH = 15;
+// The least pitch of lines in the narrow face.
+const NARROW_PITCH = 12;
+// How far a text in the narrow face stays from its board's right edge.
+const BOARD_INSET = 4;
 // The CNIFBarWnd pieces' own widths (com_bar01_ 4x24, com_bar02_ 12x24;
 // battle-arena-view.ts reads the same class's art).
 const ROW_PIECE = 4;
@@ -123,7 +128,7 @@ export interface CollectionBookViewInput {
 	readonly copy: ( key: string ) => string;
 	// A string's width in the HUD's font 0: the description and story
 	// boxes break their rows at their own widths with it.
-	readonly measure: ( value: string ) => number;
+	readonly measure: ( value: string, fontIndex?: number ) => number;
 	readonly window: ResLayout;
 	readonly story: ResLayout;
 	// The story window's top left while a registered slot is open, or
@@ -205,6 +210,36 @@ function childrenOf( layout: ResLayout, parent: string, className: string ): Res
 		.map( key => layout.controls[key]! )
 		.filter( child => child.className === className )
 		.sort( ( a, b ) => a.id - b.id );
+}
+
+/*
+================
+boardText
+
+A text board's lines, cut at the board. Port-only: a text with more rows than
+the board shows takes the narrow face and breaks between words, since the
+rows it lost named who gives the collection's reward.
+================
+*/
+function boardText( value: string, board: UiRect, measure: CollectionBookViewInput["measure"] ): WindowOp[] {
+	const [left, top, width, height] = board;
+	let fontIndex = 0, pitch = LINE_PITCH, lines = textBoardLines( value, width, line => measure( line ) );
+	if ( lines.length * LINE_PITCH > height ) {
+		fontIndex = NARROW_FONT_INDEX;
+		const rows = textBoxParagraphs( value ).map( row => row.trim() ).join( "\n" );
+		lines = textLines( rows, width - BOARD_INSET, line => measure( line, fontIndex ) );
+		pitch = Math.max( NARROW_PITCH, Math.min( LINE_PITCH, Math.floor( height / lines.length ) ) );
+	}
+	return lines.map( ( line, index ) => ({
+		kind: "text",
+		value: line,
+		rect: [ left, top + index * pitch, width, pitch ],
+		color: WHITE,
+		hAlign: 0,
+		vAlign: 1,
+		clip: board,
+		fontIndex
+	}) );
 }
 
 /*
@@ -442,10 +477,7 @@ export function collectionBookView( input: CollectionBookViewInput ): WindowOp[]
 		const bodyRect = at( control( window, DESCRIPTION_BODY ) );
 		// The body is a CNIFEdit (.2dt type 6, a CNIFTextBoard): native
 		// breaks per glyph and draws inside the board, never past the box.
-		textBoardLines( copy( selected.descKey ), bodyRect[2], measure ).forEach( ( line, index ) => {
-			const rect: UiRect = [ bodyRect[0], bodyRect[1] + index * LINE_PITCH, bodyRect[2], LINE_PITCH ];
-			ops.push( { kind: "text", value: line, rect, color: WHITE, hAlign: 0, vAlign: 1, clip: bodyRect } );
-		} );
+		ops.push( ...boardText( copy( selected.descKey ), bodyRect, measure ) );
 	}
 
 	// The window's own Close (992, com_mid_button02), which closes the
@@ -476,10 +508,7 @@ export function collectionBookView( input: CollectionBookViewInput ): WindowOp[]
 		text( `[${copy( open.nameKey ) || open.codeName}]`, storyAt( control( story, STORY_NAME ) ) );
 		const storyBody = storyAt( control( story, STORY_BODY ) );
 		// Story 14 is a CNIFEdit too: the description's text-board rule.
-		textBoardLines( copy( open.storyKey ), storyBody[2], measure ).forEach( ( line, index ) => {
-			const rect: UiRect = [ storyBody[0], storyBody[1] + index * LINE_PITCH, storyBody[2], LINE_PITCH ];
-			ops.push( { kind: "text", value: line, rect, color: WHITE, hAlign: 0, vAlign: 1, clip: storyBody } );
-		} );
+		ops.push( ...boardText( copy( open.storyKey ), storyBody, measure ) );
 		// The story window's own close (control 6, com_mid_button02).
 		const close = control( story, STORY_CLOSE );
 		captionButton( "collection-book-story-close", copy( close.textKey ), close, storyAt( close ) );

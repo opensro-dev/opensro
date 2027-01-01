@@ -92,6 +92,7 @@ export interface PackStore {
 	enqueue( origin: string, digest: string, bytes: PackBytes ): Promise<void>;
 	setStartup( origin: string, digests: Iterable<string> ): void;
 	addSizes( origin: string, digests: Iterable<readonly [string, number]> ): void;
+	hasSpareRoom( length: number ): boolean;
 	flush(): Promise<void>;
 }
 

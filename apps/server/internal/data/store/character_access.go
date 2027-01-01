@@ -89,6 +89,24 @@ func (s *Store) CharacterWriteEpoch(c *domain.Character) uint64 {
 
 /*
 ================
+CharacterWriteEpochs
+
+CharacterWriteEpoch for every record of a roster, in its order, under one
+hold of the read door: it reads two counters per record and copies nothing.
+================
+*/
+func (s *Store) CharacterWriteEpochs(characters []*domain.Character) []uint64 {
+	epochs := make([]uint64, len(characters))
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i, c := range characters {
+		epochs[i] = s.writeEpochAll + s.writeEpochs[c]
+	}
+	return epochs
+}
+
+/*
+================
 noteCharacterWriteLocked
 
 Counts one write to a record. Callers hold the write lock; the map
@@ -151,19 +169,17 @@ func (s *Store) ReadCharacters(divisionID string, fn func(characters []*domain.C
 ================
 ReadCharacterGroups
 
-ReadCharacters for a walk that does work on every record: fn gets the
-division's records in groups of size, each under its own hold of the
-read lock. One hold over the whole roster keeps every writer waiting,
-and behind a waiting writer every other reader, the tick included.
+The read door for a walk that does work on many records: fn gets them in
+groups of size, each under its own hold of the read lock. One hold over the
+whole roster keeps every writer waiting, and behind a waiting writer every
+other reader, the tick included.
 
 Records may change between two groups, so fn's results fit together only
 as closely as the walk is short. fn follows ReadCharacters' rules.
 ================
 */
-func (s *Store) ReadCharacterGroups(divisionID string, size int, fn func(group []*domain.Character)) {
-	var roster []*domain.Character
-	s.ReadCharacters(divisionID, func(characters []*domain.Character) { roster = characters })
-	for group := range slices.Chunk(roster, size) {
+func (s *Store) ReadCharacterGroups(characters []*domain.Character, size int, fn func(group []*domain.Character)) {
+	for group := range slices.Chunk(characters, size) {
 		s.ReadState(func() { fn(group) })
 	}
 }

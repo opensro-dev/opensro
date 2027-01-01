@@ -132,7 +132,7 @@ func (s *Store) BindGameDataBundle(loaded domain.GameDataBundleIdentity, bundleR
 		if err := s.writeGameDataBundleLocked(fresh); err != nil {
 			return GameDataBundleRecord{}, err
 		}
-		log.Warnf("store: the release's pinned game data replaces the world's bundle record: was %s (#5939)",
+		log.Infof("store: the release's pinned game data replaces the world's bundle record: was %s (#5939)",
 			record.Identity().Describe())
 		return fresh, nil
 	}

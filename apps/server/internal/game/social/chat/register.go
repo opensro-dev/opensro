@@ -128,6 +128,9 @@ func (rt *Runtime) chatHubHandler(hub *transport.Hub, deps Dependencies, presenc
 		if rt.handleTrainingChat(s, divisionID, character, payload) {
 			return
 		}
+		if rt.handleFireworks(s, divisionID, character, payload) {
+			return
+		}
 		// Port-only, not native (SRO_ACTIVITY_HONOR): a /honor line answers the
 		// speaker's honor balance and is consumed the same way. With the
 		// Activity Honor off nothing is wired and the line is ordinary chat.

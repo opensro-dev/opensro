@@ -607,6 +607,7 @@ test("assets.json shares the current entry's attempt records, typed fields alone
 			...assetSample( 9, [] ),
 			requests: [
 				{
+					t: -3.5,
 					path: "/assets/packs/world.bin",
 					firstByteMs: -1,
 					durationMs: 15000,
@@ -615,6 +616,7 @@ test("assets.json shares the current entry's attempt records, typed fields alone
 					note: "PRIVATE_NOTE"
 				},
 				{
+					t: "PRIVATE_TIME",
 					path: "https://elsewhere.example/x?key=PRIVATE_KEY",
 					firstByteMs: 30,
 					durationMs: 900,
@@ -638,6 +640,7 @@ test("assets.json shares the current entry's attempt records, typed fields alone
 	assert.doesNotMatch( JSON.stringify( assets ), /PRIVATE_/ );
 	assert.deepEqual( assets.current.requests, [
 		{
+			t: -3.5,
 			path: "/assets/packs/world.bin",
 			firstByteMs: -1,
 			durationMs: 15000,

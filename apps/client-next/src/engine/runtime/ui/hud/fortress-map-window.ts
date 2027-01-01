@@ -28,11 +28,13 @@ import {
 	authoredClientRect,
 	type AuthoredControl,
 	type AuthoredLayout,
-	authoredRect
+	authoredRect,
+	createRelaidLayout,
+	type LayoutChanges
 } from "@/engine/foundation/ui/authored-layout";
 import { fortressWarFormat } from "@/engine/foundation/ui/fortress-war-apply";
 import { frameParts, frameRing } from "@/engine/foundation/ui/frame-ring";
-import { textLines } from "@/engine/foundation/ui/text-lines";
+import { narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
 import { worldMapFrame, worldMapQuads } from "@/engine/foundation/ui/world-map";
 import {
 	fortressAideHolder,
@@ -50,6 +52,20 @@ const NAME_NODE = 50, STATE_NODE = 52, RANK_NODE = 54, DEFENCE_NODE = 56, DURABI
 // The feature row's caption and GDR_FORTRESS_MAP_SPECIAL_STA_STR, its text.
 const FEATURE_CAPTION_NODE = 59, FEATURE_NODE = 60;
 const PAGE_NODE = 100;
+// Port-only, not native: the panel's English rows. The layout leaves 42
+// pixels for "Defense power" and 87 for a gate's durability, so names broke
+// in two and ran into their values. A name starts at the panel's left edge,
+// its value ends at the right one.
+const PANEL_X = 638, PANEL_WIDTH = 168, PANEL_GAP = 6, RIGHT = 2;
+const PANEL_ROWS = [
+	{ name: 51, value: STATE_NODE, y: 87 },
+	{ name: 53, value: RANK_NODE, y: 107 },
+	{ name: 55, value: DEFENCE_NODE, y: 127 },
+	{ name: 57, value: DURABILITY_NODE, y: 147 }
+] as const;
+const PANEL_ROW_HEIGHT = 15, PANEL_TITLE_Y = 49, FEATURE_CAPTION_Y = 167, FEATURE_Y = 187, FEATURE_HEIGHT = 148;
+const PANEL_BUTTON_X = 684;
+const relaid = createRelaidLayout( englishPanel() );
 // The three action buttons, by the action each asks for.
 const BUTTONS = [
 	{ node: 61, action: "construct" },
@@ -85,6 +101,40 @@ const TYPE_AUTHORED_ROWS = 2, TYPE_ROW = 0x1e;
 // A row's check box, how far its click reaches, and an answer's size.
 const TYPE_BOX_SIZE = 16, TYPE_ROW_WIDTH = 140;
 const TYPE_ANSWER_SIZE = [ 76, 24 ] as const;
+
+/*
+================
+englishPanel
+
+The panel's controls at their English places, by number.
+================
+*/
+function englishPanel(): LayoutChanges {
+	const line = ( y: number, height = PANEL_ROW_HEIGHT ): UiRect => [ PANEL_X, y, PANEL_WIDTH, height ];
+	return new Map<number, Partial<AuthoredControl>>( [
+		[ NAME_NODE, { rect: line( PANEL_TITLE_Y ) } ],
+		...PANEL_ROWS.map( row => [ row.name, { rect: line( row.y ) } ] as const ),
+		...PANEL_ROWS.map( row => [ row.value, { rect: line( row.y ), hAlign: RIGHT } ] as const ),
+		[ FEATURE_CAPTION_NODE, { rect: line( FEATURE_CAPTION_Y ) } ],
+		[ FEATURE_NODE, { rect: line( FEATURE_Y, FEATURE_HEIGHT ) } ]
+	] );
+}
+
+/*
+================
+valueFace
+
+The face a row's value is drawn in: the narrow one when it would reach the
+row's name ("Repair required" after "Current status:").
+================
+*/
+function valueFace( { frame, node }: MapWindow, value: string, line: AuthoredControl ): number {
+	const row = PANEL_ROWS.find( entry => entry.value === line.id ), name = row && node( row.name );
+	if ( !name ) return line.fontIndex;
+	const measure = ( text: string, face: number ) => frame.text.run( text, 0, face ).width;
+	const room = PANEL_WIDTH - PANEL_GAP - measure( frame.copy( name.text ), name.fontIndex );
+	return narrowFace( value, room, line.fontIndex, measure );
+}
 
 /*
 ================
@@ -289,7 +339,9 @@ function drawPanel( window: MapWindow ) {
 	] as const;
 	for ( const [id, value] of values ) {
 		const line = node( id );
-		if ( line ) draw.authoredText( frame, { node: line, ox: px, oy: py, value } );
+		if ( !line ) continue;
+		const fontIndex = valueFace( window, value, line );
+		draw.authoredText( frame, { node: { ...line, fontIndex }, ox: px, oy: py, value } );
 	}
 	const skill = status?.feature ? data.tooltipSkills.get( status.feature ) : undefined;
 	const feature = skill ? frame.copy( skill.nameSymbol ) : "", caption = node( FEATURE_CAPTION_NODE );
@@ -315,7 +367,7 @@ function drawButtons( { frame, draw, view, px, py, node }: MapWindow ) {
 		const button = node( row.node );
 		if ( !button ) continue;
 		draw.authoredLabeledButton( frame, {
-			node: button,
+			node: { ...button, rect: [ PANEL_BUTTON_X, button.rect[1], button.rect[2], button.rect[3] ] },
 			ox: px,
 			oy: py,
 			id: "fortress-map-" + row.action,
@@ -334,11 +386,11 @@ export function drawFortressMap(
 	frame: UiAuthoredFrame,
 	draw: FortressMapPaint,
 	view: FortressMapView,
-	layout: AuthoredLayout
+	page: AuthoredLayout
 ) {
 	const data = frame.hud, root = data?.root.GDR_FORTRESS_MAP;
 	if ( !data || !root ) return;
-	const mark = draw.beginWindow( frame ), [, , width, height] = root.rect;
+	const layout = relaid( page ), mark = draw.beginWindow( frame ), [, , width, height] = root.rect;
 	const initial: UiRect = [
 		Math.max( 0, (frame.w - width) / 2 ),
 		Math.max( 0, (frame.h - height) / 2 ),
@@ -347,9 +399,9 @@ export function drawFortressMap(
 	];
 	const [px, py] = draw.windowOrigin( frame, { name: view.panel, initial } ), nodes = Object.values( layout );
 	const window: MapWindow = { frame, draw, view, data, px, py, node: id => nodes.find( row => row.id === id ) };
-	const page = window.node( PAGE_NODE ), pose = view.game?.pose;
+	const map = window.node( PAGE_NODE ), pose = view.game?.pose;
 	draw.nativeFrame( frame, { node: root, px, py, caption: frame.copy( root.text ), closeId: "fortress-map-close" } );
-	if ( page && data.fortressMap && pose ) drawPage( window, page, data.fortressMap, pose );
+	if ( map && data.fortressMap && pose ) drawPage( window, map, data.fortressMap, pose );
 	draw.nativePage( frame, { layout, px, py, exclude: LIVE_CONTROLS } );
 	drawPanel( window );
 	drawButtons( window );

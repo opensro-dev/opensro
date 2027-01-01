@@ -11,7 +11,7 @@ list's first row; the clicks stay with ui.ts.
 ===========================================================================
 */
 import { type AuthoredControl, authoredRect } from "@/engine/foundation/ui/authored-layout";
-import { fortressWarFormat } from "@/engine/foundation/ui/fortress-war-apply";
+import { fortressClock, fortressDay, fortressWarFormat } from "@/engine/foundation/ui/fortress-war-apply";
 import { listScrollbar } from "@/engine/foundation/ui/list-scrollbar";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import type { AuthoredArtPaint, UiAuthoredFrame } from "../frame/frame-contract";
@@ -69,19 +69,17 @@ const SIDE_TEXT: readonly (string | undefined)[] = [ "UIIT_STT_GUILD_RESPECT_WAR
 ================
 dateText
 
-One reply date in the window's own format; empty before the answer.
+One reply date, "Sunday, 27 Dec 2026, 18:00"; empty before the answer.
 ================
 */
 function dateText( frame: UiAuthoredFrame, date: readonly number[] | undefined ): string {
 	if ( !date?.[0] ) return "";
 	const [year, month = 0, weekday = 0, day = 0, hour = 0, minute = 0] = date;
-	return fortressWarFormat( frame.copy( DATE_KEY + "TIME" ), [
-		year,
-		month,
-		day,
+	return fortressWarFormat( frame.copy( "UIIT_PORT_FORTRESS_WAR_DATE" ), [
 		frame.copy( DATE_KEY + WEEKDAYS[weekday] ),
-		hour,
-		minute
+		fortressDay( month, day, frame.copy ),
+		year,
+		fortressClock( hour, minute )
 	] );
 }
 

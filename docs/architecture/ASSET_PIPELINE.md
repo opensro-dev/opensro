@@ -34,7 +34,7 @@ loader. The source DDS blocks are copied verbatim; only missing mip levels come
 from D3DX. Each cached resource is bound to both its source bytes and generator
 code and checked against every authored level before use.
 
-The published data is at asset schema **6**; `scripts/build/assetSchema.mjs`
+The published data is at asset schema **7**; `scripts/build/assetSchema.mjs`
 holds the number and what each version changed.
 
 Since asset schema 3, the character model container can embed

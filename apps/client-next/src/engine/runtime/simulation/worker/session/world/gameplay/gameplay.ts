@@ -524,6 +524,7 @@ import {
 	macroPetLiving,
 	macroPotionBagSlot,
 	macroPotionBuffSkillId,
+	macroPotionBattleOver,
 	macroPotionFired,
 	macroPotionWants,
 	rearmMacroPotion
@@ -628,6 +629,7 @@ import { createTitleWindow, OP_TITLE_CHOOSE, OP_TITLE_WINDOW_REQUEST } from "./t
 import { createAchievementWindow, OP_ACHIEVEMENT_WINDOW_REQUEST } from "./achievement-window/achievement-window";
 import { createHwanLevel } from "./hwan-level/hwan-level";
 import { createBerserkLooks } from "./berserk-look/berserk-look";
+import { createFireworks } from "./fireworks/fireworks";
 import { createReverseUserPoint } from "./reverse-user-point/reverse-user-point";
 import {
 	REVERSE_RETURN_ENROLL,
@@ -860,6 +862,8 @@ const GUILD_NOTICE_CATEGORY = 0x10;
 const GUILD_BAN_REFUSED = 0x1f;
 // Server 0x3011 (529D6D), the victim's death kind; CPSMission 74FE50 here.
 const DEATH_NOTICE = 0x37ce;
+// 777E84: the 0x3122 channel that tells the local player's battle state.
+const BATTLE_STATE_CHANNEL = 8;
 // 75B8D0: the transport bag's trade level [u8].
 const OP_TRADE_STAR_COUNT = 0x352d;
 // 6FD0AA / 6FD6CE -> 877230 sets *(pDeadreckon + 0x48) = 0x1F4 (500 ms) right
@@ -1182,6 +1186,7 @@ export function createGameplay(
 		mostWanted = createMostWanted(),
 		hwanLevel = createHwanLevel(),
 		berserkLooks = createBerserkLooks(),
+		fireworks = createFireworks(),
 		reverseUserPoint = createReverseUserPoint(),
 		// The wolf tree's worn gear resolves through the bag's references.
 		petTraining = createPetTraining( ( ref, slot, magic ) => inventory.petGearItem( ref, slot, magic ) );
@@ -2345,6 +2350,7 @@ pending copy, and the next settings replay repairs what it commits.
 	let enableAfterPotionSave = false;
 	let macroVigor: import("@/engine/foundation/gameplay/sro-macro-vigor").MacroVigorBook | undefined;
 	let macroPotionQueue = emptyMacroPotionQueue( true );
+	let inBattle = false;
 	let combatPetRecoveryUntilMs = 0;
 	let macroSkillLoop = emptyMacroSkillLoop();
 	// Port-only, custom. Serialize Warlock DoT presses through the server's
@@ -2853,7 +2859,7 @@ refusal would otherwise repeat its notice.
 				used = useAutomaticItem( slot, now, true );
 			}
 			if ( !used ) continue;
-			macroPotionQueue = macroPotionFired( macroPotionQueue, row, now );
+			macroPotionQueue = macroPotionFired( macroPotionQueue, row, now, inBattle );
 			return;
 		}
 	}
@@ -3067,6 +3073,7 @@ clears it when another character enters.
 		partyRevive = partyReviveGuard();
 		petSkills.reset();
 		macroPotionQueue = emptyMacroPotionQueue( true );
+		inBattle = false;
 		combatPetRecoveryUntilMs = 0;
 		macroSkillLoop = emptyMacroSkillLoop();
 		macroDotFlight = undefined;
@@ -3106,6 +3113,7 @@ clears it when another character enters.
 		mostWanted.clear();
 		hwanLevel.clear();
 		berserkLooks.clear();
+		fireworks.clear();
 		reverseUserPoint.clear();
 		reverseFlight = 0;
 		petTraining.clear();
@@ -6960,6 +6968,12 @@ Packet handling must not depend on which HUD panel is currently open.
 					dirty = true;
 					return true;
 				}
+				if ( fireworks.receive( frame, now ) ) {
+					const lit = fireworks.notice( movement.state().pose, now );
+					if ( lit ) notices = [ ...notices.slice( -99 ), { ...lit, sequence: ++noticeSequence } ];
+					dirty = true;
+					return true;
+				}
 				if ( hwanLevel.receive( frame ) || berserkLooks.receive( frame ) ) {
 					dirty = true;
 					return true;
@@ -8027,6 +8041,14 @@ Packet handling must not depend on which HUD panel is currently open.
 				}
 				if (
 					frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 &&
+					frame.payload[4] === BATTLE_STATE_CHANNEL &&
+					new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ) === localGid
+				) {
+					inBattle = frame.payload[5] === 1;
+					if ( !inBattle ) macroPotionQueue = macroPotionBattleOver( macroPotionQueue, now );
+				}
+				if (
+					frame.opcode === OBJECT_STATE_REFRESH_OPCODE && frame.payload.length === 6 &&
 					frame.payload[4] === 1 &&
 					new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true ) === localGid
 				) {
@@ -8886,7 +8908,8 @@ Advance deadlines on the worker clock after queued packets commit and
 before take assembles the presentation snapshot.
 ================
 		*/
-		step( now: number, local?: EntityState ) {
+		step( now: number, local?: EntityState, sentFrames = 0 ) {
+			repeatPress.budget( now, sentFrames );
 			inventorySince = inventory.state().inventoryPending ? inventorySince ?? now : undefined;
 			movement.holdPrediction( movementDropped( now ) );
 			if ( arrowKeys.step( now, arrowMover( local ), arrowGate( now, local ) === "open" ) ) {
@@ -9591,6 +9614,7 @@ The published plane when something changed since the last take, else null.
 				hwanLevel: localGid === undefined ? undefined : hwanLevel.levelOf( localGid ) || undefined,
 				hwanLevels: hwanLevel.all(),
 				berserkLooks: berserkLooks.all(),
+				fireworks: fireworks.all(),
 				petTraining: petTraining.state(),
 				fellowLoadout,
 				petTailwind: petTraining.tailwind(),

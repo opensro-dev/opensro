@@ -7,9 +7,13 @@ Owns catalogue loading and selects sound bytes from the same authored tables
 as character presentation. Audio owns decoding and residency. The skill
 stage sounds come from the effect catalogue the character effects owner
 already holds (step's effects): loading it here too fetched, decoded and
-cloned its 22 MiB a second time during world entry. Readiness covers
-the current character, known skills, and resident character sound profiles;
-unrelated regions and unlearned skills do not delay world entry.
+cloned its 22 MiB a second time during world entry.
+
+World entry waits for the player's own sounds alone: the known skills and
+the own character's profile (required). The sounds of everyone else in
+view follow them (paths): a crowded town held the loading screen for
+sounds that only other characters make. Unrelated regions and unlearned
+skills are never prepared.
 
 ===========================================================================
 */
@@ -42,7 +46,7 @@ export type SoundScene = Pick<GameplayState, "localGid" | "skills" | "casts" | "
 SoundEntity
 ================
 */
-export type SoundEntity = Pick<EntityState, "refObjId" | "groundItem" | "transformSkin">;
+export type SoundEntity = Pick<EntityState, "gid" | "refObjId" | "groundItem" | "transformSkin">;
 
 const CATALOG_LIMIT = 16 << 20;
 const CATALOG_PATHS = [
@@ -51,6 +55,25 @@ const CATALOG_PATHS = [
 	"/assets/npc/manifest.json",
 	"/assets/anim/manifest.json",
 	"/assets/data/skillAudioData.json"
+] as const;
+// The player's level-up system skill uses the same authored stage table.
+const LEVEL_UP_SKILL = -2147483642;
+// The sounds of the trained pet's own skills, by its profile family.
+const BEAR_SOUNDS = [
+	PET_ROAR_SOUND,
+	PET_SHIELD_SOUND,
+	PET_SHIELD_BURST_SOUND,
+	PET_BOND_TRANSFER_SOUND,
+	PET_BOND_REVIVE_SOUND
+] as const;
+const HUNTER_SOUNDS = [
+	PET_HOWL_SOUND,
+	PET_REND_SOUND,
+	PET_EXECUTE_SOUND,
+	PET_SWEEP_SOUND,
+	PET_HUNT_SOUND,
+	"/assets/audio/sfx/prim/snd/skill2/usk_wizard_cold_area_a.wav",
+	"/assets/audio/sfx/prim/snd/skill2/usk_wizard_cold_hit_a.wav"
 ] as const;
 
 /*
@@ -106,6 +129,45 @@ function sameMembers<T>( a: ReadonlySet<T>, b: ReadonlySet<T> ): boolean {
 
 /*
 ================
+shownRef
+
+The character an entity is drawn, and therefore heard, as.
+================
+*/
+function shownRef( entity: SoundEntity ): number {
+	return entity.transformSkin?.refObjId ?? entity.refObjId;
+}
+
+/*
+================
+petSounds
+================
+*/
+function petSounds( wantedProfiles: ReadonlySet<string> ): readonly string[] {
+	const names = [ ...wantedProfiles ];
+	const bear = names.some( name => name === "COS_P_BEAR" || name === "COS_P_BEAR2" );
+	const hunter = names.some( name => name.startsWith( "COS_P_WOLF" ) || name.startsWith( "COS_P_PENGUIN" ) );
+	return [ ...(bear ? BEAR_SOUNDS : []), ...(hunter ? HUNTER_SOUNDS : []) ];
+}
+
+/*
+================
+stageSounds
+
+The sounds one skill's effect stages play.
+================
+*/
+function stageSounds( row: EffectRow | undefined ): readonly string[] {
+	const sounds = (row?.stages ?? []).flatMap( stage => [ stage.sound, stage.soundEnd ] )
+		.filter( ( path ): path is string => !!path );
+	if ( sounds.some( path => !path.startsWith( "/assets/audio/" ) || path.includes( ".." ) ) ) {
+		throw Error( "Invalid skill sound path" );
+	}
+	return sounds;
+}
+
+/*
+================
 createSoundPreparation
 ================
 */
@@ -129,6 +191,8 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 		attachedEffects: SoundScene["attachedEffects"] | undefined;
 		ids: Set<number> | null;
 		refs: Set<number> | null;
+		ownIds: Set<number>;
+		ownRefs: Set<number>;
 	} = {
 		petTraining: undefined,
 		entities: null,
@@ -136,8 +200,12 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 		casts: undefined,
 		attachedEffects: undefined,
 		ids: null,
-		refs: null
+		refs: null,
+		ownIds: new Set(),
+		ownRefs: new Set()
 	};
+	// The player's own sounds, and those followed by everyone else's.
+	let required: readonly string[] = [];
 	let paths: readonly string[] = [];
 	let active = false;
 
@@ -199,12 +267,39 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 
 	/*
 	================
-	select
-	Known skills include the server-provisioned racial basic attacks. Preserve
-	both root spellings because player and non-player dispatch use different ones.
+	soundsOf
+
+	Every sound the given skills and characters make. Preserve both root
+	spellings because player and non-player dispatch use different ones.
 	================
 	*/
-	function select( gameplay: SoundScene, entities: readonly SoundEntity[], effects: SoundEffects ) {
+	function soundsOf( ids: ReadonlySet<number>, refs: ReadonlySet<number>, pets: boolean, catalog: SoundEffects ) {
+		const wantedProfiles = new Set<string>();
+		for ( const id of refs ) {
+			const row = characters.get( id );
+			if ( !row ) continue;
+			wantedProfiles.add( row.soundProfileName ?? profiles[row.codename]?.soundProfileName ?? row.codename );
+		}
+		const groups = new Set<string>( [ "-", ...[ ...ids ].flatMap( id => skills?.get( id ) ?? [] ) ] );
+		const wanted = new Set<string>( pets ? petSounds( wantedProfiles ) : [] );
+		for ( const row of rules ) {
+			const heard = row.object === "PLAYER" ? groups.has( row.skillId ?? "-" ) : wantedProfiles.has( row.object );
+			if ( heard && row.publicPath ) wanted.add( row.publicPath );
+		}
+		for ( const id of [ ...ids, LEVEL_UP_SKILL ] ) {
+			for ( const path of stageSounds( catalog[String( id )] ) ) wanted.add( path );
+		}
+		return wanted;
+	}
+
+	/*
+	================
+	select
+	Known skills include the server-provisioned racial basic attacks. The
+	player's own sounds come first: they alone hold world entry.
+	================
+	*/
+	function select( gameplay: SoundScene, entities: readonly SoundEntity[], catalog: SoundEffects ) {
 		if (
 			selection.ids && selection.petTraining === gameplay.petTraining && selection.entities === entities &&
 			selection.skills === gameplay.skills &&
@@ -216,77 +311,27 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 		selection.skills = gameplay.skills;
 		selection.casts = gameplay.casts;
 		selection.attachedEffects = gameplay.attachedEffects;
-		const ids = new Set( gameplay.skills ?? [] );
+		const ownIds = new Set( gameplay.skills ?? [] ), ids = new Set( ownIds );
 		for ( const cast of gameplay.casts ?? [] ) ids.add( cast.skill );
 		for ( const effect of gameplay.attachedEffects ?? [] ) ids.add( effect.skill );
-		const refs = new Set<number>();
-		for ( const entity of entities ) {
-			if ( !entity.groundItem ) refs.add( entity.transformSkin?.refObjId ?? entity.refObjId );
-		}
+		const heard = entities.filter( entity => !entity.groundItem );
+		const refs = new Set( heard.map( shownRef ) );
+		const ownRefs = new Set( heard.filter( entity => entity.gid === gameplay.localGid ).map( shownRef ) );
+		// A stranger's cast changes ids alone: the own sounds are kept then.
+		const ownChanged = !selection.ids || !sameMembers( selection.ownIds, ownIds ) ||
+			!sameMembers( selection.ownRefs, ownRefs );
 		if (
-			!expansionChanged && selection.ids && sameMembers( selection.ids, ids ) &&
+			!expansionChanged && !ownChanged && sameMembers( selection.ids!, ids ) &&
 			sameMembers( selection.refs!, refs )
 		) return;
 		selection.ids = ids;
 		selection.refs = refs;
-		const wantedProfiles = new Set<string>();
-		for ( const id of refs ) {
-			const row = characters.get( id );
-			if ( row ) {
-				wantedProfiles.add( row.soundProfileName ?? profiles[row.codename]?.soundProfileName ?? row.codename );
-			}
-		}
-		const groups = new Set<string>( [ "-" ] );
-		for ( const id of ids ) for ( const name of skills?.get( id ) ?? [] ) groups.add( name );
-		const wanted = new Set<string>();
-		if ( gameplay.petTraining && (wantedProfiles.has( "COS_P_BEAR" ) || wantedProfiles.has( "COS_P_BEAR2" )) ) {
-			for (
-				const path of [
-					PET_ROAR_SOUND,
-					PET_SHIELD_SOUND,
-					PET_SHIELD_BURST_SOUND,
-					PET_BOND_TRANSFER_SOUND,
-					PET_BOND_REVIVE_SOUND
-				]
-			) wanted.add( path );
-		}
-		if (
-			gameplay.petTraining &&
-			[ ...wantedProfiles ].some( name => name.startsWith( "COS_P_WOLF" ) || name.startsWith( "COS_P_PENGUIN" ) )
-		) {
-			for (
-				const path of [
-					PET_HOWL_SOUND,
-					PET_REND_SOUND,
-					PET_EXECUTE_SOUND,
-					PET_SWEEP_SOUND,
-					PET_HUNT_SOUND,
-					"/assets/audio/sfx/prim/snd/skill2/usk_wizard_cold_area_a.wav",
-					"/assets/audio/sfx/prim/snd/skill2/usk_wizard_cold_hit_a.wav"
-				]
-			) {
-				wanted.add( path );
-			}
-		}
-		for ( const row of rules ) {
-			if ( !row.publicPath ) continue;
-			if ( row.object === "PLAYER" ? groups.has( row.skillId ?? "-" ) : wantedProfiles.has( row.object ) ) {
-				wanted.add( row.publicPath );
-			}
-		}
-		// The player's level-up system skill uses the same authored stage table.
-		for ( const id of [ ...ids, -2147483642 ] ) {
-			for ( const stage of effects[String( id )]?.stages ?? [] ) {
-				for ( const path of [ stage.sound, stage.soundEnd ] ) {
-					if ( !path ) continue;
-					if ( !path.startsWith( "/assets/audio/" ) || path.includes( ".." ) ) {
-						throw Error( "Invalid skill sound path" );
-					}
-					wanted.add( path );
-				}
-			}
-		}
-		paths = [ ...wanted ].sort();
+		selection.ownIds = ownIds;
+		selection.ownRefs = ownRefs;
+		if ( ownChanged ) required = [ ...soundsOf( ownIds, ownRefs, false, catalog ) ].sort();
+		const own = new Set( required );
+		const all = soundsOf( ids, refs, !!gameplay.petTraining, catalog );
+		paths = [ ...required, ...[ ...all ].filter( path => !own.has( path ) ).sort() ];
 	}
 
 	/*
@@ -331,7 +376,10 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 				failure = `Sound preparation ${CATALOG_PATHS[cursor] ?? "selection"}: ${String( error )}`;
 			}
 		},
+		// What to load, the player's own sounds first.
 		paths: () => active ? paths : [],
+		// What world entry waits for.
+		required: () => active ? required : [],
 		ready: () => !active || (!failure && cursor === CATALOG_PATHS.length && effects !== null),
 		error: () => failure,
 		/*
@@ -343,7 +391,7 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 			disposed = true;
 			if ( job !== null ) assets.cancel( job );
 			job = null;
-			paths = [];
+			required = paths = [];
 			characters.clear();
 		}
 	};

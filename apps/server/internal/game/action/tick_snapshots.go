@@ -46,7 +46,7 @@ import (
 )
 
 // tickSnapshotKind names one snapshot root's copy shape. Kinds never
-// share an entry: a combat copy drops bag rows a cast copy keeps, so
+// share an entry: an equipment copy drops rows a combat copy keeps, so
 // a reader cleared for one shape must never be served another.
 type tickSnapshotKind uint8
 

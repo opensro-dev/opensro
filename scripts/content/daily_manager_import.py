@@ -173,6 +173,18 @@ def stand_rows(later_rows, later_ids, staged):
 
 
 # ================
+# remove_speech
+#
+# The speech a previous build merged: appended lines leave, replaced
+# lines come back. speech is that build's marker record, or None.
+# ================
+def remove_speech(variant, speech):
+	game_path = variant_tables.text_path(TEXT_FILE)
+	if speech and variant.laid_file(game_path) is not None:
+		variant.write(game_path, blue.restore_text(variant.read(game_path), set(speech["appended"]), speech["replaced"]))
+
+
+# ================
 # remove_owned
 #
 # The rows this layer laid in shared tables: its stands and its speech.
@@ -185,10 +197,7 @@ def remove_owned(variant, prior):
 	if stands and variant.laid_file(game_path) is not None:
 		variant.write(game_path, arabia.drop_rows(variant.read(game_path), 0,
 			{row[0] for row in stands}, prior["standsEnded"]))
-	speech = prior.get("speech")
-	game_path = variant_tables.text_path(TEXT_FILE)
-	if speech and variant.laid_file(game_path) is not None:
-		variant.write(game_path, blue.restore_text(variant.read(game_path), set(speech["appended"]), speech["replaced"]))
+	remove_speech(variant, prior.get("speech"))
 
 
 # ================

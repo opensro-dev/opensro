@@ -26,7 +26,7 @@ import { frameParts, frameRing } from "./frame-ring";
 import { normalTile } from "./normal-tile";
 import { comboBoxChrome } from "./combo-box";
 import { stretchRing, stretchRingParts } from "./stretch-ring";
-import { fitLines, narrowFace } from "./text-lines";
+import { fitLines, narrowFace, shortCaption } from "./text-lines";
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import { academyCanJoin, type AcademyState } from "@/engine/foundation/gameplay/academy";
 import type { GlyphStyle } from "@/engine/foundation/rendering/ui-glyphs";
@@ -180,10 +180,7 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 			);
 			paths.push( ...variants );
 			image( variants[disabled ? 3 : pressed === id ? 2 : hover === id ? 1 : 0]!, r );
-			const caption = data.strings[node.text] ?? node.text;
-			// Port-only: a head wider than its plate ("Graduates" on 48
-			// pixels runs into "Member") takes the narrow face.
-			const fontIndex = narrowFace( caption, r[2], node.fontIndex, args.measure );
+			const { caption, fontIndex } = buttonCaption( args, node, r[2] );
 			quads.push(
 				...text( caption, r, r, disabled ? [ .5, .5, .5, 1 ] : node.color, { fontIndex, hAlign: 1, vAlign: 1 } )
 			);
@@ -360,6 +357,21 @@ export function academyLayout( args: AcademyLayoutArgs ) {
 		}
 	}
 	return { quads, controls, paths };
+}
+
+/*
+================
+buttonCaption
+
+A button's words and face. Port-only: a head wider than its plate takes the
+narrow face, and one too wide for that its shorter wording ("Graduates" on
+48 pixels ran into "Member").
+================
+*/
+function buttonCaption( { data, measure }: AcademyLayoutArgs, node: AuthoredControl, width: number ) {
+	const whole = data.strings[node.text] ?? node.text, face = narrowFace( whole, width, node.fontIndex, measure );
+	const caption = measure( whole, face ) <= width ? whole : shortCaption( whole );
+	return { caption, fontIndex: narrowFace( caption, width, node.fontIndex, measure ) };
 }
 
 /*

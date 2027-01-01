@@ -132,12 +132,17 @@ const sunShadow = runtime + "renderer/device/sun-shadow.ts";
 const hdr = runtime + "renderer/device/hdr.ts";
 const brightness = runtime + "renderer/device/brightness.ts";
 const ambientOcclusion = runtime + "renderer/device/ambient-occlusion.ts";
+// Port-only: a firework show (SRO_FIREWORKS): its picture's owner on the
+// device, and its sounds, made in a worker of their own and mixed beside
+// the game's in audio.ts's context.
+const fireworks = runtime + "renderer/device/fireworks.ts",
+	fireworkSounds = runtime + "audio/fireworks/fireworks.ts";
 // Port-only: the experimental 4x multisampled scene buffers (device/msaa.ts).
 const msaa = runtime + "renderer/device/msaa.ts";
 const animation = runtime + "renderer/device/animation.ts";
 const particleQuery = runtime + "renderer/device/particle-query.ts";
 // The allocation meter (device/gpu-allocation-meter.ts): wraps the device's
-// two creation methods to count what every owner allocates (#4545).
+// creation methods to count what every owner allocates (#4545).
 const allocationMeter = runtime + "renderer/device/gpu-allocation-meter.ts";
 // The write describer (device/gpu-write-errors.ts): wraps the queue's
 // writeBuffer so a refused write names its buffer and bytes.
@@ -235,7 +240,8 @@ const deviceInternals = [
 	hdr,
 	brightness,
 	ambientOcclusion,
-	msaa
+	msaa,
+	fireworks
 ];
 export const rules = {
 	createQuerySet: [ timing ],
@@ -263,11 +269,11 @@ export const rules = {
 	// The picking mask readback, shared by the renderer and the asset worker.
 	// The viewer encodes its still to a PNG (docs/guides/VIEWER.md).
 	OffscreenCanvas: [ "src/engine/foundation/rendering/pick-alpha.ts", bugRecorder, runtime + "viewer/viewer.ts" ],
-	AudioContext: [ tableVoice, runtime + "audio/audio.ts" ],
+	AudioContext: [ tableVoice, runtime + "audio/audio.ts", fireworkSounds ],
 	decodeAudioData: [ runtime + "audio/audio.ts" ],
 	createPanner: [ runtime + "audio/audio.ts" ],
-	createBufferSource: [ tableVoice, runtime + "audio/audio.ts" ],
-	createGain: [ runtime + "audio/audio.ts" ],
+	createBufferSource: [ tableVoice, runtime + "audio/audio.ts", fireworkSounds ],
+	createGain: [ runtime + "audio/audio.ts", fireworkSounds ],
 	// The viewer page drives its own frames (viewer-runtime.ts, docs/guides/VIEWER.md).
 	requestAnimationFrame: [ kaliScene, dartWindow, runtime + "runtime-frame.ts", runtime + "viewer-runtime.ts" ],
 	cancelAnimationFrame: [ kaliScene, dartWindow, runtime + "runtime-frame.ts", runtime + "runtime-lifetime.ts" ],
@@ -425,7 +431,7 @@ export const rules = {
 		runtime + "simulation/worker/network/links.ts",
 		runtime + "simulation/worker/network/wt-path.ts"
 	],
-	Worker: [ runtime + "simulation/host.ts", runtime + "assets/assets.ts" ]
+	Worker: [ runtime + "simulation/host.ts", runtime + "assets/assets.ts", fireworkSounds ]
 };
 // A geometry pipeline for a native state no scene precompiles is compiled
 // at its first upload, as D3D9 applies any render state at once.
@@ -485,7 +491,7 @@ for ( const name of [ "mapAsync", "getMappedRange" ] ) rules[name].push( socketP
 rules.createSampler.push( geometry );
 // The allocation meter creates nothing itself: it wraps the device's
 // creation methods so every owner's allocation joins the GPU totals.
-for ( const name of [ "createBuffer", "createTexture" ] ) rules[name].push( allocationMeter );
+for ( const name of [ "createBuffer", "createTexture", "createBindGroup" ] ) rules[name].push( allocationMeter );
 // The write describer writes nothing itself: it wraps the queue's writes.
 rules.writeBuffer.push( writeErrors );
 for ( const name of [ "createBuffer", "writeBuffer", "createCommandEncoder", "finish", "submit" ] ) {
@@ -646,6 +652,23 @@ for (
 		"beginRenderPass"
 	]
 ) rules[name].push( hdr );
+// A firework show's passes, on the frame's encoder, and its own buffers.
+for (
+	const name of [
+		"createShaderModule",
+		"createRenderPipelineAsync",
+		"createBindGroupLayout",
+		"createPipelineLayout",
+		"createBuffer",
+		"createTexture",
+		"createSampler",
+		"createBindGroup",
+		"writeBuffer",
+		"beginRenderPass"
+	]
+) rules[name].push( fireworks );
+// Its sounds arrive as samples: an AudioBuffer, not a GPU buffer.
+rules.createBuffer.push( fireworkSounds );
 // The video page's brightness owner (#3908): the scene intermediate and
 // the gamma pass the frame presents through.
 for (
@@ -803,6 +826,7 @@ export function verifyCapabilities( base = root ) {
 					shadows,
 					sunShadow,
 					waterReflection,
+					fireworks,
 					msaa,
 					finish,
 					device,

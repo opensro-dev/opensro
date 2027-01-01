@@ -92,6 +92,48 @@ func TestSpawnEntrySkillsRebuildsWhenTheRegistryMoves(t *testing.T) {
 
 /*
 ================
+TestSpawnEntrySkillsReadsARefreshedEffectInPlace
+
+An aura writes the same effect again and again with a later end. Each write
+retires the registry's view, but not the projection: it is served again with
+the new remaining time, and the read after a write allocates no more than the
+read before it.
+================
+*/
+func TestSpawnEntrySkillsReadsARefreshedEffectInPlace(t *testing.T) {
+	const durationMs, start, runs = 5000, 10000, 100
+	rt, c := newActiveEffectTestRuntime(t, staticSkillSource{
+		100: {ID: 100, Group: 9, SpawnToken: true, SpawnStatus: true, EffectDurationMs: durationMs},
+	})
+	if !rt.ApplyCharacterEffectPresentation(testDivision, c.Name, 100, 99, statuseffect.StateActive, false, EffectPresentation{Phase: 2}, start) {
+		t.Fatal("apply")
+	}
+	effect := rt.effects.Snapshot(testDivision, c.Name)[0]
+	now := int64(start)
+	refresh := func() {
+		now++
+		effect.StartedAtMs, effect.ExpiresAtMs = now, now+durationMs
+		rt.effects.Apply(effect)
+	}
+	read := func() []enterworld.EntrySkill { return rt.spawnEntrySkillsAt(testDivision, c.Name, now) }
+
+	now += 1000
+	first := read()
+	refresh()
+	second := read()
+	if len(first) != 1 || len(second) != 1 || &second[0] != &first[0] || *second[0].Remaining != durationMs {
+		t.Fatalf("after the refresh: %+v, was %+v", second, first)
+	}
+	settled := testing.AllocsPerRun(runs, func() { read() })
+	writes := testing.AllocsPerRun(runs, refresh)
+	both := testing.AllocsPerRun(runs, func() { refresh(); read() })
+	if both-writes > settled {
+		t.Errorf("reading after a refresh made %.0f allocations, %.0f without one", both-writes, settled)
+	}
+}
+
+/*
+================
 BenchmarkSpawnEntrySkillsProjection
 
 The #2030 measure: the fresh projection (entrySkillsAt, the

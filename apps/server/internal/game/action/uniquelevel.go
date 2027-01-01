@@ -110,12 +110,12 @@ func UniqueTableLevelFromEnv() (uint8, bool, error) {
 uniqueDropTableLevel
 
 The level this monster's equipment tables roll at: its own level natively,
-for a monster that is not a unique, and with SRO_UNIQUE_MAX_LEVEL_LOOT off;
+for a monster TakesUniqueRules refuses, and with SRO_UNIQUE_MAX_LEVEL_LOOT off;
 UniqueTableLevel otherwise.
 ================
 */
 func (rt *Runtime) uniqueDropTableLevel(mob monster.Instance) uint8 {
-	if !rt.UniqueRules.MaxLevelLoot || !RollsUniqueDrops(mob.Rarity()) {
+	if !rt.UniqueRules.MaxLevelLoot || !TakesUniqueRules(mob.Rarity(), mob.Ref.BaseCodename()) {
 		return mob.Ref.Level
 	}
 	return UniqueTableLevel(UniqueLootLevel{LevelCap: rt.LevelCap, LootDegree: rt.UniqueRules.LootDegree,

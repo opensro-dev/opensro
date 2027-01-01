@@ -90,6 +90,10 @@ func BuildPool(refs []monster.MonsterRef) Pool {
 		if ref.VariantOf != "" {
 			continue
 		}
+		// Port-only: the Cave of Discipline's generals have a raid's HP.
+		if monster.IsSiegeDungeonGeneral(ref.Codename) {
+			continue
+		}
 		if ref.Scripted() || ref.Structure || ref.MaxHP == 0 || ref.ModelPath == "" || ref.DefaultSkillIDs == ([10]uint32{}) || !ref.CombatPinned || !ref.RewardActionPinned || ref.ExpToGive == 0 || ref.RunSpeed <= 0 || monster.TradeNpcMonster(ref) {
 			continue
 		}
@@ -154,15 +158,17 @@ func (p Pool) StageNormals(level, stage int) []monster.MonsterRef {
 	}
 	// Port-only: the native tomb ends at 100. Fill the missing upper
 	// levels with copies of its last eligible species, never field edits.
-	if level >= 97 && level <= 100 && high >= 100 {
-		last := p.Normals(high)
-		if len(last) > 0 && last[0].Level >= 99 {
-			for next := max(low, int(last[0].Level)+1); next <= high; next++ {
-				ref := last[(next-low)%len(last)]
-				ref.Level = uint8(next)
-				refs = append(refs, ref)
-			}
-		}
+	if level < 97 || level > 100 || high < 100 {
+		return refs
+	}
+	last := p.Normals(high)
+	if len(last) == 0 || last[0].Level < 99 {
+		return refs
+	}
+	for next := max(low, int(last[0].Level)+1); next <= high; next++ {
+		ref := last[(next-low)%len(last)]
+		ref.Level = uint8(next)
+		refs = append(refs, ref)
 	}
 	return refs
 }

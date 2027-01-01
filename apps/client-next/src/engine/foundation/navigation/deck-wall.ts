@@ -14,6 +14,9 @@ INFERENCE (as on the server): neither binary is cited for one object's walls
 met from another's deck. The rule covers only objects without a way in or
 out, which no walk can enter legitimately.
 
+A walker on a building of Hotan's fortress passes: that deck runs over the
+closed plate the castle stands on (server fortress_ground.go).
+
 ===========================================================================
 */
 import type { NavMesh, NavPlacement } from "@/engine/contracts/navigation";
@@ -49,6 +52,8 @@ const HEIGHT_SLACK = 10;
 const COPY_ROUNDING = .01;
 // The walker is taken to stand this far short of the wall. Server deckWallBackoffUnits.
 const STAND_OFF = 1;
+// A building of Hotan's fortress names the zones of its structures so. Server castlePlateZone.
+const CASTLE_PLATE_ZONE = "structure_pos_ht_";
 
 /*
 ================
@@ -118,17 +123,30 @@ function sameObject( a: NavPlacement, b: NavPlacement ): boolean {
 
 /*
 ================
+runsOverCastlePlate
+
+Whether a deck is one of Hotan's fortress buildings.
+================
+*/
+function runsOverCastlePlate( deck: NavMesh ): boolean {
+	return !!deck.eventNames?.some( name => name.toLowerCase().startsWith( CASTLE_PLATE_ZONE ) );
+}
+
+/*
+================
 deckHeight
 
 The height of the deck the walker stands on at this fraction, null where it
-stands on the ground or on the object itself.
+stands on the ground, on the object itself or on a deck that runs over it.
 ================
 */
 function deckHeight( walk: DeckWalk, itself: NavPlacement, t: number ): number | null {
 	const here = deckAt( walk.spans, t );
 	const own = walk.spans.filter( span => sameObject( walk.objects[span.placement]!, itself ) );
 	if ( !here || deckAt( own, t ) ) return null;
-	const deck = walk.objects[here.placement]!, q = navLocal( deck, ...pointAt( walk, t ) );
+	const deck = walk.objects[here.placement]!;
+	if ( runsOverCastlePlate( deck.mesh ) ) return null;
+	const q = navLocal( deck, ...pointAt( walk, t ) );
 	const height = navHeight( deck.mesh, q[0], q[2], q[1], here.cell );
 	return height === null ? null : height + deck.y;
 }

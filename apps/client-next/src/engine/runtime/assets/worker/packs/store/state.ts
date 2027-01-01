@@ -48,11 +48,13 @@ export type StoreState = {
 	budgetOf: ( quota: number | undefined ) => number;
 	budget: number;
 	estimatedAt: number;
+	// Whether budget comes from the browser yet; until then it is the least
+	// budget, and nothing is evicted to fit it (store/budget.ts).
+	budgetRead: boolean;
 	admission: Admission;
 	inventory: Inventory;
-	// The shards while open (store/open.ts), and the callers waiting on it.
+	// The shards while open (store/open.ts).
 	opened: Promise<Shards | null> | null;
-	openingWaiters: number;
 	// The legacy cache while it has entries to move (store/legacy.ts).
 	legacy: Cache | null;
 	// The serial chain every write and removal runs on (store/publication.ts).
@@ -80,10 +82,10 @@ export function createStoreState( budgetOf: ( quota: number | undefined ) => num
 		budgetOf,
 		budget: MIN_BUDGET_BYTES,
 		estimatedAt: -Infinity,
+		budgetRead: false,
 		admission: createAdmission(),
 		inventory: createInventory(),
 		opened: null,
-		openingWaiters: 0,
 		legacy: null,
 		tail: Promise.resolve(),
 		pending: new Map(),

@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/siegedungeon"
 )
 
 // EnvBetaUniqueRespawn turns the beta unique respawn window on ("on", "1", "true").
@@ -112,7 +113,9 @@ SRO_BETA_UNIQUE_RESPAWN on, a respawning unique nest draws its respawn
 delay over 45-90 minutes instead of the operator backup's 20-36 minute
 rows. The temple sanctum keepers keep their authored 3-hour row: their
 window lasts 90 minutes, and the beta window would let a killed keeper
-return before the sanctum closes (port choice, #3787). Port-only, not
+return before the sanctum closes (port choice, #3787). The Cave of
+Discipline's generals keep their 5-10 minutes: the cave closes after 20, so
+in the beta window none would return (#7187). Port-only, not
 native (owner decision 2026-11-07, #2719): with
 SRO_JANGAN_CAVE_RESPAWN on, a respawning non-unique nest in the Ch'in
 Tomb cave regions draws over 1-3 seconds instead of its authored row
@@ -123,13 +126,23 @@ Off or unset keeps the authored row.
 */
 func (s *MonsterState) nestDelay(nest monster.NestRow, ratePct float32) (uint32, uint32) {
 	minSec, maxSec := nest.RespawnDelayMinSec, nest.RespawnDelayMaxSec
-	if BetaUniqueRespawnEnabled() && nest.Respawn && s.nestUnique(nest) && !nest.SanctumKeeper {
+	if s.betaUniqueWindow(nest) {
 		minSec, maxSec = betaUniqueRespawnMinSec, betaUniqueRespawnMaxSec
 	}
 	if s.janganCaveWindow(nest) {
 		minSec, maxSec = janganCaveRespawnMinSec, janganCaveRespawnMaxSec
 	}
 	return monster.NestDelay(minSec, maxSec, ratePct, s.randomWord)
+}
+
+/*
+================
+MonsterState.betaUniqueWindow
+================
+*/
+func (s *MonsterState) betaUniqueWindow(nest monster.NestRow) bool {
+	return BetaUniqueRespawnEnabled() && nest.Respawn && s.nestUnique(nest) &&
+		!nest.SanctumKeeper && nest.WorldCode != siegedungeon.WorldCodeName
 }
 
 /*

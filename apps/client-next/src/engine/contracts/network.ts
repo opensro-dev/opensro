@@ -38,6 +38,8 @@ export interface NetworkOwner {
 	// Every frame received on the current socket, transport control (pings,
 	// pongs) included: a live link changes it even when no game frame comes.
 	received(): number;
+	// Frames this client sent on any link: the server budgets them.
+	sent(): number;
 	// Every inbound byte, counted as it arrives: a record still being
 	// reassembled (the ~1 MB 0x0007 answer) moves this long before
 	// received() can, so the world's stall detector reads a link that

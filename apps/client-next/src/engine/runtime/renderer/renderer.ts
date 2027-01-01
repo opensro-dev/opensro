@@ -23,6 +23,7 @@ import {
 } from "@/engine/foundation/rendering/ferry-boat";
 import { createWake } from "@/engine/foundation/rendering/ship-wake";
 import { pickVolumeDepth } from "@/engine/foundation/rendering/pick-volume";
+import { createFireworksStage } from "./fireworks-stage";
 import { shownWeather } from "@/engine/foundation/rendering/shown-weather";
 import {
 	backgroundDrawDistance,
@@ -50,6 +51,7 @@ import { copyGeometry } from "@/engine/foundation/rendering/geometry";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { createDeviceRecovery, newDeviceCures } from "@/engine/foundation/rendering/device-recovery";
 import { createStartWatch, pictureOptions, startStallError } from "@/engine/foundation/rendering/device-start";
+import { avoidsIndirectDraws } from "@/engine/foundation/rendering/gpu-facts";
 import { createDevice } from "./device/device";
 import { createSurface } from "./surface/surface";
 import { createFrame } from "./frame/frame";
@@ -290,6 +292,7 @@ export function createRenderer(
 	// one display-class reader the UI runtime also uses: the display class
 	// does not change while the page lives.
 	const phone = phoneDisplay( browserDisplayClass() );
+	const fireworks = createFireworksStage( phone );
 	const portrait = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
 	// A released draw never reaches a submit; the report names who kept it.
 	// The character owner publishes a fresh array on a rebuild. A retained
@@ -391,6 +394,9 @@ export function createRenderer(
 	// Stale-draw release stacks cost an Error per released draw: a probe only.
 	const releaseStacks = diagnostics.drawReleaseStacks === true;
 	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, false, false, releaseStacks );
+	// Whether this page's devices draw without indirect draws from now on: once
+	// a chip hung, every replacement does (gpu-facts.ts avoidsIndirectDraws).
+	let directDraws = false;
 	let lastSceneWidth = 0, lastSceneHeight = 0, lastSceneScale = 0;
 	// The options that scene was drawn with (experimental is replaced, never changed).
 	let lastVideo = experimental, lastBloom = false;
@@ -526,8 +532,11 @@ export function createRenderer(
 			error: device.error(),
 			stage: device.startStage(),
 			facts: device.adapterFacts(),
-			drew: lastSceneScale > 0
+			drew: lastSceneScale > 0,
+			bindGroups: device.gpuAllocations().bindGroups,
+			directDraws
 		};
+		directDraws = avoidsIndirectDraws( directDraws, lost.facts, lost.error );
 		lastSceneWidth = lastSceneHeight = lastSceneScale = 0;
 		partitioned = undefined;
 		worldDraws.length = characterDraws.length = deferredCharacterDraws.length = 0;
@@ -574,7 +583,8 @@ export function createRenderer(
 			diagnostics.gpuAnimation !== false,
 			true,
 			fallbackAdapter,
-			releaseStacks
+			releaseStacks,
+			directDraws
 		);
 		startWatch.replaced( performance.now(), lost );
 		followFeatures( device );
@@ -915,6 +925,7 @@ export function createRenderer(
 		audioListener: () => soundListener,
 		// Experimental > Hide weather draws the world clear (shown-weather.ts).
 		setWeather: value => world.weather( shownWeather( value, experimental.hideWeather ) ),
+		setFireworks: value => fireworks.set( value ),
 		setWorldLayers: value => world.worldLayers( value ),
 		setWorldClock: value => world.clock( value ),
 		setCharacterModel: characters.model,
@@ -1586,6 +1597,10 @@ export function createRenderer(
 								...(preview ? [] : liveCharacters.filter( draw => !draw.blended ))
 							] :
 							[],
+						fireworks: device.fireworks(
+							preview ? null : fireworks.frame( scene, sceneWidth, sceneHeight ),
+							fireworks.stars
+						),
 						// Ambient occlusion (experimental, port-only; #2094):
 						// prepared against the scene and camera like the
 						// bloom stage; preview frames never arm it.

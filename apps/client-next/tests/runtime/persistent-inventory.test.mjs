@@ -102,6 +102,41 @@ test("an entry no admitted manifest names is evicted before any the manifest nam
 	assert.equal( store.stats().evictions, 1 );
 });
 
+test("spare room is free budget or an older release's entry, never this release's", async t => {
+	storage( t );
+	const seed = createPersistentAssets();
+	await seed.write( ORIGIN, "stale", BYTES );
+	const store = createPersistentAssets( () => 3 * BYTES.length );
+	store.addSizes( ORIGIN, [ "a", "b", "c", "d" ].map( digest => [ digest, BYTES.length ] ) );
+	assert.ok( store.hasSpareRoom( BYTES.length ), "a store not yet listed is not refused" );
+	await store.write( ORIGIN, "a", BYTES );
+	await store.write( ORIGIN, "b", BYTES );
+	assert.ok( store.hasSpareRoom( BYTES.length ), "the older release's entry gives its place" );
+	await store.write( ORIGIN, "c", BYTES );
+	assert.equal( store.hasSpareRoom( BYTES.length ), false );
+	assert.equal( store.stats().evictions, 1 );
+});
+
+test("a quota that cannot be read yet evicts nothing, and the next write reads it", async t => {
+	const s = storage( t, 16 * 1024 ** 3 );
+	const seed = createPersistentAssets();
+	await seed.write( ORIGIN, "downloaded", BYTES );
+	const estimate = navigator.storage.estimate;
+	navigator.storage.estimate = async () => {
+		throw Error( "no answer yet" );
+	};
+	// What is stored is over the least budget, the only one known so far.
+	const store = createPersistentAssets();
+	store.addSizes( ORIGIN, [ [ "downloaded", 600 * 1024 ** 2 ], [ "next", BYTES.length ] ] );
+	await store.write( ORIGIN, "next", BYTES );
+	assert.deepEqual( [ ...s.rows.keys() ], [ digestKey( "downloaded" ) ] );
+	assert.ok( store.hasSpareRoom( BYTES.length ), "not refused for a budget nobody has read" );
+	navigator.storage.estimate = estimate;
+	await store.write( ORIGIN, "next", BYTES );
+	assert.deepEqual( [ ...s.rows.keys() ], [ "downloaded", "next" ].map( digestKey ) );
+	assert.equal( store.stats().evictions, 0 );
+});
+
 test("sizes admitted while the rebuild reads never count an entry twice", async t => {
 	const s = storage( t );
 	const seed = createPersistentAssets();

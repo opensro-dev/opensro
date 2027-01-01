@@ -43,6 +43,8 @@ const TAB_STEP = 86;
 const TAB_GAP = 2;
 const TAB_SIZE = [ 80, 24 ] as const;
 const TAB_ROW_WIDTH = 344;
+// The most room a tab gets past its name.
+const TAB_SPARE = 12;
 const TAB_TEXT_TOP = 5;
 const TAB_TEXT_INSET = 4;
 const NARROW_TEXT_INSET = 1;
@@ -175,19 +177,21 @@ export function drawQuestion(
 ================
 tabSpans
 
-Each tab's left edge in the row and its width. Names of one row that are too
-long together are all cut by the same share.
+Each tab's left edge in the row and its width. The tabs are 80 wide as long as
+every name fits; otherwise each takes what its name needs. Names of one row
+that are too long together are all cut by the same share.
 ================
 */
 function tabSpans( frame: UiAuthoredFrame, tabs: readonly { readonly label: string; readonly lamp?: string; }[] ) {
-	if ( tabs.length * TAB_STEP <= TAB_ROW_WIDTH ) {
-		return tabs.map( ( _, at ) => ({ left: at * TAB_STEP, width: TAB_SIZE[0] }) );
-	}
 	const needs = tabs.map( ( { label, lamp } ) =>
 		frame.text.run( label ).width + (lamp ? LAMP_WIDTH : NARROW_TEXT_INSET) + NARROW_TEXT_INSET
 	);
+	if ( tabs.length * TAB_STEP <= TAB_ROW_WIDTH && needs.every( need => need <= TAB_SIZE[0] ) ) {
+		return tabs.map( ( _, at ) => ({ left: at * TAB_STEP, width: TAB_SIZE[0] }) );
+	}
 	const room = TAB_ROW_WIDTH - tabs.length * TAB_GAP, needed = needs.reduce( ( sum, need ) => sum + need, 0 );
-	const spare = Math.max( 0, room - needed ) / tabs.length, share = Math.min( 1, room / needed );
+	const spare = Math.min( TAB_SPARE, Math.max( 0, room - needed ) / tabs.length ),
+		share = Math.min( 1, room / needed );
 	let left = 0;
 	return needs.map( need => {
 		const span = { left, width: need * share + spare };

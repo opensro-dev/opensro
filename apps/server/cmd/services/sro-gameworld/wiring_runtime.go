@@ -82,6 +82,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 			ticker.AddStep(name, elapsed)
 		}
 	}
+	game.wireCaravanSteps()
 	// A slow publication-gate hold names its holder there too
 	// (publication_holds), so a waiting step is not mistaken for the stall.
 	// The re-entry rebuild those holds wait on names its own parts (#2802).
@@ -224,6 +225,7 @@ func (game *gameplayPlane) newMissionTicker(peerReferences *action.PeerReference
 	// Port-only, custom (SRO_SERVER_MISSIONS): the Server Mission Engine's
 	// step (wiring_servermission.go); none while off.
 	hooks = append(hooks, serverMissionHooks(game.serverMissions)...)
+	hooks = append(hooks, fireworkHooks(game.fireworks)...)
 	// Port-only (SRO_ACTIVITY_HONOR): Activity Honor schedule and its
 	// one buff reconcile per evaluation (wiring_honor.go).
 	if game.honorEngine != nil {

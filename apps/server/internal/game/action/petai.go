@@ -980,6 +980,7 @@ func (rt *Runtime) companionPresentation(division string, state *petSession, cos
 		followRun:     cos.FollowRunFactor,
 		followRunSet:  cos.FollowRunSet,
 		ownerRevision: c.CommitRevision,
+		ownerPVP:      c.PVPState(),
 		attackSpeed:   rt.petAttackSpeed(petCombatStep{snapshot: c, pet: cos, state: state, nowMs: now}),
 		mounted:       cos.Mounted,
 		nativeStatus:  cos.NativeBodyStatus,
@@ -1001,6 +1002,7 @@ func (rt *Runtime) companionPresentation(division string, state *petSession, cos
 		result.Row = wire.CosSpawnBand2{Band: uint8(ref.TidWord >> 11), RefObjID: cos.RefObjID, Gid: cos.GID,
 			Walk: walk, Run: run,
 			Scale: petActionDuration(cosParameter(ref, cos, block, actionSpeedParameter), fingerprint.attackSpeed), Name: name, OwnerName: enterworld.PartyMemberName(c), OwnerModelRef: enterworld.CharacterModelRef(c, nil), OwnerGid: enterworld.ObjectIDForCharacter(c)}
+		result.Row.HoldType, result.Row.PvpState = companionOwnerState(result.Row.Band, c)
 		if fingerprint.relocated {
 			result.Row.State = 7
 		}
@@ -1027,8 +1029,9 @@ the cos record (pointer and the fields the row or its derivation
 reads), its catalog row, the committed abnormal block (immutable
 after publication, so the pointer names its contents), the owner's
 commit revision (the store bumps it on every committed write, so a
-suit, an alias or a pet change re-derives), the trained attack speed
-for this instant, and the relocated appearance window. Nothing here
+suit, an alias or a pet change re-derives), the owner's PvP state (its
+aggressions run out without a commit), the trained attack speed for this
+instant, and the relocated appearance window. Nothing here
 allocates; the compare is plain value equality.
 ================
 */
@@ -1046,6 +1049,7 @@ type companionRowFingerprint struct {
 	summons       uint64
 	followRun     float32
 	ownerRevision uint64
+	ownerPVP      uint8
 	attackSpeed   float64
 	mounted       bool
 	nativeStatus  uint8

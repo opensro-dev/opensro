@@ -755,7 +755,9 @@ func (rt *Runtime) monsterHitSummonedCOS(divisionID string, instance monster.Ins
 	attackShape := ok && skill.CombatPinned && skill.Attack.Present && skill.TargetRequired
 	timed := actionLifecyclePinned && actionLifecycleMs != 0
 	ranged := skill.ActionRangePinned && skill.ActionRange > 0
-	if !attackShape || !timed || !ranged {
+	// A self effect chosen while the monster fights a pet lands on the monster.
+	selfEffect := ok && skill.MonsterSelfEffect.Pinned
+	if !selfEffect && (!attackShape || !timed || !ranged) {
 		return result
 	}
 	snapshot := rt.characterSnapshot(divisionID, owner)
@@ -792,6 +794,9 @@ func (rt *Runtime) monsterHitSummonedCOS(divisionID string, instance monster.Ins
 	if release == nil && !spacing.Contains(simulation.Spawn{RegionID: monsterPose.RegionID, X: monsterPose.X, Y: monsterPose.Y, Z: monsterPose.Z}, petPose) {
 		result.Refusal = simulation.MonsterAttackApproachRequired
 		return result
+	}
+	if selfEffect {
+		return rt.beginMonsterSelfEffect(divisionID, instance, monsterCastRecipient{snapshot, pet.GID}, skill, nowMs)
 	}
 	if release == nil && rt.monsterLineBlocked(mover, petPose, nowMs) {
 		result.Refusal = simulation.MonsterAttackCommandRejected

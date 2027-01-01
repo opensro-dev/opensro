@@ -2,6 +2,26 @@
 	"version": 1,
 	"capabilities": [
 		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/rebirth-box.ts",
+			"functions": ["callback:textLines:2", "measure"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/question-box.ts",
+			"functions": ["measure"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/text-lines.ts",
+			"provider": "src/engine/runtime/ui/hud/collection-book-view.ts",
+			"functions": ["callback:textBoardLines:2", "callback:textLines:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/ui/caption-face.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": ["run"]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/frame/admission.ts",
 			"provider": "src/engine/runtime/ui/hud/battle-arena-step.ts",
 			"functions": ["callback:modalWindow:0"]
@@ -392,7 +412,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/collection-book-view.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow"]
+			"functions": ["beginWindow", "windowOrigin", "windowBox", "closeButton", "paintWindowOps", "endWindow", "measure"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/academy-honor-window.ts",
@@ -412,12 +432,12 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
 			"provider": "src/engine/runtime/ui/ui.ts",
-			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "authoredChrome", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "quantityEdit"]
+			"functions": ["beginWindow", "windowOrigin", "image", "additiveImage", "authoredText", "authoredButton", "authoredImage", "nativePage", "authoredLabeledButton", "endWindow", "hudCopy", "quantityEdit"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads"]
+			"functions": ["quads", "guide"]
 		},
 		{
 			"consumer": "src/engine/runtime/ui/hud/alchemy-window.ts",
@@ -602,7 +622,7 @@
 		{
 			"consumer": "src/engine/runtime/ui/hud/question-box.ts",
 			"provider": "src/engine/runtime/ui/text/text.ts",
-			"functions": ["quads", "guide"]
+			"functions": ["quads", "guide", "run"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/fortress-order-question.ts",
@@ -1180,7 +1200,7 @@
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/frame/frame.ts",
-			"functions": ["measure", "callback:messageBoxLines:1"]
+			"functions": ["callback:messageBoxLines:1", "callback:textLines:2"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
@@ -2511,7 +2531,7 @@
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/renderer/renderer.ts",
-			"functions": ["audioListener", "error", "frame", "frameQueueFull", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats"]
+			"functions": ["audioListener", "error", "frame", "frameQueueFull", "maintenance", "phase", "setCharacterPreview", "setDamageText", "setFrameWork", "setTeleportGates", "setWeather", "setWorldClock", "setWorldLayers", "worldStats", "setFireworks"]
 		},
 		{
 			"consumer": "src/engine/runtime/runtime-frame.ts",
@@ -5200,6 +5220,7 @@
 				"read",
 				"remove",
 				"has",
+				"hasSpareRoom",
 				"flush"
 			]
 		},
@@ -5599,6 +5620,11 @@
 			"functions": [ "has" ]
 		},
 		{
+			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
+			"provider": "src/engine/runtime/ui/text/text.ts",
+			"functions": [ "run" ]
+		},
+		{
 			"consumer": "src/engine/runtime/ui/hud/party-board-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"functions": [
@@ -5648,6 +5674,8 @@
 			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"functions": [
+				"labelFit",
+				"drawLabelFit",
 				"authoredImage",
 				"authoredText",
 				"authoredButton"
@@ -5952,7 +5980,7 @@
 		{
 			"consumer": "src/engine/foundation/ui/text-lines.ts",
 			"provider": "src/engine/runtime/ui/hud/fortress-map-window.ts",
-			"functions": ["callback:textLines:2"]
+			"functions": ["callback:textLines:2", "measure"]
 		},
 		{
 			"consumer": "src/engine/foundation/ui/world-map-fortress.ts",
@@ -7861,6 +7889,31 @@
 				"step",
 				"draw"
 			]
+		},
+		{
+			"consumer": "src/engine/foundation/fireworks/shells.ts",
+			"provider": "src/engine/runtime/renderer/fireworks-stage.ts",
+			"functions": ["visible"]
+		},
+		{
+			"consumer": "src/engine/runtime/audio/fireworks/fireworks.ts",
+			"provider": "src/engine/runtime/audio/audio.ts",
+			"functions": ["speak"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/device/device.ts",
+			"provider": "src/engine/runtime/renderer/fireworks-stage.ts",
+			"functions": ["stars"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/frame/frame.ts",
+			"provider": "src/engine/runtime/renderer/device/fireworks.ts",
+			"functions": ["encode"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/audio/fireworks/fireworks.ts",
+			"functions": ["set"]
 		}
 	],
 	"boundaries": [
@@ -10436,9 +10489,9 @@
 		{
 			"file": "src/engine/runtime/renderer/device/gpu-allocation-meter.ts",
 			"expression": "finalizer?.register",
-			"function": "countedRelease",
+			"function": "registerRelease",
 			"kind": "callback",
-			"reason": "The injected finalization registry (the platform's, or a test's fake): each counted resource registers the release it owes in case nothing destroys it (#4545)."
+			"reason": "The injected finalization registry (the platform's, or a test's fake): each counted resource registers the release it owes in case nothing destroys it, a bind group its only one (#4545)."
 		},
 		{
 			"file": "src/engine/runtime/renderer/device/gpu-allocation-meter.ts",
@@ -10934,6 +10987,20 @@
 			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"expression": "primitives.authoredText",
 			"function": "authoredText",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.labelFit",
+			"function": "labelFit",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.drawLabelFit",
+			"function": "drawLabelFit",
 			"kind": "callback",
 			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
 		},
@@ -12406,6 +12473,41 @@
 			"function": "drawLegacy",
 			"kind": "callback",
 			"reason": "The UI lends the close button primitive to the v1.150 temple fallback."
+		},
+		{
+			"file": "src/engine/foundation/fireworks/patterns.ts",
+			"expression": "random",
+			"function": "callback:list:1",
+			"kind": "callback",
+			"reason": "A firework pattern draws on the seeded generator packPattern lends it for one call (SRO_FIREWORKS)."
+		},
+		{
+			"file": "src/engine/foundation/fireworks/patterns.ts",
+			"expression": "random",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "A firework pattern draws on the seeded generator packPattern lends it for one call (SRO_FIREWORKS)."
+		},
+		{
+			"file": "src/engine/foundation/fireworks/patterns.ts",
+			"expression": "pattern",
+			"function": "callback:array:0",
+			"kind": "callback",
+			"reason": "A firework pattern draws on the seeded generator packPattern lends it for one call (SRO_FIREWORKS)."
+		},
+		{
+			"file": "src/engine/runtime/audio/fireworks/worker/entry.ts",
+			"expression": "port.postMessage",
+			"function": "sendToHost",
+			"kind": "worker-port",
+			"reason": "Typed DedicatedWorker port projection; the made firework sounds cross the worker boundary."
+		},
+		{
+			"file": "src/engine/foundation/fireworks/patterns.ts",
+			"expression": "random",
+			"function": "broken",
+			"kind": "callback",
+			"reason": "A firework pattern draws on the seeded generator packPattern lends it for one call (SRO_FIREWORKS)."
 		}
 	],
 	"sequences": [

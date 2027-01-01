@@ -7,15 +7,14 @@ Port-only, not native. The Cave of Discipline is the fortress holder's
 instance dungeon (#5726): the later server's world 61 (INS_SIEGE_DUNGEON),
 opened per creation as a layer of at most thirty residents, which the
 v1.150 client's world table never carries (its 41 rows end at the Roc),
-so the port registers the row only while the switch is on. The cave's
-monsters already ship bound to the codename (the v1.188 hive caps);
-what was missing is the world itself and the dungeon's rules.
+so the port registers the row only while the switch is on, and with it
+the cave's nests (monster.AppendSiegeDungeon) and its exit
+(simulation.LoadSiegeDungeonExit).
 
 This leaf owns only the identity and the authored rules: the switch,
 the world row, the creation limits and the price the entry charges.
-The live dungeon (a fortress's open layer, its daily counter and its
-inside count) is the fortress manager's state, and the manager doors
-that create, enter and leave are their own slices (#5726 slices 2-5).
+A fortress's open layer, its daily counter and who paid are the fortress
+manager's state; the layer's own residents are who stands inside.
 It imports nothing, so every layer may read it.
 
 ===========================================================================
@@ -28,8 +27,8 @@ import (
 )
 
 // Env is the one switch the server reads (shardsettings.go): on
-// registers the dungeon world and, with the later slices, runs its
-// doors; off is native v1.150, whose world table has no such world.
+// registers the dungeon world and runs its doors; off is native
+// v1.150, whose world table has no such world.
 const Env = "SRO_SIEGE_DUNGEON"
 
 // The dungeon world (the later client's gameworlddata row 61:
@@ -55,12 +54,22 @@ const (
 	// has no cave to open, whatever the switch says.
 	Region uint16 = 32785
 
-	// Authored south entry beyond the last hive row. The shipped
-	// room101 floor here is -10.04434 in the cave's local coordinates.
-	EntryX = -675
-	EntryY = -10.04434
-	EntryZ = 200
+	// The landing in the entrance room, from the later world group's
+	// config (GROUP_SIEGE_DUNGEON's ENTER_GATE_TARGAET_ rows). The exit
+	// NPC stands beside it.
+	EntryX = 1011
+	EntryY = 0
+	EntryZ = -862
+
+	// The later world row's two clocks: how long an opened cave lasts, and
+	// how long one stands with nobody inside.
+	DurationMs    int64 = 20 * 60 * 1000
+	EmptyRemainMs int64 = 20 * 60 * 1000
 )
+
+// CloseWarningsMs is the later world group's GAMEWORLD_DISAPPEARANCE_TIME
+// rows: the remaining times at which the players inside are told.
+var CloseWarningsMs = []int64{10 * 60 * 1000, 5 * 60 * 1000, 60 * 1000}
 
 /*
 ================

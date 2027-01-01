@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	// cowKingRef is MOB_GOD_FLAME_COWKING_B4, cowKingStorm its timed attack.
-	cowKingRef   = 50588
-	cowKingStorm = 35768
+	// The boss and his timed attack.
+	cowKingCode  = "MOB_GOD_FLAME_COWKING_B4"
+	cowKingStorm = "MSKILL_GOD_FLAME_COWKING_B4_ATTACK04"
 	stormTimerMs = 60000
 	// The fight: ten minutes, one choice every three seconds.
 	fightMs  = 600000
@@ -102,17 +102,18 @@ TestBossTimedAttackComesOncePerMinute
 ================
 */
 func TestBossTimedAttackComesOncePerMinute(t *testing.T) {
-	const ordinary = 35761
+	const ordinary, storm = 901, 902
 	rt, _, _, m := newCombatTestRuntimeMonsterTuned(t, 100, 1, 0, func(ref *monster.MonsterRef) {
-		ref.DefaultSkillIDs = [10]uint32{ordinary, cowKingStorm}
+		ref.DefaultSkillIDs = [10]uint32{ordinary, storm}
+		monster.BindBossSkills(ref, map[uint32]string{storm: cowKingStorm})
 	})
 	skills := rt.deps.SkillData().(staticSkillSource)
-	for _, id := range []uint32{ordinary, cowKingStorm} {
+	for _, id := range []uint32{ordinary, storm} {
 		row := skills[2]
 		row.ID, row.AIWeight = id, 100
 		skills[id] = row
 	}
-	storms, others := fightBoss(t, rt, m, cowKingStorm)
+	storms, others := fightBoss(t, rt, m, storm)
 	assertOncePerMinute(t, storms)
 	if len(others) != 1 || others[ordinary] == 0 {
 		t.Fatalf("other attacks = %v, want the ordinary one", others)
@@ -131,17 +132,15 @@ table names.
 func TestPublishedCowKingSavesHisStorm(t *testing.T) {
 	clientdata.RequireGameDataImport(t, "god")
 	dir := gamedatatest.TextdataDir(t)
-	ref, ok := monster.LoadMonsterRefs(dir)[cowKingRef]
-	if !ok {
-		t.Fatal("the published data has no Flame Cow King")
-	}
+	refs := monster.LoadMonsterRefs(dir)
+	ref := refs[refByCodename(t, refs, cowKingCode)]
 	published := enterworld.NewTextdataSkills(dir)
-	storm, ok := published.SkillByID(cowKingStorm)
-	if !ok || storm.Codename != "MSKILL_GOD_FLAME_COWKING_B4_ATTACK04" || !storm.RatioDamage.Present {
-		t.Fatalf("skill %d = %q", cowKingStorm, storm.Codename)
+	storm, ok := published.SkillByCodename(cowKingStorm)
+	if !ok || !storm.RatioDamage.Present {
+		t.Fatalf("skill %s = %+v", cowKingStorm, storm.RatioDamage)
 	}
 	rt, _, _, m := newCombatTestRuntimeMonsterTuned(t, 100, 1, 0, func(r *monster.MonsterRef) {
-		r.Codename, r.DefaultSkillIDs = ref.Codename, ref.DefaultSkillIDs
+		r.Codename, r.DefaultSkillIDs, r.Boss = ref.Codename, ref.DefaultSkillIDs, ref.Boss
 	})
 	skills := rt.deps.SkillData().(staticSkillSource)
 	for _, id := range ref.DefaultSkillIDs {
@@ -149,7 +148,7 @@ func TestPublishedCowKingSavesHisStorm(t *testing.T) {
 			skills[id] = row
 		}
 	}
-	storms, others := fightBoss(t, rt, m, cowKingStorm)
+	storms, others := fightBoss(t, rt, m, storm.ID)
 	assertOncePerMinute(t, storms)
 	if len(others) != 3 {
 		t.Fatalf("ordinary attacks used = %v, want three", others)

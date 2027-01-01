@@ -344,13 +344,17 @@ test("persistent payload eviction obeys the quota-derived budget without clearin
 	assert.equal( d.rows.size, 2 );
 });
 
-test("the budget is half the quota between 512 MiB and 4 GiB", async () => {
+test("the budget is three quarters of the quota between 512 MiB and 8 GiB", async () => {
 	const { budgetFromQuota } = await load( "src/engine/runtime/assets/worker/packs/persistent.ts" );
 	const MiB = 1024 * 1024, GiB = 1024 * MiB;
 	assert.equal( budgetFromQuota( undefined ), 512 * MiB );
 	assert.equal( budgetFromQuota( 100 * MiB ), 512 * MiB );
-	assert.equal( budgetFromQuota( 3 * GiB ), 1.5 * GiB );
-	assert.equal( budgetFromQuota( 600 * GiB ), 4 * GiB );
+	assert.equal( budgetFromQuota( 4 * GiB ), 3 * GiB );
+	assert.equal( budgetFromQuota( 600 * GiB ), 8 * GiB );
+	// The whole game, unpacked, in the 14 GB Chrome gave one player and in Firefox's 10 GiB.
+	const wholeGame = 6.24 * GiB;
+	assert.ok( budgetFromQuota( 14e9 ) > wholeGame );
+	assert.ok( budgetFromQuota( 10 * GiB ) > wholeGame );
 });
 
 /*
@@ -653,7 +657,7 @@ test("bounded publication drops optional writes under pressure and refreshes LRU
 	assert.equal( await owner.read( "http://localhost", "b", 3 ), null );
 	assert.ok( await owner.read( "http://localhost", "a", 3 ) );
 	assert.equal( estimates, 1 );
-	for ( let i = 0; i < 70; i++ ) owner.enqueue( "http://localhost", "queued-" + i, Uint8Array.of( 1 ) );
+	for ( let i = 0; i < 1030; i++ ) owner.enqueue( "http://localhost", "queued-" + i, Uint8Array.of( 1 ) );
 	assert.ok( owner.stats().skipped >= 6 );
 	await owner.flush();
 	assert.equal( owner.stats().queuedBytes, 0 );

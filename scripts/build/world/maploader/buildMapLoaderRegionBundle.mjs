@@ -29,6 +29,7 @@ import { copyReferencedSkyImages, resolveSkyTextures } from "../assets/copySkyIm
 import { copyReferencedWaterImages, resolveWaterTextures } from "../assets/copyWaterImages.mjs";
 import { buildTitleSectorObjectResources } from "../objects/buildTitleSectorObjectResources.mjs";
 import { buildRegionNavmeshData } from "../navmesh/buildRegionNavmeshData.mjs";
+import { withoutRepeatedHeights } from "./terrainHeights.mjs";
 import { placementLayer, readWorldLayerTable } from "./worldLayers.mjs";
 
 /*
@@ -218,7 +219,11 @@ export async function buildJmxWorldRegionBundle( options ) {
 			verticesPerBlockAxis: MAPM_VERTICES_PER_AXIS,
 			tilesPerBlockAxis: MAPM_TILES_PER_AXIS,
 			blockCount: terrain.blocks.length,
-			blocks: terrain.blocks,
+			// A bundle with a sector list repeats these blocks there, heights
+			// and all; only a split region is published without them.
+			blocks: terrainSectors.length === 1 ?
+				withoutRepeatedHeights( terrain.blocks, navmesh.regions[0] ) :
+				terrain.blocks,
 			sectorGrid: terrainCoverage.sectorGrid,
 			sectorCount: terrainSectors.length,
 			...sectorList( terrainSectors )

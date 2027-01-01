@@ -84,18 +84,19 @@ func TestPublishedBossesStrengthenOnceAMinute(t *testing.T) {
 	published := enterworld.NewTextdataSkills(dir)
 	for _, tc := range []struct {
 		boss            string
-		skill           uint32
+		skill           string
 		physical, lasts uint32
 		group           bool
 		workers         int
 	}{
-		{"MOB_GOD_TOGUI_TOGUIGENERAL_A1", 35437, 10, 15, true, 0},
-		{"MOB_GOD_TOGUI_TOGUIGENERAL_C2", 35442, 10, 15, true, 2},
-		{"MOB_GOD_GHOST_BEAST_A1", 34681, 30, 30, false, 0},
-		{"MOB_GOD_GHOST_BEAST_B4", 35993, 30, 30, false, 2},
+		{"MOB_GOD_TOGUI_TOGUIGENERAL_A1", "MSKILL_GOD_TOGUI_TOGUIGENERAL_A1_ATTACK04", 10, 15, true, 0},
+		{"MOB_GOD_TOGUI_TOGUIGENERAL_C2", "MSKILL_GOD_TOGUI_TOGUIGENERAL_C2_ATTACK04", 10, 15, true, 2},
+		{"MOB_GOD_GHOST_BEAST_A1", "MSKILL_GOD_GHOST_BEAST_A1_ATTACK03", 30, 30, false, 0},
+		{"MOB_GOD_GHOST_BEAST_B4", "MSKILL_GOD_GHOST_BEAST_B4_ATTACK03", 30, 30, false, 2},
 	} {
 		t.Run(tc.boss, func(t *testing.T) {
 			t.Parallel()
+			skill := skillByCodename(t, published, tc.skill)
 			f := newHelperFight(t, refs, published, refByCodename(t, refs, tc.boss), tc.workers)
 			at := monster.Pose{RegionID: helperRegion, X: 960, Y: 20, Z: 960}
 			comradeRef := refByCodename(t, refs, comradeCodename)
@@ -109,30 +110,47 @@ func TestPublishedBossesStrengthenOnceAMinute(t *testing.T) {
 				t.Fatal(err)
 			}
 			for round := range 2 {
-				if took := runUntilEffect(t, f, tc.skill, 60+effectSlackSeconds); round == 0 && took < 59 {
+				if took := runUntilEffect(t, f, skill, 60+effectSlackSeconds); round == 0 && took < 59 {
 					t.Fatalf("the first effect came after %d seconds, want a minute", took)
 				}
-				own := damageEffect(f, f.boss.Gid, tc.skill)
+				own := damageEffect(f, f.boss.Gid, skill)
 				if own.First != tc.physical || own.Second != 0 || own.UntilMs-own.StartedAtMs != int64(tc.lasts)*1000 {
 					t.Fatalf("the boss carries %+v", own)
 				}
-				shared := damageEffect(f, comrade.Gid, tc.skill)
+				shared := damageEffect(f, comrade.Gid, skill)
 				if (shared.Token != 0) != tc.group || tc.group && (shared.First != tc.physical || shared.UntilMs != own.UntilMs || shared.Token == own.Token) {
 					t.Fatalf("round %d: the comrade carries %+v beside the boss's %+v", round, shared, own)
 				}
-				if away := damageEffect(f, bystander.Gid, tc.skill); away.Token != 0 {
+				if away := damageEffect(f, bystander.Gid, skill); away.Token != 0 {
 					t.Fatalf("a monster outside the fight carries %+v", away)
 				}
 				f.run((int(tc.lasts) + 1) * effectTicksPerSecond)
-				if left := damageEffect(f, f.boss.Gid, tc.skill); left.Token != 0 {
+				if left := damageEffect(f, f.boss.Gid, skill); left.Token != 0 {
 					t.Fatalf("the effect stayed past its time: %+v", left)
 				}
-				if left := damageEffect(f, comrade.Gid, tc.skill); left.Token != 0 {
+				if left := damageEffect(f, comrade.Gid, skill); left.Token != 0 {
 					t.Fatalf("the comrade's effect stayed past its time: %+v", left)
 				}
 			}
 		})
 	}
+}
+
+/*
+================
+skillByCodename
+
+The number the published data gives a skill. A later boss's moves between
+builds.
+================
+*/
+func skillByCodename(t *testing.T, published *enterworld.TextdataSkills, codename string) uint32 {
+	t.Helper()
+	row, ok := published.SkillByCodename(codename)
+	if !ok {
+		t.Fatalf("no skill %s", codename)
+	}
+	return row.ID
 }
 
 /*

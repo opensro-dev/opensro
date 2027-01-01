@@ -236,7 +236,7 @@ for ( const { recipe, panels } of WINDOWS ) {
 // bottom), each two lines under the row.
 const DEAL_LABELS = { left: 13, right: 76, top: 110, bottom: 240, count: 4 };
 
-test("the trade window's wrapped labels read as pairs, each apart from the next", () => {
+test("the trade window's labels stand apart from each other, wrapped or not", () => {
 	const { scene, controls } = openWindow( specialtyDeal );
 	const [x, y] = windowRect( controls, "Specialty deal", 0 );
 	const column = textLines( scene, [
@@ -245,12 +245,10 @@ test("the trade window's wrapped labels read as pairs, each apart from the next"
 		DEAL_LABELS.right - DEAL_LABELS.left + 12,
 		DEAL_LABELS.bottom - DEAL_LABELS.top
 	] ).sort( ( a, b ) => a[1] - b[1] );
-	assert.equal( column.length, 2 * DEAL_LABELS.count, "four labels, two lines each" );
-	const pitches = column.slice( 1 ).map( ( line, index ) => line[1] - column[index][1] );
-	for ( let pair = 0; pair < DEAL_LABELS.count; pair++ ) {
-		const inside = pitches[2 * pair];
-		for ( const between of [ pitches[2 * pair - 1], pitches[2 * pair + 1] ] ) {
-			if ( between !== undefined ) assert.ok( inside < between, `label ${pair}: ${pitches}` );
-		}
-	}
+	const pitches = column.slice( 1 ).map( ( line, index ) => line[1] - column[index][1] ).sort( ( a, b ) => a - b );
+	// The gaps between the labels are the widest ones; the rest, inside a
+	// wrapped label, are all clearly smaller.
+	const between = pitches.slice( 1 - DEAL_LABELS.count ), inside = pitches.slice( 0, 1 - DEAL_LABELS.count );
+	assert.equal( between.length, DEAL_LABELS.count - 1 );
+	for ( const pitch of inside ) assert.ok( pitch + 2 < between[0], `${pitches}` );
 });

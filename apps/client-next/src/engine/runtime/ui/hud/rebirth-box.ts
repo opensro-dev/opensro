@@ -12,7 +12,8 @@ buttons. rebirth-dialog.ts places them, rebirth-hud.ts says when it is up.
 import type { UiQuad, UiRect } from "@/engine/contracts/ui";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 import { type GuideToken, guideTokens } from "@/engine/foundation/ui/guide-content";
-import { rebirthDialog } from "@/engine/foundation/ui/rebirth-dialog";
+import { REBIRTH_TEXT_WIDTH, rebirthDialog } from "@/engine/foundation/ui/rebirth-dialog";
+import { CAPTION_MARGIN, narrowFace, textLines } from "@/engine/foundation/ui/text-lines";
 import type { AuthoredArtPaint, MessageBoxPaint, UiAuthoredFrame, WindowButtonPaint } from "../frame/frame-contract";
 
 const PICTURE = nativeImage( "Media/interface/messagebox/msgbox_rebirth.ddj" );
@@ -90,7 +91,9 @@ function drawAnswer( frame: UiAuthoredFrame, draw: RebirthPaint, id: string, key
 	const line: UiRect = [ rect[0] + sunk, rect[1] + CAPTION_TOP + sunk, rect[2], CAPTION_HEIGHT ];
 	frame.controls.push( { id, label, kind: "button", rect } );
 	draw.image( frame, { r: rect, path } );
-	frame.quads.push( ...text.quads( label, line, rect, BUTTON_COLOR, CENTRED ) );
+	const measure = ( value: string, face: number ) => text.run( value, 0, face ).width;
+	const fontIndex = narrowFace( label, rect[2] - 2 * CAPTION_MARGIN, 0, measure );
+	frame.quads.push( ...text.quads( label, line, rect, BUTTON_COLOR, { ...CENTRED, fontIndex } ) );
 }
 
 /*
@@ -99,19 +102,20 @@ drawRebirthBox
 ================
 */
 export function drawRebirthBox( frame: UiAuthoredFrame, draw: RebirthPaint, view: RebirthView ) {
-	const { copy, controls, quads, text, full, white } = frame, war = !!view.warLines, label = copy( TITLE );
-	const at = controls.length, middle = rebirthDialog( frame.w, frame.h, null, war );
+	const { copy, controls, quads, text, full, white } = frame, label = copy( TITLE );
+	const rows = ( key: string ) => textLines( copy( key ), REBIRTH_TEXT_WIDTH, value => text.run( value ).width );
+	const lines = (view.warLines ?? [ QUESTION ]).flatMap( rows ), warRows = view.warLines ? lines.length : 0;
+	const at = controls.length, middle = rebirthDialog( frame.w, frame.h, null, warRows );
 	const [x, y] = draw.windowOrigin( frame, { id: REBIRTH_TITLE_ID, name: label, initial: middle.frame } );
-	const layout = rebirthDialog( frame.w, frame.h, [ x, y ], war );
+	const layout = rebirthDialog( frame.w, frame.h, [ x, y ], warRows );
 	// Under the title that windowOrigin just laid.
 	controls.splice( at, 0, { id: "rebirth-body", label, kind: "region", rect: layout.frame } );
 	frame.blocks.push( layout.frame );
 	// The other faces load before the pointer asks for one.
 	frame.paths.push( BUTTON_FOCUS, BUTTON_PRESS );
 	draw.messageChrome( frame, layout, label );
-	for ( const [i, key] of (view.warLines ?? [ QUESTION ]).entries() ) {
-		const line = layout.lines[i];
-		if ( line ) quads.push( ...text.quads( copy( key ), line, full, white, CENTRED ) );
+	for ( const [i, value] of lines.entries() ) {
+		quads.push( ...text.quads( value, layout.lines[i]!, full, white, CENTRED ) );
 	}
 	drawWhatHappened( frame, layout.first );
 	draw.image( frame, { r: layout.art, path: PICTURE } );

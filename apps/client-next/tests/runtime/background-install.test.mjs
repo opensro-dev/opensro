@@ -16,8 +16,12 @@ import { pathToFileURL as sourceFileUrl } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { backgroundInstallPaths, createBackgroundInstaller, BACKGROUND_INSTALL_FORMAT, BACKGROUND_INSTALL_VERSION } =
-	await import( sourceFileUrl( "src/engine/runtime/assets/worker/install.ts" ).href );
+const {
+	backgroundInstallPaths,
+	createBackgroundInstaller,
+	BACKGROUND_INSTALL_FORMAT,
+	BACKGROUND_INSTALL_VERSION
+} = await import( sourceFileUrl( "src/engine/runtime/assets/worker/install.ts" ).href );
 
 const ORIGIN = "https://opensro.test";
 
@@ -35,26 +39,38 @@ function installList( tiers ) {
 fakeSource
 
 A pack reader that serves the list and records installs. `installed` paths
-report as already local; `broken` paths throw.
+report as already local; `broken` paths throw; a path in `full` finds no
+spare room. `spares` lists what was asked for as spare.
 ================
 */
 /**
  * @param {unknown} list
- * @param {{ installed?: string[], broken?: string[] }} [options]
+ * @param {{ installed?: string[], broken?: string[], full?: Set<string> }} [options]
  */
-function fakeSource( list, { installed = [], broken = [] } = {} ) {
+function fakeSource( list, { installed = [], broken = [], full = new Set() } = {} ) {
+	/** @type {string[]} */
+	const spares = [];
 	const calls = [];
 	return {
 		calls,
+		spares,
 		async read( url, limit, _signal, report ) {
 			calls.push( [ "read", new URL( url ).pathname, report ] );
 			const bytes = new TextEncoder().encode( JSON.stringify( list ) );
 			if ( bytes.length > limit ) throw new Error( "over the read limit" );
 			return bytes;
 		},
-		async install( url ) {
+		/**
+		 * @param {URL} url
+		 * @param {AbortSignal} [_signal]
+		 * @param {{ spare?: boolean }} [options]
+		 * @returns {Promise<boolean | "full">}
+		 */
+		async install( url, _signal, { spare = false } = {} ) {
 			const path = new URL( url ).pathname;
 			calls.push( [ "install", path ] );
+			if ( spare ) spares.push( path );
+			if ( full.has( path ) ) return "full";
 			if ( broken.includes( path ) ) throw new Error( "unavailable" );
 			return !installed.includes( path );
 		}
@@ -452,6 +468,23 @@ test("too little room under the quota pauses; more room resumes and the estimate
 	installer.dispose();
 });
 
+test("a full store ends the whole-game pass; the essentials never ask, and turning the row on tries again", async () => {
+	const full = new Set( [ "/assets/world/d.dds" ] ), source = fakeSource( wholeGameList(), { full } );
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	await settlePaused( installer );
+	assert.equal( installer.stats().pauseReason, "quota" );
+	assert.equal( installer.stats().failed, 0 );
+	assert.equal( installer.stats().installed, 3 );
+	assert.deepEqual( source.spares, [ "/assets/world/c.dds", "/assets/world/d.dds" ] );
+	full.clear();
+	installer.setWholeGame( true );
+	await settleRest( installer );
+	assert.equal( installer.stats().installed, 5 );
+	installer.dispose();
+});
+
 test("a resumed whole-game pass skips what the store already holds", async () => {
 	const source = fakeSource( wholeGameList(), { installed: [ "/assets/world/c.dds", "/assets/world/e.dds" ] } );
 	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
@@ -490,4 +523,68 @@ test("a whole-game list the size of the live one still installs its essentials",
 	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
 	await settle( installer );
 	assert.deepEqual( source.calls.filter( call => call[0] === "install" ), [ [ "install", "/assets/a.png" ] ] );
+});
+
+/*
+================
+heldSource
+
+A source whose rest files wait until they are let through one by one:
+`waiting` holds the paths asked for and not answered yet.
+================
+*/
+function heldSource( list ) {
+	const source = fakeSource( list );
+	const install = source.install;
+	/** @type {Map<string, () => void>} */
+	const waiting = new Map();
+	return Object.assign( source, {
+		waiting,
+		/** @type {typeof install} */
+		async install( url, signal, options ) {
+			const path = new URL( url ).pathname;
+			if ( options?.spare ) await new Promise( resolve => waiting.set( path, () => resolve( undefined ) ) );
+			return install( url, signal, options );
+		},
+		answerAll() {
+			const held = [ ...waiting.values() ];
+			waiting.clear();
+			for ( const answer of held ) answer();
+		}
+	} );
+}
+
+const turn = () => new Promise( resolve => setImmediate( resolve ) );
+
+test("the rest is walked in three places at once, each file once, across a stop", async () => {
+	const rest = Array.from( { length: 700 }, ( _, i ) => `/assets/world/${String( i ).padStart( 3, "0" )}.dds` );
+	const source = heldSource( installList( [ { name: "rest", paths: rest } ] ) );
+	const installer = createBackgroundInstaller( source, async () => {}, WHOLE_GAME_OPTIONS( fakeEnvironment() ) );
+	installer.setWholeGame( true );
+	installer.start( ORIGIN + "/assets/delivery/background-install.json" );
+	for ( let i = 0; i < 100 && source.waiting.size < 3; i++ ) await turn();
+	assert.deepEqual( [ ...source.waiting.keys() ], [ rest[0], rest[64], rest[128] ] );
+
+	// Off and on again while the three files are in flight, then off for good.
+	installer.setWholeGame( false );
+	installer.setWholeGame( true );
+	source.answerAll();
+	for ( let i = 0; i < 100 && source.waiting.size < 3; i++ ) await turn();
+	installer.setWholeGame( false );
+	source.answerAll();
+	for ( let i = 0; i < 100 && installer.stats().phase !== "complete"; i++ ) await turn();
+	assert.equal( installer.stats().installed, 6 );
+	assert.equal( source.waiting.size, 0, "nothing new was asked for after the stop" );
+
+	installer.setWholeGame( true );
+	for ( let i = 0; i < 5000 && installer.stats().phase !== "complete"; i++ ) {
+		assert.ok( source.waiting.size <= 3 );
+		source.answerAll();
+		await turn();
+	}
+	const asked = source.calls.filter( call => call[0] === "install" ).map( call => call[1] );
+	assert.equal( asked.length, rest.length );
+	assert.deepEqual( [ ...asked ].sort(), rest );
+	assert.equal( installer.stats().installed, rest.length );
+	installer.dispose();
 });

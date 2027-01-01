@@ -25,7 +25,11 @@ const { decodeMapIcons, worldMapImagePaths, worldMapPageAt, worldMapPages } = aw
 );
 
 const COPY = { UIIT_PAG_WORLDMAP: "Entire map", UIIT_PAG_LOCALMAP: "Regional map", UIIT_STT_JANGAN: "Jangan" };
-const STRINGS = { SN_FORTRESS_JANGAN: "Jangan Fortress", SN_FORTRESS_BIJEOKDAN: "Bandit Fortress" };
+const STRINGS = {
+	SN_FORTRESS_JANGAN: "Jangan Fortress",
+	SN_FORTRESS_BIJEOKDAN: "Bandit Fortress",
+	SN_FORTRESS_HOTAN: "Hotan Fortress"
+};
 // localinfo 91009, one of the two fort_small_worldmap icons the v1.188
 // table opens page 1002 with (the row the Bandit import publishes, #3586).
 const BANDIT_ICON = [
@@ -168,7 +172,11 @@ test("every fortress page is drawable and follows the player inside its region b
 	assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_bijuckdan.texture" ) ) );
 	assert.equal( worldMapPageAt( { regionId: 69 * 256 + 79, x: 900, y: 0, z: 900, angle: 0 } ), 1002 );
 	assert.equal( worldMapPageAt( { regionId: 71 * 256 + 81, x: 1910, y: 0, z: 1910, angle: 0 } ), 1002 );
-	// Between the two boxes (region x 75..76) no page holds the pose.
+	// The Hotan page 1003 (regions 68..73 x 64..57) comes last.
+	assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_hotan.texture" ) ) );
+	assert.equal( worldMapPageAt( { regionId: 57 * 256 + 69, x: 900, y: 0, z: 900, angle: 0 } ), 1003 );
+	assert.equal( worldMapPageAt( { regionId: 64 * 256 + 73, x: 1910, y: 0, z: 1910, angle: 0 } ), 1003 );
+	// Between the first two boxes (region x 75..76) no page holds the pose.
 	assert.equal( worldMapPageAt( { regionId: 69 * 256 + 76, x: 900, y: 0, z: 900, angle: 0 } ), 0 );
 	// A town still picks itself.
 	assert.equal( worldMapPageAt( { regionId: 97 * 256 + 168, x: 960, y: 0, z: 960, angle: 0 } ), 1 );
@@ -186,6 +194,18 @@ test("the Bandit fortress icon opens the Bandit fortress page, captioned by its 
 		const page = worldMapPages().find( row => row.id === 1002 );
 		assert.ok( page );
 		assert.ok( worldMapImagePaths().some( path => path.endsWith( "map_fort_bijuckdan.texture" ) ) );
+	} finally {
+		hud.dispose();
+	}
+});
+
+test("the Hotan fortress icon opens the Hotan fortress page, captioned by its object text", () => {
+	// localinfo 91011, one of the three fort_worldmap icons of page 1003.
+	const { hud, frame } = mapHud( [ [ "91011", ...FORT_ICON.slice( 1, 6 ), "1003", ...FORT_ICON.slice( 7 ) ] ] );
+	try {
+		assert.equal( frame().controls.find( row => row.id === "map-town:1003" )?.label, "Hotan Fortress" );
+		hud.activate( "map-town:1003", POSE );
+		assert.equal( frame().caption, "Regional map - Hotan Fortress" );
 	} finally {
 		hud.dispose();
 	}

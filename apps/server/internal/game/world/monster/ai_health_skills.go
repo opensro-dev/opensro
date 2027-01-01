@@ -6,9 +6,9 @@ ai_health_skills.go - the skills a monster uses once at a share of health
 The AI table's kind-0 rows: the skill fires the first time the monster
 chooses with its health at or below the named share, and never again. A
 nest carries them through its tactics (NestRow.ConditionalSkills). Three
-Forgotten World bosses have no such join, so for them the skill itself
-leads to its row, as a timed skill does (ai_timed_skills.go): the Togui
-Captain, the Togui Elder and the Flame Cow King each call helpers once.
+Forgotten World bosses have no such join and bring their rows with them
+(ai_named_skills.go): the Togui Captain, the Togui Elder and the Flame Cow
+King each call helpers once.
 
 These bosses fight with the reference server's plain skill handler, so
 their summon waits for its share of health alone. The damage gate belongs
@@ -19,47 +19,16 @@ to the uniques that summon in waves (UniqueSummonPolicy).
 
 package monster
 
-import "strings"
-
-// forgottenSkillPrefix names the Forgotten World species' skills.
-const forgottenSkillPrefix = "MSKILL_GOD_"
-
-// The health rows a carried Forgotten World boss skill belongs to.
-var bossHealthBySkill = loadBossHealthSkills()
-
-/*
-================
-loadBossHealthSkills
-
-One row set per tactics that names a resolved Forgotten World skill, under
-each such skill.
-================
-*/
-func loadBossHealthSkills() map[uint32]*[8]ConditionalSkill {
-	sets := map[uint32]*[8]ConditionalSkill{}
-	for tacticsID := range aiSkillBindings {
-		set := nestConditionalSkills(tacticsID)
-		for _, binding := range set {
-			if binding.SkillID != 0 && strings.HasPrefix(binding.Codename, forgottenSkillPrefix) {
-				sets[binding.SkillID] = &set
-			}
-		}
-	}
-	return sets
-}
-
 /*
 ================
 carriedHealthSkills
 ================
 */
 func carriedHealthSkills(ref *MonsterRef) *[8]ConditionalSkill {
-	for _, skill := range ref.DefaultSkillIDs {
-		if set := bossHealthBySkill[skill]; set != nil {
-			return set
-		}
+	if ref.Boss == nil || !carriesAny(ref, ref.Boss.Health[:]) {
+		return nil
 	}
-	return nil
+	return &ref.Boss.Health
 }
 
 /*

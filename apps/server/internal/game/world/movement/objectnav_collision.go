@@ -367,7 +367,8 @@ INFERENCE: neither binary is cited for object-on-object contact. The
 height band is InsideClosedObject's (a deck over a closed footprint is
 tens of units higher), and the rule is limited to closed meshes of an
 unlinked placement (InsideClosedObject's rule), which no walk can enter
-legitimately, so no authored passage changes.
+legitimately. A walker on a building of Hotan's fortress passes: that deck
+runs over the plate the castle stands on (fortress_ground.go).
 ================
 */
 func closedWallAtStand(mesh *objectNavMesh, outline bool, walk *navWalk, t, placementY float64) bool {
@@ -462,7 +463,7 @@ func objectEdgeGroupChordContactDetail(
 		}
 		if !owned {
 			if other, _, elsewhere := opts.walk.objectAt(t); elsewhere && other != opts.path {
-				if opts.placementLinked || !closedWallAtStand(mesh, outline, opts.walk, t, opts.placementY) {
+				if opts.placementLinked || runsOverCastlePlate(other.stand.mesh) || !closedWallAtStand(mesh, outline, opts.walk, t, opts.placementY) {
 					continue
 				}
 				deckWall = true

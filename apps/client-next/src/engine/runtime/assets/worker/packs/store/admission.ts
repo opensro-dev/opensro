@@ -24,8 +24,12 @@ import { CACHE_QUEUE_FULL_MESSAGE, CACHE_SUSPENDED_MESSAGE, CACHE_TIMEOUT_MESSAG
 export const CACHE_OPERATION_MS = 2000;
 // Native operations (and response body cleanups) running at once.
 export const MAX_CACHE_OPERATIONS = 8;
-// Match the bounded publication backlog; waiting callers own no native work.
-export const MAX_CACHE_WAITERS = 64;
+// Waiting callers own no native work and leave at their deadline, so this
+// only bounds a runaway caller. It stands well above one real burst: a
+// refused read is downloaded again, and a city's walkable ground reads 134
+// files together (Jangan), which 64 places turned into 70 downloads of
+// stored files at every teleport.
+export const MAX_CACHE_WAITERS = 1024;
 
 /*
 ================

@@ -172,7 +172,7 @@ func parsePortalCatalog(dir string) (*portalCatalog, error) {
 	}
 	if monster.QinShiTombFromEnv() {
 		// Port-only, not native: append the 13 Qin-Shi Emperor Tomb Floor 5-6
-		// walk-in teleport source/destination rows (IDs 136..148).
+		// walk-in teleport source/destination rows (IDs 136..141 and 206..212).
 		rows = append(rows, monster.SplitTabbedText(qinshiTombTeleportDataTSV)...)
 	}
 	if monster.MuhanEnabled() {

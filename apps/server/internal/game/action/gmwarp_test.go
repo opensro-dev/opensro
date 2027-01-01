@@ -224,3 +224,28 @@ func TestSiegeWorldLoginRepairsOldGMFieldWarp(t *testing.T) {
 		t.Fatalf("incorrect recovery %+v %+v", lease, c.World)
 	}
 }
+
+/*
+================
+TestSiegeMapCoversPartlyShownSectors
+
+Hotan's page ends 192 pixels into the row its stone stands in; Bandit's
+ends on a sector's edge to the left.
+================
+*/
+func TestSiegeMapCoversPartlyShownSectors(t *testing.T) {
+	page := func(edges ...string) []string {
+		return append(make([]string, mapLeft), edges...)
+	}
+	hotan, ok := siegeMapEdges(page("68", "64", "73", "57", "0", "192", "96", "48"))
+	if want := (siegeMap{left: 68, top: 65, right: 74, bottom: 57}); !ok || hotan != want {
+		t.Fatalf("Hotan's page covers %+v, want %+v", hotan, want)
+	}
+	bandit, ok := siegeMapEdges(page("77", "71", "81", "67", "0", "48", "0", "-48"))
+	if want := (siegeMap{left: 77, top: 72, right: 81, bottom: 66}); !ok || bandit != want {
+		t.Fatalf("Bandit's page covers %+v, want %+v", bandit, want)
+	}
+	if _, ok := siegeMapEdges(page("73", "64", "68", "57", "0", "0", "0", "0")); ok {
+		t.Fatal("a page turned inside out was taken")
+	}
+}

@@ -292,8 +292,9 @@ func (s *MonsterState) consumeConditionalTimer(division string, gid uint32, skil
 ================
 InstallMonsterSelfEffect
 
-A self buff the AI table chose. One at a share of health owns its entry's
-slot, once; one on a timer takes a free slot each time it comes.
+A self buff the monster's AI chose. One at a share of health owns its
+entry's slot, once; one on a timer or drawn by weight takes a free slot each
+time it comes. A group the monster already carries refuses it.
 ================
 */
 func (s *MonsterState) InstallMonsterSelfEffect(division string, gid uint32, effect monster.SelfEffect, now int64) bool {
@@ -308,12 +309,12 @@ func (s *MonsterState) InstallMonsterSelfEffect(division string, gid uint32, eff
 		return false
 	}
 	i := state.instances.hotValue(gid, r)
-	if i.CurrentHP == 0 || i.Motion.StateAt(now) != 0 {
+	if i.CurrentHP == 0 || i.Motion.StateAt(now) != 0 || i.OverlapHeld(effect.Overlap) {
 		return false
 	}
 	slot := conditionalEffectSlot(&i, effect.SkillID)
-	if slot < 0 && monster.SkillOnTimer(effect.SkillID) && skillCarried(i.Ref.DefaultSkillIDs[:], effect.SkillID) {
-		slot = freeEffectSlot(&i, effect.SkillID)
+	if slot < 0 && !waitsForHealth(&i, effect.SkillID) && skillCarried(i.Ref.DefaultSkillIDs[:], effect.SkillID) {
+		slot = freeEffectSlot(&i, effect.SkillID, effect.Overlap == 0)
 	}
 	if slot < 0 {
 		return false
@@ -342,19 +343,36 @@ func conditionalEffectSlot(i *monster.Instance, skill uint32) int {
 
 /*
 ================
+waitsForHealth
+
+Whether a health entry names the skill: it installs through that entry only.
+================
+*/
+func waitsForHealth(i *monster.Instance, skill uint32) bool {
+	for _, c := range i.Nest.ConditionalSkills {
+		if c.SkillID == skill {
+			return true
+		}
+	}
+	return false
+}
+
+/*
+================
 freeEffectSlot
 
 A self-effect slot no conditional entry owns, or -1: none is free, the
-monster already carries the skill, or its create row is full.
+monster already carries the skill and it does not stack, or its create row
+is full.
 ================
 */
-func freeEffectSlot(i *monster.Instance, skill uint32) int {
+func freeEffectSlot(i *monster.Instance, skill uint32, stacks bool) int {
 	if spawnEffectCount(*i) >= maxMonsterSpawnSkills {
 		return -1
 	}
 	slot := -1
 	for n, e := range i.SelfEffects {
-		if e.Token != 0 && e.SkillID == skill {
+		if !stacks && e.Token != 0 && e.SkillID == skill {
 			return -1
 		}
 		if slot < 0 && e.Token == 0 && i.Nest.ConditionalSkills[n].SkillID == 0 {
@@ -389,7 +407,7 @@ func (s *MonsterState) InstallMonsterStackingEffect(division string, gid uint32,
 	if i.CurrentHP == 0 {
 		return false
 	}
-	slot := freeEffectSlot(&i, effect.SkillID)
+	slot := freeEffectSlot(&i, effect.SkillID, false)
 	if slot < 0 {
 		return false
 	}
@@ -475,6 +493,40 @@ func (s *MonsterState) InstallMonsterTargetEffect(division string, gid uint32, e
 	i.TargetEffects[slot] = effect
 	state.instances.set(gid, i)
 	return replaced, true
+}
+
+/*
+================
+InstallMonsterComradeEffect
+
+A comrade's group effect on a living monster. It never replaces another: a
+monster that carries an effect of its groups keeps that one, and one with
+all eight slots taken refuses.
+================
+*/
+func (s *MonsterState) InstallMonsterComradeEffect(division string, gid uint32, effect monster.SelfEffect, now int64) bool {
+	if effect.Token == 0 || effect.SkillID == 0 || effect.UntilMs <= now {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.populationForObject(division, gid)
+	r, ok := state.instances.hotRow(gid)
+	if !ok {
+		return false
+	}
+	i := state.instances.hotValue(gid, r)
+	if i.CurrentHP == 0 || i.OverlapHeld(effect.Overlap) || spawnEffectCount(i) >= maxMonsterSpawnSkills {
+		return false
+	}
+	for n := range i.TargetEffects {
+		if i.TargetEffects[n].Token == 0 {
+			i.TargetEffects[n] = effect
+			state.instances.set(gid, i)
+			return true
+		}
+	}
+	return false
 }
 
 /*

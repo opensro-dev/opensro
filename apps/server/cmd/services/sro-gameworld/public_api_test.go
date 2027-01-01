@@ -302,6 +302,8 @@ TestPublicFortressesNameTheOccupyingGuild
 
 P11's wiring: every fortress of the lane by town, the occupier named from
 the guild store, and a guild the store no longer holds read as unclaimed.
+The guild list names the same fortress for its holder, whichever town's it
+is, and none the lane does not run.
 ================
 */
 func TestPublicFortressesNameTheOccupyingGuild(t *testing.T) {
@@ -327,11 +329,11 @@ func TestPublicFortressesNameTheOccupyingGuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fortresses.Occupy(shard, 1, guildID) || !fortresses.Occupy(shard, 3, 999) {
+	if !fortresses.Occupy(shard, 1, 999) || !fortresses.Occupy(shard, 3, guildID) {
 		t.Fatal("occupy refused")
 	}
 	got := publicFortresses(lane, authority, shard)
-	want := []publicstats.FortressEntry{{Town: "jangan", Owner: "Silk", OwnerID: guildID}, {Town: "hotan"}, {Town: "bandit"}}
+	want := []publicstats.FortressEntry{{Town: "jangan"}, {Town: "hotan", Owner: "Silk", OwnerID: guildID}, {Town: "bandit"}}
 	if len(got) != len(want) {
 		t.Fatalf("fortresses %+v, want %+v", got, want)
 	}
@@ -340,7 +342,12 @@ func TestPublicFortressesNameTheOccupyingGuild(t *testing.T) {
 			t.Fatalf("fortress %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if rows := publicFortresses(nil, authority, shard); len(rows) != 0 {
-		t.Fatalf("no lane served %+v", rows)
+	guilds := publicGuildEntries(authority, shard, publicFortressHolders(got))
+	if len(guilds) != 1 || guilds[0].Fortress != "hotan" {
+		t.Fatalf("guild list %+v, want Silk as Hotan's holder", guilds)
+	}
+	none := publicFortresses(nil, authority, shard)
+	if guilds := publicGuildEntries(authority, shard, publicFortressHolders(none)); len(none) != 0 || guilds[0].Fortress != "" {
+		t.Fatalf("no lane served %+v and %+v", none, guilds)
 	}
 }

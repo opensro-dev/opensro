@@ -100,7 +100,7 @@ func (rt *Runtime) admitMonsterDrop(playerLevel uint8, monster monster.Instance)
 	// Port-only, not native (owner 2026-10-20): with SRO_UNIQUE_GAP_EXEMPT
 	// a unique's drops ignore the gap threshold, so a capped hunter still
 	// loots Tiger Girl. Off, this branch never runs: byte-native admission.
-	if rt.UniqueRules.GapExempt && RollsUniqueDrops(monster.Rarity()) {
+	if rt.UniqueRules.GapExempt && TakesUniqueRules(monster.Rarity(), monster.Ref.BaseCodename()) {
 		return true
 	}
 	threshold := levelGapThreshold(int32(playerLevel)-int32(monster.Ref.Level), monster.Rarity())
@@ -119,7 +119,7 @@ increment (sealpity.go) accrues by it.
 ================
 */
 func (rt *Runtime) admissionChance(playerLevel uint8, monster monster.Instance) float64 {
-	if rt.UniqueRules.GapExempt && RollsUniqueDrops(monster.Rarity()) {
+	if rt.UniqueRules.GapExempt && TakesUniqueRules(monster.Rarity(), monster.Ref.BaseCodename()) {
 		return 1
 	}
 	return thresholdChance(levelGapThreshold(int32(playerLevel)-int32(monster.Ref.Level), monster.Rarity()))

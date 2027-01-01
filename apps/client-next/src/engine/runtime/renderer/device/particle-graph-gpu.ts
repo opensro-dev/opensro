@@ -116,23 +116,52 @@ export function computePipeline( device: GPUDevice, label: string, code: string 
 
 /*
 ================
-dispatchGroups
+KeptBinding
 
-groups workgroups of pipe over buffers, bound in order.
+A bind group kept with what it was made over. A pass that runs every
+frame binds the same buffers until one of them grows; a group made anew
+for each dispatch stands in the browser until its collector runs.
 ================
 */
-export function dispatchGroups(
+export type KeptBinding = {
+	readonly pipeline: GPUComputePipeline;
+	readonly buffers: readonly GPUBuffer[];
+	readonly group: GPUBindGroup;
+};
+
+/*
+================
+keptBinding
+
+kept while it still names pipeline and buffers, else a new bind group
+over them, bound in order.
+================
+*/
+export function keptBinding(
 	device: GPUDevice,
-	pass: GPUComputePassEncoder,
-	pipe: GPUComputePipeline,
-	buffers: readonly GPUBuffer[],
-	groups: number
-) {
-	const binding = device.createBindGroup( {
-		layout: pipe.getBindGroupLayout( BIND_GROUP ),
+	kept: KeptBinding | undefined,
+	pipeline: GPUComputePipeline,
+	buffers: readonly GPUBuffer[]
+): KeptBinding {
+	const same = kept?.pipeline === pipeline && kept.buffers.length === buffers.length &&
+		buffers.every( ( buffer, index ) => buffer === kept.buffers[index] );
+	if ( same ) return kept;
+	const group = device.createBindGroup( {
+		layout: pipeline.getBindGroupLayout( BIND_GROUP ),
 		entries: buffers.map( ( buffer, index ) => ({ binding: index, resource: { buffer } }) )
 	} );
-	pass.setPipeline( pipe );
-	pass.setBindGroup( BIND_GROUP, binding );
+	return { pipeline, buffers, group };
+}
+
+/*
+================
+dispatchGroups
+
+groups workgroups of binding's pipeline over its buffers.
+================
+*/
+export function dispatchGroups( pass: GPUComputePassEncoder, binding: KeptBinding, groups: number ) {
+	pass.setPipeline( binding.pipeline );
+	pass.setBindGroup( BIND_GROUP, binding.group );
 	pass.dispatchWorkgroups( groups );
 }

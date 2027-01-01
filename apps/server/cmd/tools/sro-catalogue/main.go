@@ -33,6 +33,7 @@ import (
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/siegedungeon"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/gamedata"
 )
@@ -410,6 +411,14 @@ func shardPopulation(dir string, cap110 bool) (monster.Template, error) {
 	if err != nil {
 		return monster.Template{}, fmt.Errorf("catalogue arabia population: %w", err)
 	}
+	levelCap, err := progression.LevelCapFromEnv()
+	if err != nil {
+		return monster.Template{}, err
+	}
+	template, err = monster.AppendSiegeDungeon(template, siegedungeon.Enabled(), levelCap)
+	if err != nil {
+		return monster.Template{}, fmt.Errorf("catalogue cave of discipline population: %w", err)
+	}
 	if monster.QinShiTombFromEnv() {
 		template, err = template.WithQinShiTomb(dir)
 		if err != nil {
@@ -456,10 +465,6 @@ func shardPopulation(dir string, cap110 bool) (monster.Template, error) {
 	on, err := monster.MobLevelClampFromEnv()
 	if err != nil || !on {
 		return template, err
-	}
-	levelCap, err := progression.LevelCapFromEnv()
-	if err != nil {
-		return monster.Template{}, err
 	}
 	template, _, err = template.WithLevelClamp(uint8(levelCap), nil)
 	if err != nil {

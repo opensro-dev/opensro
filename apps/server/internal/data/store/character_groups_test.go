@@ -31,7 +31,7 @@ func TestReadCharacterGroupsLetsAWriterInBetween(t *testing.T) {
 	}
 	var wrote atomic.Bool
 	seen, groups := map[int64]int{}, 0
-	s.ReadCharacterGroups(testDivision, size, func(group []*domain.Character) {
+	s.ReadCharacterGroups(s.characters[testDivision], size, func(group []*domain.Character) {
 		groups++
 		for _, c := range group {
 			seen[c.ID]++

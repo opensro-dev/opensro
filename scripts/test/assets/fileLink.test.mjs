@@ -26,6 +26,8 @@ import { writeIntoPublicTree, writeIntoPublicTreeSync } from "../../build/shared
 
 const SOURCE_BYTES = "source bytes";
 const NEW_BYTES = "new bytes";
+// NTFS gives one file at most this many names.
+const NTFS_NAMES = 1024;
 
 /*
 ================
@@ -94,4 +96,19 @@ test("linkRefused names the volume's refusals and nothing else", () => {
 	for ( const code of [ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ] ) assert.ok( linkRefused( { code } ) );
 	for ( const code of [ "ENOENT", "EEXIST", "EACCES" ] ) assert.equal( linkRefused( { code } ), false );
 	assert.equal( linkRefused( undefined ), false );
+	assert.ok( linkRefused( { code: "UNKNOWN", syscall: "link" } ) );
+	assert.equal( linkRefused( { code: "UNKNOWN", syscall: "rename" } ), false );
 });
+
+// A release build's cache held one lightmap under every name NTFS allows
+// (31 December 2026): the build stopped at the next region that has it.
+test( "a file with every name NTFS allows is copied", { skip: process.platform !== "win32" }, async () => {
+	await withLinkedPair( async ( source, target ) => {
+		const root = path.dirname( source );
+		for ( let name = 0; name < NTFS_NAMES; name++ ) layLinkSync( source, path.join( root, `${name}.bin` ) );
+		await publishLinked( source, target, { claim: false } );
+		const last = path.join( root, `${NTFS_NAMES - 1}.bin` );
+		assert.equal( await sameFile( source, last ), false );
+		assert.equal( readFileSync( last, "utf8" ), SOURCE_BYTES );
+	} );
+} );

@@ -19,6 +19,7 @@ import type { SoundListener } from "@/engine/contracts/audio";
 import type { CameraScript } from "@/engine/contracts/camera-script";
 import type { DamageText } from "@/engine/contracts/damage-text";
 import type { EffectRecord } from "@/engine/contracts/effects";
+import type { FireworksShown } from "@/engine/contracts/fireworks";
 import type { CreationSnapshot, FrontendSnapshot } from "@/engine/contracts/frontend";
 import type { GameplayState, Pose, SpectatorFocus, WorldClockSeed } from "@/engine/contracts/gameplay";
 import type { CameraInput, InputOwner } from "@/engine/contracts/input";
@@ -34,6 +35,7 @@ import type { FrameProbe } from "./frame-probes";
 import type { Lifetime } from "./runtime-lifetime";
 import type { AssetFailure, createIncidents } from "./runtime-incidents";
 import type { createUiEvents } from "./runtime-ui-events";
+import type { createRuntimeFireworks } from "./runtime-fireworks";
 import type { createRuntimeKeys } from "./runtime-keys";
 import type { createHover } from "./runtime-hover";
 import type { createWorldPublication } from "./runtime-world-publication";
@@ -106,6 +108,7 @@ export interface FramePorts {
 		| "phase"
 		| "setCharacterPreview"
 		| "setDamageText"
+		| "setFireworks"
 		| "setFrameWork"
 		| "setSelectionDecal"
 		| "setTeleportGates"
@@ -133,6 +136,7 @@ export interface FramePorts {
 	readonly frontendReadiness: FrontendReadinessPort;
 	readonly ui: UiPort;
 	readonly audio: AudioPort;
+	readonly fireworks: Pick<ReturnType<typeof createRuntimeFireworks>, "shown">;
 	readonly world: WorldPort;
 	readonly navigation: NavigationPort;
 	readonly releaseWatch: ReleaseWatchPort;
@@ -271,6 +275,7 @@ AudioPort
 export interface AudioPort {
 	enqueue( event: import("@/engine/contracts/audio").SoundEvent ): void;
 	error(): string | null;
+	fireworks( value: FireworksShown | null ): void;
 	music( value: boolean, inWorld?: boolean ): void;
 	musicStatus(): ReturnType<StatusPorts["musicStatus"]>;
 	prepareCombat(

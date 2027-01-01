@@ -167,6 +167,20 @@ func RollsUniqueDrops(rarity uint8) bool {
 
 /*
 ================
+TakesUniqueRules
+
+Whether this server's own loot rules for a unique (no level gap, tables at
+the level cap) reach a kill: every one that runs the prepass, except the
+Cave of Discipline's generals. Eighteen of those stand at a time and come
+back within minutes, so they keep the native loot of their own level.
+================
+*/
+func TakesUniqueRules(rarity uint8, codename string) bool {
+	return RollsUniqueDrops(rarity) && !monster.IsSiegeDungeonGeneral(codename)
+}
+
+/*
+================
 UniqueDropCounts
 
 The count rule of each prepass stage for a monster: a grade-8 monster, the

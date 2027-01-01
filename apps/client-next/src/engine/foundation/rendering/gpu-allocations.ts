@@ -13,12 +13,9 @@ any moment. The counting itself lives beside the device (device/
 gpu-allocation-meter.ts); this module is the renderer-neutral count:
 plain figures any reader may name.
 
-The counters live as long as their owner (the device owner), across
-device recreations, like the queue-work totals (gpu-work.ts): a new
-device starts empty, and device recovery destroys the old device's
-resources through the same counted releases before the replacement's
-allocations join, so the standing total never carries a dead device's
-bytes. What no destroy ever reaches - a resource the renderer simply
+The counters live as long as their owner (the device owner). A
+replacement device has an owner and totals of its own, which start at
+zero, so the standing total never carries a dead device's resources. What no destroy ever reaches - a resource the renderer simply
 let go of - leaves through the garbage collector instead (device/
 gpu-allocation-meter.ts registers each counted resource for
 finalization), so the standing total can fall as well as rise.
@@ -31,7 +28,8 @@ finalization), so the standing total can fall as well as rise.
 GpuAllocationTotals
 
 The live allocation totals, as plain values: how many buffers and
-textures stand, and the bytes they asked for.
+textures stand, and the bytes they asked for. Bind groups are counted
+where the engine tells when it collected one.
 ================
 */
 export interface GpuAllocationTotals {
@@ -43,6 +41,7 @@ export interface GpuAllocationTotals {
 	// unclassified. Never include a path or player identity in a sample.
 	readonly particleBytes?: number;
 	readonly actorBytes?: number;
+	readonly bindGroups?: number;
 }
 
 export type GpuAllocations = ReturnType<typeof createGpuAllocations>;
@@ -59,7 +58,7 @@ counted resource releases exactly once by construction.
 */
 export function createGpuAllocations() {
 	let particleBytes = 0, actorBytes = 0;
-	let buffers = 0, bufferBytes = 0, textures = 0, textureBytes = 0;
+	let buffers = 0, bufferBytes = 0, textures = 0, textureBytes = 0, bindGroups = 0;
 	return {
 		/*
 		================
@@ -111,6 +110,26 @@ export function createGpuAllocations() {
 		},
 		/*
 		================
+		noteBindGroup
+
+		One bind group created.
+		================
+		*/
+		noteBindGroup(): void {
+			bindGroups++;
+		},
+		/*
+		================
+		dropBindGroup
+
+		One bind group collected.
+		================
+		*/
+		dropBindGroup(): void {
+			bindGroups = Math.max( 0, bindGroups - 1 );
+		},
+		/*
+		================
 		read
 
 		The totals so far, as plain values.
@@ -122,7 +141,8 @@ export function createGpuAllocations() {
 				bufferBytes,
 				textures,
 				textureBytes,
-				...(particleBytes || actorBytes ? { particleBytes, actorBytes } : {})
+				...(particleBytes || actorBytes ? { particleBytes, actorBytes } : {}),
+				...(bindGroups ? { bindGroups } : {})
 			};
 		}
 	};

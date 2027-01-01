@@ -29,6 +29,7 @@ import (
 	"opensro.online/server/internal/game/item/gacha"
 	"opensro.online/server/internal/game/item/loot"
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/world/monster"
 )
 
 // earnDropBps is one whole chance in action.EarnDropRow's basis points.
@@ -405,7 +406,7 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 		}
 		// The unique's own key, or the level-cap one it really rolls
 		// while SRO_UNIQUE_MAX_LEVEL_LOOT runs (UniqueBonus.Table).
-		tableLevel := uniqueTableLevel(level, uniqueLevel)
+		tableLevel := uniqueTableLevel(m.Codename, level, uniqueLevel)
 		addEquipmentTable(file, m.Unique.Table, tableLevel, country, itemID)
 		file.Special[m.Unique.Table] = dropChances(loot.SpecialEquipmentChances(tableLevel, country), itemID)
 	}
@@ -431,7 +432,7 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 				rare.addCave(file.Beta, m, capLevel)
 			}
 			if m.Unique != nil {
-				rare.add(file.Beta, m.Unique.Table, uniqueTableLevel(uint8(m.Level), uniqueLevel), m.Country)
+				rare.add(file.Beta, m.Unique.Table, uniqueTableLevel(m.Codename, uint8(m.Level), uniqueLevel), m.Country)
 			}
 		}
 		// A malformed mix stops the GameWorld at boot, and sro-catalogue
@@ -450,33 +451,47 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 	if earnRows {
 		file.EarnRows = earnDropRows(itemID)
 	}
-	rules := progression.UniqueRulesFromEnv()
-
-	if rules.GapExempt || rules.PopTicket || rules.MaxLevelLoot || rules.SealDrops {
-		unique := &UniqueRules{GapExempt: rules.GapExempt, PopTicket: rules.PopTicket,
-			MaxLevelLoot: rules.MaxLevelLoot, SealDrops: rules.SealDrops}
-		if rules.PopTicket {
-			unique.PopTicketItem = itemID(gacha.CardCodename)
-		}
-		// The boot refuses a malformed tuning, so an error here is never
-		// published; the zero values publish nothing.
-		degree, chances, _ := progression.UniqueTuningFromEnv()
-		if rules.MaxLevelLoot {
-			unique.LootDegree = degree
-		}
-		if rules.SealDrops && chances.Named {
-			unique.SealPercents = &UniqueSealPercents{Moon: chances.Moon, Sun: chances.Sun}
-		} else if rules.SealDrops {
-			unique.SunChances = action.UniqueSunChances()
-			unique.MoonChances = action.UniqueMoonChances()
-			if rules.HighLevelSun {
-				first, chance, skips := action.UniqueHighLevelSunRule()
-				unique.HighLevelSun = &UniqueHighLevelSun{FirstLevel: first, Chance: chance, Skips: skips}
-			}
-		}
-		file.Unique = unique
-	}
+	file.Unique = publishedUniqueRules(itemID)
 	return file
+}
+
+/*
+================
+publishedUniqueRules
+
+The rules the shard runs for a unique's loot, nil while none runs. The boot
+refuses a malformed tuning, so an error here is never published; the zero
+values publish nothing.
+================
+*/
+func publishedUniqueRules(itemID func(string) uint32) *UniqueRules {
+	rules := progression.UniqueRulesFromEnv()
+	if !rules.GapExempt && !rules.PopTicket && !rules.MaxLevelLoot && !rules.SealDrops {
+		return nil
+	}
+	unique := &UniqueRules{GapExempt: rules.GapExempt, PopTicket: rules.PopTicket,
+		MaxLevelLoot: rules.MaxLevelLoot, SealDrops: rules.SealDrops}
+	if rules.PopTicket {
+		unique.PopTicketItem = itemID(gacha.CardCodename)
+	}
+	degree, chances, _ := progression.UniqueTuningFromEnv()
+	if rules.MaxLevelLoot {
+		unique.LootDegree = degree
+	}
+	if !rules.SealDrops {
+		return unique
+	}
+	if chances.Named {
+		unique.SealPercents = &UniqueSealPercents{Moon: chances.Moon, Sun: chances.Sun}
+		return unique
+	}
+	unique.SunChances = action.UniqueSunChances()
+	unique.MoonChances = action.UniqueMoonChances()
+	if rules.HighLevelSun {
+		first, chance, skips := action.UniqueHighLevelSunRule()
+		unique.HighLevelSun = &UniqueHighLevelSun{FirstLevel: first, Chance: chance, Skips: skips}
+	}
+	return unique
 }
 
 /*
@@ -484,11 +499,12 @@ func BuildDropTables(monsters []Monster, itemID func(string) uint32, header Head
 uniqueTableLevel
 
 The level a unique's tables roll at: the level-cap one while
-SRO_UNIQUE_MAX_LEVEL_LOOT runs (nonzero), else its own.
+SRO_UNIQUE_MAX_LEVEL_LOOT runs (nonzero), else its own; always its own for
+a unique the rule leaves alone (action.TakesUniqueRules).
 ================
 */
-func uniqueTableLevel(own, capLevel uint8) uint8 {
-	if capLevel > 0 {
+func uniqueTableLevel(codename string, own, capLevel uint8) uint8 {
+	if capLevel > 0 && !monster.IsSiegeDungeonGeneral(codename) {
 		return capLevel
 	}
 	return own

@@ -15,6 +15,7 @@ package action
 
 import (
 	"encoding/binary"
+	"fmt"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
@@ -27,6 +28,10 @@ import (
 
 // serverActorSupplyStack is the stack an actor is restocked with.
 const serverActorSupplyStack = 50
+
+// ServerActorItemGone is ServerActorPickup's reason when the item has left the
+// ground: another picker was faster, and nothing is wrong.
+const ServerActorItemGone = "item-gone"
 
 // supplySlot reads the existing stack and optionally the first empty bag
 // slot. Recheck under the write lock before restocking a runtime actor.
@@ -246,19 +251,41 @@ func (rt *Runtime) ServerActorPickup(division, name string, itemGid uint32) OpRe
 	c := rt.findCharacter(division, name)
 	snapshot := rt.characterSnapshot(division, c)
 	if snapshot == nil || !snapshot.RuntimeOnly || rt.Ground == nil {
-		return OpResult{}
+		return OpResult{DiagnosticRefusal: "actor-unavailable"}
 	}
 	item, ok := rt.Ground.Get(division, itemGid)
 	if !ok {
-		return OpResult{}
+		return OpResult{DiagnosticRefusal: ServerActorItemGone}
 	}
 	if isPickupTradeGoods(item.TypeFlags) && enterworld.DressedJob(snapshot) == domain.JobThief && snapshot.ActiveCOS == nil {
 		if !rt.summonServerActorTransportLocked(division, c) {
-			return OpResult{}
+			return OpResult{DiagnosticRefusal: "no-transport"}
 		}
 		snapshot = rt.characterSnapshot(division, c)
 	}
-	return rt.grantPickup(division, simulation.WorldKey(division, c.Name), c, snapshot, item, rt.tickDoors())
+	result := rt.grantPickup(division, simulation.WorldKey(division, c.Name), c, snapshot, item, rt.tickDoors())
+	return namedPickupRefusal(result)
+}
+
+/*
+================
+namedPickupRefusal
+
+A refused pickup, with the answer's code as its reason. A player reads the
+code from the answer; an AI actor has no client, so only the log can say it.
+================
+*/
+func namedPickupRefusal(result OpResult) OpResult {
+	if len(result.Broadcast) > 0 || result.DiagnosticRefusal != "" {
+		return result
+	}
+	result.DiagnosticRefusal = "no-answer"
+	for _, frame := range result.Frames {
+		if frame.Opcode == wire.OpItemMoveResponse {
+			result.DiagnosticRefusal = fmt.Sprintf("answer-code-%d", frame.Payload[len(frame.Payload)-1])
+		}
+	}
+	return result
 }
 
 /*

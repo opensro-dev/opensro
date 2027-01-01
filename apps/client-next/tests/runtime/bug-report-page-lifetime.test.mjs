@@ -23,6 +23,7 @@ const {
 	STARTUP_BEAT_MS,
 	beatPageLifetime,
 	endPageLifetime,
+	gpuTotalsOrNull,
 	startPageLifetime,
 	takePreviousPage,
 	mobileRestartSummary
@@ -275,7 +276,15 @@ test("a corrupt marker is cleared, not inherited", () => {
 test("shared reports retain the reload history without admitting raw marker fields (#4545)", async () => {
 	const h = harness();
 	h.live.phase = "world";
-	h.live.gpu = { buffers: 4, bufferBytes: 500, textures: 2, textureBytes: 300, actorBytes: 120, particleBytes: 150 };
+	h.live.gpu = {
+		buffers: 4,
+		bufferBytes: 500,
+		textures: 2,
+		textureBytes: 300,
+		actorBytes: 120,
+		particleBytes: 150,
+		bindGroups: 1500
+	};
 	h.start();
 	beatPageLifetime( T0 + PAGE_LIFETIME_BEAT_MS );
 	const page = takePreviousPage( T0 + PAGE_LIFETIME_BEAT_MS, h.hooks );
@@ -301,6 +310,14 @@ test("shared reports retain the reload history without admitting raw marker fiel
 	assert.deepEqual( environment.gpuAllocations, h.live.gpu );
 	assert.deepEqual( environment.renderer, SCALED_SCENE );
 	assert.ok( !JSON.stringify( environment ).includes( "PRIVATE" ) );
+});
+
+test("a report leaves out a bind group count that is no count", () => {
+	const totals = { buffers: 1, bufferBytes: 10, textures: 1, textureBytes: 10 };
+	for ( const bindGroups of [ -1, 1.5, "PRIVATE", null, undefined ] ) {
+		assert.deepEqual( gpuTotalsOrNull( { ...totals, bindGroups } ), totals );
+	}
+	assert.deepEqual( gpuTotalsOrNull( { ...totals, bindGroups: 0 } ), { ...totals, bindGroups: 0 } );
 });
 
 test("a dead page's marker rides the shared environment, private fields do not", async () => {

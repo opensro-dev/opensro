@@ -212,6 +212,14 @@ export const EXPERIMENTAL_TABS = [
 						label: "Enraged Berserk aura",
 						description: "Enraged uniques wear the Berserk glow.",
 						origin: "custom"
+					},
+					{
+						// Port-only, custom; on by default.
+						key: "fireworkShows",
+						id: "experimental-firework-shows",
+						label: "Firework shows",
+						description: "Shows started with /fireworks, with their night sky.",
+						origin: "custom"
 					}
 				]
 			}

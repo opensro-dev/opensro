@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"opensro.online/server/internal/game/enterworld"
+	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/testsupport/entryauth"
 	"opensro.online/server/internal/transport"
 )
@@ -171,5 +172,70 @@ func TestReplacementBootstrapFailureKeepsTheLiveMembership(t *testing.T) {
 	case session := <-retired:
 		t.Fatalf("a failed replacement bootstrap retired the live membership of session %d", session)
 	default:
+	}
+}
+
+/*
+================
+TestRefusedGameReadyRetiresTheMembership
+
+A game-ready the server refuses takes the character off the session, so the
+session's close cannot name it any more. The refusal gives the membership
+back itself, or the character could not enter again.
+================
+*/
+func TestRefusedGameReadyRetiresTheMembership(t *testing.T) {
+	srv, err := transport.NewServer(transport.Config{CertDir: t.TempDir(), GracePeriod: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		srv.Shutdown(ctx)
+	}()
+	srv.Hub.SetHelloAuth(func([]byte) (transport.AdmissionIdentity, error) {
+		return transport.AdmissionIdentity{AccountID: "test-account", ShardID: "global-official"}, nil
+	})
+	authenticated := entryauth.NewAuthenticatedSessionFixture(t, srv.Hub)
+	c := &enterworld.Character{ID: 4, Name: "asd3", ModelCodename: "CHAR_CH_MAN_ADVENTURER"}
+	source := enterworld.StaticCharacterSource{enterworld.DefaultDivisionID: {c}}
+	retired := make(chan uint64, 2)
+	deps := &enterworld.Deps{
+		Roster: &enterworld.Roster{}, Characters: source,
+		Items:                  enterworld.NewTextdataItems(filepath.Join(t.TempDir(), "absent")),
+		ResolveDivisionID:      enterworld.DevResolveDivisionIDFromCatalog(source),
+		AdmitCharacterSession:  func(string, string, uint64) error { return nil },
+		RetireCharacterSession: func(division, name string, session uint64) { retired <- session },
+		PlayerBaseStats: func(*enterworld.Character) (wire.BaseStats, error) {
+			return wire.BaseStats{}, errors.New("no stats")
+		},
+	}
+	enterworld.Register(srv.Hub, deps)
+	conn := newFakeConn()
+	go srv.Hub.AcceptConn(conn)
+	received := func(opcode uint16) func() bool {
+		return func() bool {
+			for _, f := range conn.frames() {
+				if f.Opcode == opcode {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	conn.inbound <- transport.Frame{Opcode: transport.OpHello, Payload: transport.EncodeHello(transport.Hello{AdmissionToken: []byte("test")})}
+	waitFor(t, "welcome", received(transport.OpWelcome))
+	conn.inbound <- transport.Frame{Opcode: transport.OpEnterWorld, Payload: transport.EncodeEnterWorld(authenticated.Entry("0", c.Name))}
+	waitFor(t, "entry", received(enterworld.OpcodeObjectListFinalize))
+	session := srv.Hub.Sessions()[0].ID
+	conn.inbound <- transport.Frame{Opcode: enterworld.OpcodeGameReady}
+	select {
+	case got := <-retired:
+		if got != session {
+			t.Fatalf("retired session %d, want %d", got, session)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the refused game-ready kept the membership")
 	}
 }

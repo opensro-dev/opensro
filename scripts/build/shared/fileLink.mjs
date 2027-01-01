@@ -27,6 +27,10 @@ import { copyFile, link, rename, rm, stat } from "node:fs/promises";
 // The errors that mean "no link here" rather than a fault: another volume,
 // a file system without hard links, the file's link limit.
 const LINK_REFUSED = new Set( [ "EXDEV", "EPERM", "ENOTSUP", "EMLINK" ] );
+// Node has no name for some of Windows's errors, NTFS's link limit
+// (ERROR_TOO_MANY_LINKS) among them, and reports each as this code.
+const UNNAMED_ERROR = "UNKNOWN";
+const LINK_SYSCALL = "link";
 // A rename over a target another process holds open fails with these on
 // Windows; replaceWithLink leaves the file as it was.
 const HELD = new Set( [ "EACCES", "EBUSY" ] );
@@ -38,11 +42,14 @@ const TEMP_NAME_START = 2;
 linkRefused
 
 Whether an error from link() means the volume will not link, so the
-caller copies instead.
+caller copies instead. An error without a name counts only from link()
+itself: the copy that follows holds the same bytes, and a volume with a
+real fault refuses it too.
 ================
 */
 export function linkRefused( error ) {
-	return LINK_REFUSED.has( error?.code );
+	const unnamed = error?.code === UNNAMED_ERROR && error.syscall === LINK_SYSCALL;
+	return unnamed || LINK_REFUSED.has( error?.code );
 }
 
 /*

@@ -23,7 +23,8 @@ const built = await build( {
 		name: "device-observation",
 		setup( b ) {
 			b.onLoad( { filter: /renderer[\\/]device[\\/]device\.ts$/ }, () => ({
-				contents: "export const createDevice=(enabled)=>globalThis.__diagnosticDevice(enabled);",
+				contents:
+					"export const createDevice=(enabled,...rest)=>globalThis.__diagnosticDevice(enabled,rest.at(-1));",
 				loader: "ts"
 			}) );
 		}
@@ -68,8 +69,15 @@ function diagnosticDevices( t, features = () => Promise.resolve( [] ) ) {
 		else delete globalThis.__diagnosticDevice;
 	} );
 	const devices = [];
-	globalThis.__diagnosticDevice = flag => {
-		const row = { flag, phase: "starting", disposed: false, video: /** @type {unknown[]} */ ([]) };
+	globalThis.__diagnosticDevice = ( flag, direct ) => {
+		const row = {
+			flag,
+			direct,
+			error: /** @type {string | null} */ (null),
+			phase: "starting",
+			disposed: false,
+			video: /** @type {unknown[]} */ ([])
+		};
 		const rowFeatures = features( devices.length );
 		devices.push( row );
 		return {
@@ -80,13 +88,14 @@ function diagnosticDevices( t, features = () => Promise.resolve( [] ) ) {
 			startStage: () => "pipelines",
 			adapterFacts: () => null,
 			recoverable: () => true,
-			error: () => null,
+			error: () => row.error,
 			textureOptions() {},
 			experimentalVideo( value ) {
 				row.video.push( value );
 			},
 			gpuTiming: () => null,
 			gpuWork: () => ({ submits: 0, uploadWrites: 0, uploadBytes: 0 }),
+			gpuAllocations: () => ({ buffers: 0, bufferBytes: 0, textures: 0, textureBytes: 0 }),
 			textureFeatures: () => rowFeatures,
 			geometry: () => null,
 			images: () => null,
@@ -147,6 +156,28 @@ test("diagnostic selection reaches initial and replacement device owners", t => 
 		renderer.dispose();
 		assert.ok( devices.every( d => d.disposed ) );
 	}
+});
+
+test("once a graphics chip hung, no later device of the page draws indirectly", t => {
+	const devices = diagnosticDevices( t ), clock = fakeClock( t );
+	const renderer = createRenderer( {}, undefined, undefined, {} );
+	const lose = error => {
+		const row = devices.at( -1 );
+		row.error = error;
+		row.phase = "failed";
+		renderer.frame( { width: 1024, height: 768 } );
+		clock.advancePastBudget();
+		renderer.frame( { width: 1024, height: 768 } );
+	};
+	lose( "Device lost (unknown): out of memory" );
+	assert.equal( devices.at( -1 ).direct, false, "another loss changes nothing" );
+	lose(
+		"Device lost (unknown): ID3D12Device::GetDeviceRemovedReason failed with DXGI_ERROR_DEVICE_HUNG (0x887A0006)"
+	);
+	assert.equal( devices.at( -1 ).direct, true );
+	lose( "Device lost (unknown): out of memory" );
+	assert.equal( devices.at( -1 ).direct, true, "it stays so for the page" );
+	renderer.dispose();
 });
 
 test("texture features come from the replacement of a device lost before it learned them", async t => {

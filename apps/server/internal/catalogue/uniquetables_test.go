@@ -60,6 +60,11 @@ func TestDropTablesPublishTheUniqueTableItRolls(t *testing.T) {
 		t.Fatalf("unique table %q, want the level-cap key %q", bonus.Table, key)
 	}
 	own := equipmentTableKey(uniqueTablesOwnLevel, uniqueTablesCountry)
+	general := ref
+	general.Codename = "MOB_SIEGE_DUNGEON_MUJIGI_060"
+	if table := uniqueBonus(general, MonsterSource{UniqueTableLevel: level}).Table; table != own {
+		t.Errorf("a cave general's table %q, want its own %q", table, own)
+	}
 	monsters := []Monster{{Level: uniqueTablesOwnLevel, Country: uniqueTablesCountry, Table: own, Unique: bonus}}
 	itemID := func(codename string) uint32 { return uint32(len(codename)) }
 	file := BuildDropTables(monsters, itemID, Header{})

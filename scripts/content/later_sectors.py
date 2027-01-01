@@ -56,6 +56,12 @@ NVM_SIGNATURE_BYTES = 12
 NVM_OBJECT_BYTES = 32
 NVM_LINK_COUNT_OFFSET = 30
 NVM_LINK_EDGE_BYTES = 6
+# A region navmesh ends with its ground: the heights of its 97 x 97 tile
+# corners, twenty units apart, then a surface kind and height per block.
+NVM_GROUND_CORNERS = 97
+NVM_GROUND_TILE = 20.0
+NVM_GROUND = struct.Struct(f"<{NVM_GROUND_CORNERS * NVM_GROUND_CORNERS}f")
+NVM_SURFACE_BYTES = 36 + 36 * 4
 
 
 # ================
@@ -153,6 +159,24 @@ def patch_nvm_objects(data, remap):
 		if object_id in remap:
 			struct.pack_into("<I", out, at, remap[object_id])
 	return bytes(out)
+
+
+# ================
+# nvm_ground_height
+#
+# The ground's height at a point of a region navmesh, between the four
+# corners of its tile.
+# ================
+def nvm_ground_height(data, x, z):
+	if data[:NVM_SIGNATURE_BYTES] != NVM_SIGNATURE:
+		raise ValueError("not a JMXVNVM 1000 navmesh")
+	corners = NVM_GROUND.unpack_from(data, len(data) - NVM_SURFACE_BYTES - NVM_GROUND.size)
+	column, row = int(x // NVM_GROUND_TILE), int(z // NVM_GROUND_TILE)
+	right, down = x / NVM_GROUND_TILE - column, z / NVM_GROUND_TILE - row
+	near = row * NVM_GROUND_CORNERS + column
+	far = near + NVM_GROUND_CORNERS
+	return ((corners[near] * (1 - right) + corners[near + 1] * right) * (1 - down)
+		+ (corners[far] * (1 - right) + corners[far + 1] * right) * down)
 
 
 # ================

@@ -1,7 +1,7 @@
 {
 	"client": {
 		"protocol": 35,
-		"assetSchema": 6
+		"assetSchema": 7
 	},
 	"server": {
 		"protocolMin": 34,

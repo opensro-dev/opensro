@@ -61,6 +61,7 @@ import { createNavigationStream } from "./navigation/navigation";
 import { createFrontend, type FrontendReadiness } from "./frontend/frontend";
 import { createUi } from "./ui/ui";
 import { createAudio } from "./audio/audio";
+import { createRuntimeFireworks } from "./runtime-fireworks";
 import { createCharacterPresentation } from "./characters/characters";
 import { creationProtectorFloor } from "@/engine/foundation/ui/character-create";
 import { createWorldStream } from "./world/world";
@@ -177,6 +178,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	// is its first reader and can adopt and freeze that copy directly.
 	const presentation = own( createPresentation( true, "recent" ) );
 	const assets = own( createAssets() );
+	const fireworks = createRuntimeFireworks();
 	const audio = own( createAudio( assets, origin, random, Math.trunc( performance.now() ) >>> 0 ) );
 	const input = createInput( event => keys.input( event ) );
 	const frameWork = createFrameWork();
@@ -276,6 +278,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		replayRecorder: enabled => replay.enable( enabled ),
 		otherPlayerEffects: value => characters.otherPlayerEffects( value ),
 		enragedAura: enabled => characters.enragedAura( enabled ),
+		fireworkShows: enabled => fireworks.enable( enabled ),
 		audioOptions: value => audio.options( value ),
 		gameOptions: value => characters.options( value ),
 		session: command => simulation.session( command ),
@@ -807,7 +810,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		},
 		incidents,
 		uiEvents,
-		prepareCharacters
+		prepareCharacters,
+		fireworks
 	} );
 	return {
 		dispose,

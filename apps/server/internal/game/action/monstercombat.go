@@ -44,8 +44,8 @@ MonsterAttackPlan
 
 MonsterAttackPlan resolves the authored RefObjChar default-skill set. A
 requested id must still belong to that set; zero makes the native weighted
-choice among only the complete attack rows, so malformed data can never
-become a visual-only monster swing.
+choice among only the complete rows (monsterAttackRowUsable), so malformed
+data can never become a visual-only monster swing.
 ==================
 */
 func (rt *Runtime) MonsterAttackPlan(instance monster.Instance, requestedSkillID uint32, pick simulation.AttackPick) (simulation.MonsterAttackPlan, bool) {
@@ -83,7 +83,7 @@ func (rt *Runtime) MonsterAttackPlan(instance monster.Instance, requestedSkillID
 	valid := make([]enterworld.SkillRow, 0, len(instance.Ref.DefaultSkillIDs))
 	for _, skillID := range instance.Ref.DefaultSkillIDs {
 		if skillID == 0 || (requestedSkillID != 0 && skillID != requestedSkillID) ||
-			(requestedSkillID == 0 && monster.SkillOnTimer(skillID)) {
+			(requestedSkillID == 0 && monster.SkillOnTimer(&instance.Ref, skillID)) {
 			continue
 		}
 		skill, ok := rt.deps.SkillData().SkillByID(skillID)
@@ -108,7 +108,7 @@ func (rt *Runtime) MonsterAttackPlan(instance monster.Instance, requestedSkillID
 	}
 	actionLifecycleMs, _ := skill.ActionLifecycleMs()
 	return simulation.MonsterAttackPlan{
-		SkillID: skill.ID, Reach: rt.monsterActionReach(instance, skill), CooldownMs: int64(skill.CooldownDurationMs((monsterAbnormalContext{rt}).Param(instance, actionSpeedParameter))),
+		SkillID: skill.ID, SelfEffect: skill.MonsterSelfEffect.Pinned, Reach: rt.monsterActionReach(instance, skill), CooldownMs: int64(skill.CooldownDurationMs((monsterAbnormalContext{rt}).Param(instance, actionSpeedParameter))),
 		ActionLifecycleMs: int64(actionLifecycleMs),
 	}, true
 }
@@ -308,10 +308,7 @@ func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instan
 			result.Refusal = simulation.MonsterAttackApproachRequired
 			return result
 		}
-		if skill.ActionCastingTimeMs > 0 {
-			return rt.prepareMonsterCast(divisionID, instance, monsterCastRecipient{snapshot, enterworld.ObjectIDForCharacter(snapshot)}, skill, nowMs)
-		}
-		return rt.releaseMonsterSelfEffect(divisionID, instance, targetGid, skill, nowMs, nil)
+		return rt.beginMonsterSelfEffect(divisionID, instance, monsterCastRecipient{snapshot, targetGid}, skill, nowMs)
 	}
 	// The mob target checks refuse a player whose stone instance stands
 	// (char+0xC44). Only the command path asks here: the native checks are

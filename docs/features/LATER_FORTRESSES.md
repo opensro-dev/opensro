@@ -73,16 +73,38 @@ now uses too. Each import stages:
 - the model closure of the placed objects and the new structures;
 - the event-zone rows and the siegefortress row;
 - the structure characters the shipped tables lack, in the import's own character shard;
-- the fortress staff's v1.188 `npcpos` standings, by the shipped character ids;
+- the fortress staff's v1.188 `npcpos` standings, by the shipped character ids, and with them the pulleys
+  that open the fortress's gates;
+- the fortress's gates with their buildings and links: the field gates that lead in, the fortress gates
+  behind them, and the charge, glory and revival gates. The names ship with v1.150. A field gate stands on
+  v1.150's own land, which v1.188 reshaped near Hotan, so the import moves it by the difference of the two
+  grounds; as authored, one gate would hang 32 units in the air. The building at a field gate is a map
+  placement of the later client (`fort_gate.bsr`, Jangan's own), which v1.150's map lacks: the import adds
+  it to the region's `.o2` and navmesh, moved by the same rule (`later_field_gates.py`). It has no
+  foundation, and v1.150's land falls up to 23 units over its width, so the ground under it is brought level
+  with its foot and runs out over 110 units, in the drawn and the walked ground alike
+  (`later_gate_ground.py`); the later client reshaped the hills around as well, which stays out;
+- the upgrade levels of its gates and stone (levels 2 to 4) with their `siegestructupgradedata` rows;
+- the look of its structures when damaged and destroyed, with the sounds and fires (`atstructeffect.txt`,
+  `later_fortress_ruins.py`): v1.150 lists Jangan's and the Bandits' structures only, and a structure without a
+  block keeps its whole model at 0 hit points;
+- the store of the fortress's combat assistant (`later_fortress_shop.py`): v1.150 ships a store for every
+  fortress and all the guard scrolls, but opened and stocked Jangan's alone. The rows that open the store are
+  Jangan's with the fortress's letters and ids, the goods are v1.188's (Persian guards for Hotan, Chinese for
+  the Bandits, whose opening rows v1.188 forgot and v1.696 has). A fortress with a clerk of its own gets the
+  clerk's store too, with the goods Jangan's clerk sells in v1.150;
+- the crest banners on the fortress's and its town's walls (`force_addobject.txt`);
 - the zones' placements as `Data_extracted/navmesh/objectstring.<fortress>.portonly.ifo`.
 
-The Bandit import also publishes the fortress's world-map page: the v1.188 `worldmap_mapinfo.txt` row for
+Both imports also publish the fortress's world-map page. Bandit's is the v1.188 `worldmap_mapinfo.txt` row for
 page 1002, the `worldmap_localinfo.txt` icon rows that name it (the two `fort_small_worldmap` icons at
 91009-91010 and the page's eleven markers, rows 95016-95026: the staff trio and the revival, charge,
 pulley, fort and glory gate icons - thirteen rows name the page in all, and the engine imports each
 one), and the Media art the native tree lacks (`map_fort_bijuckdan.ddj`,
 `fort_small_worldmap.ddj`, the fortress crest). The M map opens the page from those icons, as it opens
-Jangan's page 1001, and the battle aide's fortress map reads the same page row.
+Jangan's page 1001, and the battle aide's fortress map reads the same page row. Hotan's is page 1003 with
+its seventeen icon rows (91011-91013 and 95027-95040), its twelve labels (14092-14103) and `map_fort_hotan.ddj`.
+Bandit's page has ten labels (14075-14085, of those v1.188 names). A label without a text is left out.
 
 The server bundle's structure-zones projection merges every `objectstring.*portonly.ifo` beside the native
 `objectstring.ifo`. A zone two files place differently stops the build.
@@ -91,6 +113,12 @@ A fortress gate blocks movement while it stands shut: its BMS cells name the gen
 structure-zone placement gives that name the gate's zone, and the server stops a mover at the doorway
 until the pulley opens it or it is destroyed (`movement/event_zone_gate.go`, `action/gate_blocking.go`,
 #4894). Leaving an open gate's cells never blocks.
+
+Hotan's bridges and stairs run over one flat plate that lies under the whole castle, closed all round.
+A closed object at a deck's height is a wall to the walker there (port-only, #3668), so the plate shut all three
+gates for good. A walker on one of this fortress's own buildings, known by the Hotan zones its mesh names, passes
+(`movement/fortress_ground.go`, `deck-wall.ts`). Every other deck keeps the rule, Jangan's included.
+`TestEveryFortressStructureCanBeReachedOnFoot` walks from a camp to every structure of every fortress.
 
 Guard towers and barricades block at their own event zones too: a tower's zone is its footing and stops
 an entering mover always (standing, destroyed or not yet built), and a barricade stops an entering mover
@@ -102,14 +130,20 @@ while it stands built and passes once it is destroyed or before it is built. Lea
 | Regions | 16 (`RN_FORT_BIJEOKDAN`, sectors x 77-80, z 67-70; they already exist natively and are replaced) | 40 (`RN_FORT_HOTAN`) |
 | Zones | 43 | 52 |
 | Characters | `STRUCTURE_FORT_STONE_BJ_01`, `STRUCTURE_SMALL_GATE_BJ_01` in `characterdata_290000.txt` | `STRUCTURE_BIG_GATE_HT_01`, `STRUCTURE_FORT_STONE_HT_01` in `characterdata_300000.txt` |
-| Staff | `NPC_CH_FORTRESS_MANAGER2`, `_BATTLEAIDE2`, `_SMITH2` | `NPC_KT_FORTRESS_OFFICIAL` (in Hotan town), `_MANAGER`, `_BATTLEAIDE`, `_SMITH`, `_TRAINER` |
-| Registration | siegefortress id 6, fee 500,000, tax targets 96; world-map page 1002 | siegefortress id 3, fee 1,000,000, tax targets 63 |
+| Gates | 8: two in the field, three into the fortress, charge, glory, revival | 10: three in the field, four into the fortress, charge, glory, revival |
+| Pulleys and banners | 2 and 8 | 3 and 12 |
+| Staff | `NPC_CH_FORTRESS_MANAGER2`, `_BATTLEAIDE2`, `_SMITH2` (v1.188 stands no `_TRAINER2`) | `NPC_KT_FORTRESS_OFFICIAL` (in Hotan town), `_MANAGER`, `_BATTLEAIDE`, `_SMITH`, `_TRAINER` |
+| Registration | siegefortress id 6, fee 500,000, tax targets 96; world-map page 1002 | siegefortress id 3, fee 1,000,000, tax targets 63; world-map page 1003 |
 
 The Hotan off path is exact. It removes every row the marker (`.opensro-hotan-fortress.json`) names, and
 puts back the native bytes of every file it replaced. A marker is written before the first change, so a
 run that stops partway still leaves the off path what it needs. The Bandit off path
 (`.opensro-bandit-fortress.json`) is the same, and puts back the native bytes of the 16 sectors it
 replaced.
+
+`apps/server/internal/game/action/later_fortress_war_e2e_test.go` plays each fortress's war on a tree built
+with it: the guild applies at the town's official, walks through every gate, breaks the towers and the
+stone, revives, works the pulleys and upgrades a gate. It also checks that everything stands on a floor.
 
 The fortresses then run on the port's existing fortress line. The authority catalog binds each siege world
 to its fortress by the world's first string column, `appendFortressStructures` stands each zone's default

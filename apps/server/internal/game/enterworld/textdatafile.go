@@ -17,7 +17,6 @@ package enterworld
 import (
 	"encoding/binary"
 	"os"
-	"strings"
 	"unicode/utf16"
 
 	"opensro.online/server/internal/data/texttable"
@@ -51,17 +50,7 @@ func readTextdataFile(path string) [][]string {
 	if err != nil {
 		return nil
 	}
-	text := decodeTextdata(buffer)
-	cells := make(texttable.Cells)
-	var rows [][]string
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimRight(rawLine, "\r\t ")
-		if line == "" || strings.HasPrefix(line, "//") {
-			continue
-		}
-		rows = append(rows, cells.Split(line))
-	}
-	return rows
+	return texttable.Rows(decodeTextdata(buffer))
 }
 
 /*

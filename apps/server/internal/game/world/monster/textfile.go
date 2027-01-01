@@ -16,7 +16,6 @@ package monster
 import (
 	"encoding/binary"
 	"os"
-	"strings"
 	"unicode/utf16"
 
 	"opensro.online/server/internal/data/texttable"
@@ -35,37 +34,31 @@ readTabbedFile
 
 readTabbedFile reads one tab-separated textdata file, tolerant of the
 encodings the v1.150 media ships (UTF-16LE with BOM, null-heavy UTF-16LE,
-UTF-8 with or without BOM), skipping blank and // comment lines. Same
-semantics as the bootstrap package's private readTextdataFile; duplicated
-so this package stays a leaf (bootstrap imports monster).
+UTF-8 with or without BOM), skipping blank and // comment lines. The rows
+come from texttable.Rows, shared with the enterworld package's reader.
 ==================
 */
 func readTabbedFile(path string) [][]string {
-	buffer, err := os.ReadFile(path)
-	if err != nil {
+	text := readTextdata(path)
+	if text == "" {
 		return nil
 	}
-	text := decodeTextdata(buffer)
-	return splitTabbedText(text)
+	return texttable.Rows(text)
 }
 
 /*
-================
-splitTabbedText
-================
+==================
+readTextdata
+
+One textdata file as text, empty when it cannot be read.
+==================
 */
-func splitTabbedText(text string) [][]string {
-	cells := make(texttable.Cells)
-	text = strings.TrimPrefix(text, "\ufeff")
-	var rows [][]string
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimRight(rawLine, "\r\t ")
-		if line == "" || strings.HasPrefix(line, "//") {
-			continue
-		}
-		rows = append(rows, cells.Split(line))
+func readTextdata(path string) string {
+	buffer, err := os.ReadFile(path)
+	if err != nil {
+		return ""
 	}
-	return rows
+	return decodeTextdata(buffer)
 }
 
 /*

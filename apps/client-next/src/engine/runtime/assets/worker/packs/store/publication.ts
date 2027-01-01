@@ -30,8 +30,10 @@ import { noteFailure, type StoreState } from "./state";
 type Bytes = Uint8Array<ArrayBuffer>;
 
 // Bounds on verified bytes waiting for publication (enqueue): copies held in
-// memory, so a burst beyond them skips persistence rather than growing.
-const MAX_PENDING_WRITES = 64;
+// memory, so a burst beyond them skips persistence rather than growing. The
+// bytes are the bound that matters; the count stands above one city's ground
+// (admission.ts MAX_CACHE_WAITERS), whose small files must all be kept.
+const MAX_PENDING_WRITES = 1024;
 const MAX_QUEUED_BYTES = 32 << 20;
 // A put refused for quota evicts this fraction of the inventory (at least
 // one entry) before it is tried once more.
@@ -185,11 +187,13 @@ makeRoom
 Evicts for the budget, then for the target's shard: a shard past
 MAX_SHARD_ENTRIES could no longer be listed. False when only startup
 entries are left and the write still does not fit: the write is optional,
-the budget is not.
+the budget is not. False too while the budget is not read yet and the write
+does not fit the least one: that is no reason to evict.
 ================
 */
 async function makeRoom( state: StoreState, shards: Shards, target: string, length: number ) {
 	const inventory = state.inventory;
+	if ( !state.budgetRead && inventory.total + length > state.budget ) return false;
 	while ( inventory.total + length > state.budget && await evict( state, shards ) ) {}
 	const shard = shardOf( target );
 	while ( inventory.shardEntries[shard]! >= MAX_SHARD_ENTRIES && await evict( state, shards, shard ) ) {}

@@ -842,6 +842,7 @@ function sharedAssets( value: Record<string, unknown> ): Record<string, unknown>
 	const requests = ( raw: unknown ) => {
 		const rows = Array.isArray( raw ) ? raw : [];
 		return rows.filter( ( row ): row is Record<string, unknown> => !!row && typeof row === "object" ).map( row => ({
+			...(typeof row.t === "number" ? { t: number( row.t ) } : {}),
 			path: typeof row.path === "string" && SHARED_ASSET_PATH.test( row.path ) ? row.path : null,
 			firstByteMs: number( row.firstByteMs ),
 			durationMs: number( row.durationMs ),
