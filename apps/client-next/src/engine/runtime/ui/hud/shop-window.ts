@@ -18,17 +18,10 @@ import type { AuthoredControl, AuthoredLayout } from "@/engine/foundation/ui/aut
 import { authoredRect } from "@/engine/foundation/ui/authored-layout";
 import { merchantPage } from "@/engine/foundation/ui/merchant";
 import { panelCloseId } from "@/engine/foundation/ui/panels";
-import type { AuthoredControlPaint, CloseControlId, UiAuthoredFrame } from "../frame/frame-contract";
+import type { AuthoredControlPaint, CloseControlId, LabelFit, UiAuthoredFrame } from "../frame/frame-contract";
 import type { HudItemSlotContext } from "./hud-view";
 
 type SlotItem = { readonly icon?: string; readonly name?: string; readonly quantity?: number; } | undefined;
-
-interface LabelFit {
-	node: AuthoredControl;
-	room: UiRect;
-	fontIndex: number;
-	lines: readonly string[];
-}
 
 const STORE_WIDTH = 388;
 const BAG_WIDTH = 254;

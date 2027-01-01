@@ -60,7 +60,7 @@ export {
 	nativeItem,
 	type ItemSlotContext
 } from "./item-slot";
-export { drawLabelFit, fittedLabel, labelFit, type LabelFit } from "./label-fit";
+export { drawLabelFit, fittedLabel, labelFit } from "./label-fit";
 
 // CIFMainFrame::OnCreate 6F8230 places the caption inside the top border.
 const TITLE_LEFT = 10;

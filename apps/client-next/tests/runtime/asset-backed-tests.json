@@ -140,6 +140,7 @@
 		"maintenance-notice.test.mjs",
 		"mall-use.test.mjs",
 		"market-window.test.mjs",
+		"minimap-area-name.test.mjs",
 		"minimap-touch.test.mjs",
 		"minimap.test.mjs",
 		"model.test.mjs",

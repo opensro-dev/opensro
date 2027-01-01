@@ -13,7 +13,7 @@ path stays in frame.ts, which re-exports what the coordinator calls.
 ===========================================================================
 */
 import type { UiRect } from "@/engine/contracts/ui";
-import type { UiAuthoredFrame } from "./frame-contract";
+import type { LabelFit, UiAuthoredFrame } from "./frame-contract";
 import { authoredClientRect, authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
 import { CAPTION_MARGIN, captionWords, fitLines, shortCaption } from "@/engine/foundation/ui/text-lines";
@@ -77,20 +77,6 @@ export function fittedLabel(
 	const fit = labelFit( frame, args );
 	if ( fit ) drawLabelFit( frame, fit );
 	return !!fit;
-}
-
-/*
-================
-LabelFit
-
-The lines fittedLabel lays, their face and the room and node they keep.
-================
-*/
-export interface LabelFit {
-	node: AuthoredControl;
-	room: UiRect;
-	fontIndex: number;
-	lines: readonly string[];
 }
 
 /*
