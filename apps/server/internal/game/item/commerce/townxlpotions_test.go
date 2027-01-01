@@ -43,7 +43,7 @@ func TestTownXLPotionsFromEnv(t *testing.T) {
 TestTownXLPotionGoodsFromEnv
 
 On, the goods are the X-Large pair on every non-Hotan potion tab at
-Hotan's native price; off, there are none.
+Hotan's native price and Jangan's large pill; off, there are none.
 ================
 */
 func TestTownXLPotionGoodsFromEnv(t *testing.T) {
@@ -58,6 +58,7 @@ func TestTownXLPotionGoodsFromEnv(t *testing.T) {
 		{Tab: "STORE_EU_POTION_TAB1", Codename: "ITEM_ETC_MP_POTION_05", Price: 900},
 		{Tab: "STORE_CA_POTION_TAB1", Codename: "ITEM_ETC_HP_POTION_05", Price: 900},
 		{Tab: "STORE_CA_POTION_TAB1", Codename: "ITEM_ETC_MP_POTION_05", Price: 900},
+		{Tab: "STORE_CH_POTION_TAB1", Codename: "ITEM_ETC_CURE_ALL_03", Price: 150},
 	}
 	if err != nil || !reflect.DeepEqual(goods, want) {
 		t.Fatalf("on = %+v, %v", goods, err)
@@ -74,8 +75,8 @@ TestTownPotionTabsSellXLPotionsUnlessOff
 
 Against the shipped data: with the switch on, each non-Hotan potion tab
 gains the X-Large pair at 900 in its next free slots; Hotan's tab stays
-at its authored twelve (already stocks the pair). Off, every tab is
-exactly the authored stock.
+at its authored twelve (already stocks the pair). Jangan's tab gains the
+large pill after them. Off, every tab is exactly the authored stock.
 ================
 */
 func TestTownPotionTabsSellXLPotionsUnlessOff(t *testing.T) {
@@ -120,9 +121,16 @@ func TestTownPotionTabsSellXLPotionsUnlessOff(t *testing.T) {
 				}
 				continue
 			}
-			if !hpOK || !mpOK || len(offers) != native+2 {
-				t.Fatalf("%s on: tab = %d offers, HP %v, MP %v; want the authored %d plus the pair",
-					tab, len(offers), hpOK, mpOK, native)
+			added := 2
+			if tab == janganPillTab {
+				added = 3
+				if pill := byCode[largePill]; pill.Price != largePillPrice || int(pill.Slot) != native+2 {
+					t.Fatalf("%s on: large pill %+v; want %d gold at slot %d", tab, pill, largePillPrice, native+2)
+				}
+			}
+			if !hpOK || !mpOK || len(offers) != native+added {
+				t.Fatalf("%s on: tab = %d offers, HP %v, MP %v; want the authored %d plus %d",
+					tab, len(offers), hpOK, mpOK, native, added)
 			}
 			hp, mp := byCode["ITEM_ETC_HP_POTION_05"], byCode["ITEM_ETC_MP_POTION_05"]
 			if hp.Price != 900 || mp.Price != 900 || int(hp.Slot) != native || int(mp.Slot) != native+1 {
