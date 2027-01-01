@@ -109,9 +109,9 @@ var unlistedSettings = map[string]string{
 	"SRO_ACTIVITY_HONOR_WEEK_DAYS":        "Activity Honor week length, tuning of the SRO_ACTIVITY_HONOR rule",
 	"SRO_ACTIVITY_HONOR_CAPS":             "Activity Honor daily caps, shown in the SRO_ACTIVITY_HONOR_REWARDS sources rule",
 	// Build-time inputs (#1745): the variant build's import tools read
-	// them when the server data is built; the GameWorld reads neither,
-	// so there is no running rule for the page to state.
-	"SRO_CAP110_ITEMS":          "degree-11 equipment build input, consumed when the server data is built",
+	// them when the server data is built. The GameWorld reads only
+	// SRO_CAP110_ITEMS, to install the drop table built with the gear.
+	"SRO_CAP110_ITEMS":          "degree 10/11 equipment and its drop table, both staged when the server data is built",
 	"SRO_MAX_ITEM_DEGREE":       "highest equipment degree build input, consumed when the server data is built",
 	"SRO_HONOR_GOODS":           "honor store goods build input, consumed when the server data is built",
 	"SRO_ALEXANDRIA_PORT_STOCK": "Alexandria shop stock build input, consumed when the server data is built",

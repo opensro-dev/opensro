@@ -496,8 +496,7 @@ func run(out, release, textdata string) error {
 		return err
 	}
 	header := catalogue.Header{SchemaVersion: catalogue.SchemaVersion, Release: release, GeneratedAt: stamp}
-	cap110 := monster.Cap110Enabled()
-	if err := loot.InitCap110(dir, cap110); err != nil {
+	if err := loot.InitCap110(dir, monster.ExpansionLootEnabled()); err != nil {
 		return fmt.Errorf("catalogue loot: %w", err)
 	}
 	loot.InitHighLevelSeals(loot.HighLevelSealsEnabled())
@@ -556,7 +555,7 @@ func run(out, release, textdata string) error {
 		return err
 	}
 	skillData := enterworld.NewTextdataSkills(dir)
-	template, err := shardPopulation(dir, cap110)
+	template, err := shardPopulation(dir, monster.Cap110Enabled())
 	if err != nil {
 		return err
 	}

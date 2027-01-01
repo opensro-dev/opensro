@@ -19,9 +19,8 @@ upper floors (SRO_CAP110_QINSHI, 91-99 content). Every family shares the one
 character/skill shard pair and the one marker allocator, and writes one nest
 file of its own in the Version-2 envelope; a family's switch off removes its
 nest file and its exclusively-owned rows. Qinshi needs SRO_CAP110_MONSTERS:
-its drop rules ride the shared cap-110 loot catalogue it builds
-(cap110_rewards), so the build refuses it without it, as the Pharaoh
-precedent does.
+one pass stages every family, and the field's switch runs it, so the build
+refuses it without it, as the Pharaoh precedent does.
 
 The temple bands (worlds 63-84, SRO_CAP110_TEMPLE) are not a family here:
 god_import.py builds their kinds, nests and regions from the pinned ISRO-R
@@ -59,7 +58,6 @@ from content import later_tables
 from content import variant_tables
 from content.variant_tables import encode_rows
 from core import game_tree
-from cap110.cap110_monster_loot import EQUIPMENT_FILE
 from core.atomic_write import write_atomically
 from core.sro_paths import trees_overlap
 from core import build_env
@@ -695,7 +693,7 @@ def add_monsters(vsro_root, native, output, source_root=None):
 # remove_monsters
 #
 # The off path: the presentation rows and name texts the marker records,
-# the shards and their index lines, the populations and the loot file.
+# the shards and their index lines and the populations.
 # ================
 def remove_monsters(variant, prior, marker):
 	if prior:
@@ -703,7 +701,7 @@ def remove_monsters(variant, prior, marker):
 		names = variant_tables.text_path("textdataname.txt")
 		variant.write(names, encode_rows(drop_symboled_rows(characters.translation_rows(variant.read(names)),
 			set(prior.get("nameSymbols", [])))))
-	for name in (CHARACTER_SHARD, SKILL_SHARD, *(family["File"] for family in FAMILIES), EQUIPMENT_FILE):
+	for name in (CHARACTER_SHARD, SKILL_SHARD, *(family["File"] for family in FAMILIES)):
 		if variant.laid_file(variant_tables.text_path(name)) is not None:
 			variant.remove(variant_tables.text_path(name))
 	variant_tables.unlist_shard(variant, "characterdata.txt", CHARACTER_SHARD)
@@ -868,8 +866,6 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 		effect_prefixes = tuple(prefix for family in enabled for prefix in family["Prefixes"])
 		presentation = effects.stage_later_effects(effects.LaterEffects(variant, effects.later_skill_effect_text(read),
 			{r[3] for r in added}, lambda code: code.startswith(effect_prefixes), staged, prior))
-		from cap110.cap110_monster_loot import stage_field_equipment
-		loot_count = stage_field_equipment(variant, source_root)
 		summary = {"enabled": True, "characters": {c: int(r[1]) for c, r in staged.items()}, "skills": {r[3]: int(r[1]) for r in added}, "nests": len(population["Rows"]), "regions": sorted({r["RegionID"] for r in population["Rows"]}),
 		# The stage pass's own fields, whole (stage_later_effects): its
 		# characterInfo is this build's owned set, so a family switched
@@ -883,7 +879,6 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 			# this build never added, and the off reap drops them.
 			"nameSymbols": characters.owned_name_symbols(texts, prior.get("nameSymbols", []),
 				{r[5] for r in staged.values()})}
-		summary["equipmentLootRows"] = loot_count
 		tomb_population = populations.get("pharaoh")
 		summary["tombNests"] = len(tomb_population["Rows"]) if tomb_population else 0
 		summary["tombRegions"] = sorted({r["RegionID"] for r in tomb_population["Rows"]}) if tomb_population else []
@@ -894,21 +889,14 @@ def stage_monsters(variant, vsro_root, source_root, marker, prior):
 			"nests": len(populations[family["Name"]]["Rows"]),
 			"regions": sorted({r["RegionID"] for r in populations[family["Name"]]["Rows"]})}
 			for family in enabled}
-		# The drop assignments are optional (#1745 D3): an export without
-		# them builds the native loot posture, and the marker says which.
-		# A client-only build (#3246) is the same posture with no export
-		# at all; the marker names the client as its source instead of a
-		# backup hash it never read.
-		from cap110.cap110_monster_loot import ASSIGNMENTS_NAME, has_assignments
-		summary["equipmentLoot"] = "vsro" if has_assignments(source_root) else "native"
+		# A client-only build (#3246) names the client as its source
+		# instead of a backup hash it never read.
 		if source_root is None:
 			summary["source"] = "client"
 		else:
 			summary["sourceBackupSha256"] = read_json(source_root / "summary.json")["backup_sha256"]
 			snapshot = ["all-spawns.json", "Tab_RefNest.json", "Tab_RefTactics.json", "Tab_RefHive.json",
-				"vsro-outdoor-monster-skills.json", "vsro-outdoor-drop-classes.json", "vsro-outdoor-rare-classes.json"]
-			if has_assignments(source_root):
-				snapshot.append(ASSIGNMENTS_NAME + ".json")
+				"vsro-outdoor-monster-skills.json"]
 			summary["snapshotHashes"] = {name: sro_pk2.digest((source_root / name).read_bytes()) for name in snapshot}
 		# Sorted keys: the claims (and so refs) follow set order, which moves
 		# with each process's hash seed, so an unsorted marker changed bytes

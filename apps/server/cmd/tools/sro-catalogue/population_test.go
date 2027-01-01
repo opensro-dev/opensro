@@ -97,7 +97,7 @@ func TestCatalogueMonstersKeepTheChainUniques(t *testing.T) {
 	if err := resolveShardSettings(); err != nil {
 		t.Fatal(err)
 	}
-	if err := loot.InitCap110(dir, monster.Cap110Enabled()); err != nil {
+	if err := loot.InitCap110(dir, monster.ExpansionLootEnabled()); err != nil {
 		t.Fatal(err)
 	}
 	template, err := shardPopulation(dir, monster.Cap110Enabled())
