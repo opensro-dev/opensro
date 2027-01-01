@@ -159,7 +159,7 @@ func loadAuthorityTextdata(devPaths enterworld.DevPaths) (authorityTextdata, err
 	if err != nil {
 		return authorityTextdata{}, err
 	}
-	if err := loot.InitCap110(textdataDir, monster.Cap110Enabled()); err != nil {
+	if err := loot.InitCap110(textdataDir, monster.ExpansionLootEnabled()); err != nil {
 		return authorityTextdata{}, err
 	}
 	// Port-only, not native (#4393): after InitCap110, so the level 95-110

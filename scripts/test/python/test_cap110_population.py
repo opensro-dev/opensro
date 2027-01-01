@@ -6,7 +6,7 @@ test_cap110_population.py - the cap110 population projection
 project_population turns the Eternity export's nests into the server's
 population rows: one family's strict window, and the hive columns a
 capped or keep-count hive projects onto (#5143). Split from
-test_cap110_monsters.py, which keeps reference identity and equipment.
+test_cap110_monsters.py, which keeps reference identity.
 
 ===========================================================================
 """

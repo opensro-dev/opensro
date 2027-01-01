@@ -17,9 +17,9 @@ gate entered from the field arrives in the tomb its population joined.
 The importer (scripts/cap110/cap110_monsters.py, TOMB_FILE) writes cap110-tomb.txt in the same row
 schema as the field population (cap110.go), each row carrying its source
 world. Unlike the field it admits the elite (grade 6) and unique (grade 8)
-monsters the tombs are made of. Equipment drops come from the cap-110 loot
-catalogue, so the tomb requires SRO_CAP110_MONSTERS as well and refuses to
-start without it.
+monsters the tombs are made of. The field's build pass stages the tomb too,
+so the tomb requires SRO_CAP110_MONSTERS as well and refuses to start
+without it.
 
 The tomb bosses (Sphinx, Sekhmet, Osiris, Horus, Nephthys) are single-spawn
 nests: an ordinary persistent nest that respawns after its authored delay,

@@ -1,10 +1,15 @@
 """
 ===========================================================================
-cap110_monster_loot.py - optional equipment loot projection for field monsters.
+cap110_monster_loot.py - optional equipment loot projection, levels 101-110.
 
-Port-only, not native. Reuse native compilation as the base, then join the
-owner's live SQL assignments to installed equipment by codename. Only the
-level-101 through 110 class probabilities are replaced by the supplied rows.
+Port-only, not native. A build step of its own (add_equipment_loot): the
+degree 10/11 gear switch or the field monsters' builds it, so gear drops
+without the Alexandria population (#5013). SRO_MAX_ITEM_DEGREE bounds the
+degrees through the installed items.
+
+Reuse native compilation as the base, then join the live SQL assignments to
+installed equipment by codename. Only the level-101 through 110 class
+probabilities are replaced by the supplied rows.
 
 The export's assignments are optional (owner decision on #1745 D3,
 2026-10-28): the pinned export lacks them, because its backup stores one
@@ -24,9 +29,15 @@ there.
 import copy
 import json
 import re
+from pathlib import Path
 
+from cap110 import cap110_item_import
+from cap110 import cap110_monsters
 from content import later_tables
+from content import variant_tables
+from core import build_env
 from core import game_tree
+from core.sro_paths import trees_overlap
 
 from build.generate_loot_catalog import NEGLIGIBLE, compile_catalogs, live_generations, read_source
 
@@ -181,6 +192,39 @@ def require_expansion_rows(compiled):
 # ================
 def has_assignments(source_root):
 	return source_root is not None and (source_root / (ASSIGNMENTS_NAME + ".json")).is_file()
+
+
+# ================
+# enabled
+#
+# The gear's own switch, or the field monsters': their levels 101-110 roll
+# rows the native table lacks even where no later gear is installed. The
+# server installs the file on the same two switches (loot.InitCap110).
+# ================
+def enabled(env=None):
+	return cap110_item_import.enabled(env) or build_env.switch(cap110_monsters.FLAG, env)
+
+
+# ================
+# add_equipment_loot
+#
+# The build step: the loot file staged, or (off) a previous build's removed.
+# The database export is optional, and pinned when one is named.
+# ================
+def add_equipment_loot(native, output, source_root=None):
+	native, output = Path(native).resolve(), Path(output).resolve()
+	if trees_overlap(native, output):
+		raise ValueError("equipment loot overlay must be separate from native extraction")
+	with game_tree.variant_tree(native, output) as variant:
+		if not enabled():
+			variant_tables.remove_file(variant, EQUIPMENT_FILE)
+			return {"enabled": False}
+		named = source_root or build_env.setting(cap110_monsters.SOURCE_ENV)
+		source = Path(named) if named else None
+		if source is not None:
+			cap110_monsters.require_pinned_export(source)
+		rows = stage_field_equipment(variant, source)
+		return {"enabled": True, "rows": rows, "assignments": "vsro" if has_assignments(source) else "native"}
 
 
 # ================

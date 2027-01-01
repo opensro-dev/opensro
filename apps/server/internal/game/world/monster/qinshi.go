@@ -11,8 +11,7 @@ installed monster references. The family's nests stand in world 1, so
 they join the default world like the field population's.
 
 The family needs SRO_CAP110_MONSTERS as well and refuses to start without
-it: its drop rules ride the shared cap-110 loot catalogue the field
-switch builds (cap110_rewards.py), as the Pharaoh precedent does
+it: the field's build pass stages this family too, as it does the tomb's
 (pharaoh_tomb.go). Not SRO_QINSHI_TOMB: that switch gates the shipped
 tomb floors and defaults on in the shard settings registry, so this
 family must never ride it.

@@ -26,6 +26,7 @@ import (
 
 const EnvCap110Monsters = "SRO_CAP110_MONSTERS"
 const EnvCap110Level100 = "SRO_CAP110_LEVEL100"
+const EnvCap110Items = "SRO_CAP110_ITEMS"
 const cap110PopulationFile = "cap110-monsters.txt"
 
 // Population file format: version 2 carries each nest's source world
@@ -52,6 +53,21 @@ Cap110Enabled
 */
 func Cap110Enabled() bool {
 	return populationSwitch(EnvCap110Monsters)
+}
+
+/*
+================
+ExpansionLootEnabled
+
+Port-only, not native (#5013): whether the degree 10/11 drop table is
+installed. The gear's own switch decides, so the gear drops without the
+Alexandria population; that population needs the table either way, for its
+levels 101-110. The build stages the file on the same two switches
+(cap110_monster_loot.py enabled).
+================
+*/
+func ExpansionLootEnabled() bool {
+	return populationSwitch(EnvCap110Items) || Cap110Enabled()
 }
 
 /*
