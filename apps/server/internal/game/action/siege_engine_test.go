@@ -38,6 +38,10 @@ const (
 	siegeRecipeID    = 134
 	siegeRecipeCode  = "ITEM_MK_RC_FORTRESS_BATTERING"
 	siegeRecipeLevel = 75
+
+	siegeEnemyID    = 4
+	siegeEnemyName  = "siege-enemy"
+	siegeEnemyGuild = laterWarGuild + 1
 )
 
 /*
@@ -138,8 +142,8 @@ func (w *laterWar) structure(t *testing.T, kind uint8) monster.Instance {
 TestSiegeEnginesThroughAWar
 
 One war, in order: what the scrolls refuse, each engine against the
-structures, the ram gone when its rider leaves and the catapult when the war
-ends.
+structures, the ram gone when its rider leaves or an enemy destroys it and the
+catapult when the war ends.
 ================
 */
 func TestSiegeEnginesThroughAWar(t *testing.T) {
@@ -150,6 +154,8 @@ func TestSiegeEnginesThroughAWar(t *testing.T) {
 	war.refusesOpenGate(t)
 	war.dismount(t)
 	war.leavesEngine(t)
+	war.ride(t, ramScroll)
+	war.losesEngineToAnEnemy(t)
 	war.ride(t, catapultScroll)
 	war.strikesOnly(t, structureKindGuardTower, 6777, 7812)
 	war.sparesOwnTower(t)
@@ -303,6 +309,63 @@ func (w *laterWar) leavesEngine(t *testing.T) {
 
 /*
 ================
+laterWar.losesEngineToAnEnemy
+
+A player of another guild takes an engine's last HP: it is gone for good, and
+its rider is unhurt and on foot.
+================
+*/
+func (w *laterWar) losesEngineToAnEnemy(t *testing.T) {
+	t.Helper()
+	enemy := w.enemyBesideTheMaster(t)
+	engine := w.master.ActiveCOS
+	engine.CurrentHP = 1
+	health := *w.master.CurrentHP
+	out := w.rt.HandleTargetInteract(testDivision, enemy, wire.BasicAttackEngage{TargetGid: engine.GID}.Encode())
+	if _, struck := findFrame(out.Frames, wire.OpSkillCastResult); !struck || w.master.ActiveCOS != nil {
+		t.Fatalf("the engine stands with %d HP: %+v (%s)", engine.CurrentHP, out.Frames, out.DiagnosticRefusal)
+	}
+	assertVehicleUnmounted(t, engine)
+	if *w.master.CurrentHP != health {
+		t.Fatalf("the rider has %d HP of %d", *w.master.CurrentHP, health)
+	}
+	// The hit put the rider in battle, where no vehicle can be called: let it end.
+	w.master.BattleUntilMs = 0
+}
+
+/*
+================
+laterWar.enemyBesideTheMaster
+================
+*/
+func (w *laterWar) enemyBesideTheMaster(t *testing.T) *enterworld.Character {
+	t.Helper()
+	enemy := rebirthTestCharacter(laterWarLevel, 1000)
+	guild := siegeEnemyGuild
+	enemy.ID, enemy.Name, enemy.GuildID = siegeEnemyID, siegeEnemyName, &guild
+	// Bare fists: the fixture's sword is not the built data's.
+	enemy.MissionInventory, enemy.MaxLevel = nil, enemy.Level
+	skills := w.rt.deps.SkillData().(enterworld.SkillCodenameSource)
+	for _, codename := range enterworld.DefaultSkillCodenames(enterworld.ResolveCharacterRaceKey(enemy)) {
+		if row, ok := skills.SkillByCodename(codename); ok {
+			enemy.Skills = append(enemy.Skills, row.ID)
+		}
+	}
+	deps := w.rt.deps.(*enterworld.Deps)
+	deps.Characters = enterworld.StaticCharacterSource{testDivision: {w.master, enemy}}
+	if err := w.rt.AdmitCharacterSession(testDivision, enemy.Name, 1); err != nil {
+		t.Fatal(err)
+	}
+	// A login starts outside: the enemy joins the war after it.
+	world := *w.master.World
+	enemy.World = &world
+	at := w.rt.liveSpawn(simulation.WorldKey(testDivision, w.master.Name), w.master, w.clock.NowMs())
+	styriaStandAt(w.rt, enemy, at)
+	return enemy
+}
+
+/*
+================
 laterWar.keepsScroll
 
 The ram's scroll is refused with code and stays in the bag.
@@ -359,6 +422,10 @@ func TestCraftScrollTeachesOnce(t *testing.T) {
 	left := func() int64 { return craftStack(c, 35657) }
 	if got := craftAnswer(alchemy.OpCraftLessonResult, use()); !bytes.Equal(got, refusedWith(alchemy.CraftErrLevel)) || left() != 2 {
 		t.Fatalf("a low level is answered %x with %d scrolls left", got, left())
+	}
+	// The lesson's answer has the words; the item use ends without its own.
+	if got := craftAnswer(wire.OpItemUseResponse, use()); !bytes.Equal(got, []byte{2, craftScrollRefused}) {
+		t.Fatalf("the refused use is answered %x", got)
 	}
 	level++
 	if got := craftAnswer(alchemy.OpCraftLessonResult, use()); len(got) == 0 || got[0] != 1 || left() != 1 || len(c.Recipes()) != 1 {

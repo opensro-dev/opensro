@@ -24,8 +24,9 @@ import (
 var craftScrollTypeIDs = [4]int64{3, 3, 11, 11}
 
 // craftScrollRefused ends the client's item use without a line of its own: the
-// lesson's answer beside it says why (client code 0x1869 prints nothing).
-const craftScrollRefused uint8 = 0x69
+// lesson's answer beside it says why. The client has no text for code 2 on an
+// item use; 0x69 has none natively, but the port's client words it.
+const craftScrollRefused uint8 = 2
 
 /*
 ================
