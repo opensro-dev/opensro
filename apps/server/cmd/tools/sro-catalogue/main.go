@@ -104,6 +104,7 @@ type clientReference struct {
 	Name              string                  `json:"name"`
 	Icon              string                  `json:"icon,omitempty"`
 	NativeFields      enterworld.NativeFields `json:"nativeFields,omitempty"`
+	Recipe            *enterworld.ItemRecipe  `json:"recipe,omitempty"`
 }
 
 /*
@@ -111,11 +112,12 @@ type clientReference struct {
 clientReferences
 ================
 */
-func clientReferences(refs []*enterworld.ItemRef, skills enterworld.SkillDataSource) []clientReference {
+func clientReferences(refs []*enterworld.ItemRef, items enterworld.ItemRefSource, skills enterworld.SkillDataSource, magic enterworld.MagicOptionSource) []clientReference {
 	out := make([]clientReference, 0, len(refs))
 	for _, ref := range refs {
 		out = append(out, clientReference{DescriptionSymbol: ref.DescriptionSymbol, ID: ref.RefObjID, Type: ref.TypeFlags(),
-			Name: ref.Name, Icon: ref.Icon, NativeFields: enterworld.ItemUseNativeFields(ref, skills)})
+			Name: ref.Name, Icon: ref.Icon, NativeFields: enterworld.ItemReferenceFields(ref, skills, magic),
+			Recipe: enterworld.ItemRecipeOf(ref, items)})
 	}
 	return out
 }
@@ -621,16 +623,16 @@ func run(out, release, textdata string) error {
 	}
 	skillList := skillRows(skillData)
 	skills := buildSkills(skillData, skillList)
-	if err := writeJSON(filepath.Join(out, "_build", "item-references.json"),
-		clientReferences(refs, skillData)); err != nil {
-		return err
-	}
 	// Every magicoption.txt definition, as the enter-world magicOptionSnapshot
 	// ships it: the website's tooltip bundle resolves a worn item's options
 	// through the same rows the game client does.
 	magicOptions := enterworld.NewTextdataMagicOptions(dir)
 	if err := magicOptions.Load(); err != nil {
 		return fmt.Errorf("magic options: %w", err)
+	}
+	if err := writeJSON(filepath.Join(out, "_build", "item-references.json"),
+		clientReferences(refs, itemSource, skillData, magicOptions)); err != nil {
+		return err
 	}
 	if err := writeJSON(filepath.Join(out, "_build", "magic-options.json"),
 		magicOptions.AllMagicOptions()); err != nil {

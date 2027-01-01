@@ -528,7 +528,7 @@ export function commerceReferences( p: Uint8Array ): readonly CommerceItemRefere
 	}
 	return r.items.map( row => ({
 		...row,
-		tooltip: itemTooltipReference( row.nativeFields, row.descriptionSymbol )
+		tooltip: itemTooltipReference( row.nativeFields, row.descriptionSymbol, row.recipe )
 	}) ) as readonly CommerceItemReference[];
 }
 

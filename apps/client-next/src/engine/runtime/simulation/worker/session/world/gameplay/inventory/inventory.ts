@@ -1407,6 +1407,7 @@ bootstrap
 					codename?: string;
 					nativeFields?: { useCooldownDuration528?: number; };
 					descriptionSymbol?: string;
+					recipe?: unknown;
 					rent?: boolean;
 					refObjId: number;
 					typeFlags: number;
@@ -1461,7 +1462,7 @@ bootstrap
 			timedOutDetail = "";
 			error = null;
 			for ( const r of b.refItemSnapshot ?? [] ) {
-				const tooltip = itemTooltipReference( r.nativeFields, r.descriptionSymbol );
+				const tooltip = itemTooltipReference( r.nativeFields, r.descriptionSymbol, r.recipe );
 				if ( tooltip ) tooltipRefs.set( r.refObjId, tooltip );
 				if ( r.icon !== undefined ) {
 					if ( typeof r.icon !== "string" || r.icon.length > 256 ) throw Error( "Invalid item icon" );

@@ -42,6 +42,7 @@ func (rt *Runtime) commerceReferences(items, before []inventory.Item) wire.Frame
 		MaxStack          uint16                  `json:"maxStack"`
 		Icon              string                  `json:"icon,omitempty"`
 		NativeFields      enterworld.NativeFields `json:"nativeFields,omitempty"`
+		Recipe            *enterworld.ItemRecipe  `json:"recipe,omitempty"`
 		Rent              bool                    `json:"rent,omitempty"`
 	}
 	refs := []ref{}
@@ -54,6 +55,7 @@ func (rt *Runtime) commerceReferences(items, before []inventory.Item) wire.Frame
 			icon := ""
 			descriptionSymbol := ""
 			var nativeFields enterworld.NativeFields
+			var recipe *enterworld.ItemRecipe
 			var reference *enterworld.ItemRef
 			if source := rt.deps.ItemReferences(); source != nil {
 				if row.RefObjID != 0 {
@@ -74,10 +76,11 @@ func (rt *Runtime) commerceReferences(items, before []inventory.Item) wire.Frame
 				name = reference.Name
 				icon = reference.Icon
 				descriptionSymbol = reference.DescriptionSymbol
-				nativeFields = enterworld.ItemWireFields(enterworld.ItemUseNativeFields(reference, rt.deps.SkillData()))
+				nativeFields = enterworld.ItemWireFields(enterworld.ItemReferenceFields(reference, rt.deps.SkillData(), rt.deps.MagicOptionDefinitions()))
+				recipe = enterworld.ItemRecipeOf(reference, rt.deps.ItemReferences())
 			}
 			rent := reference != nil && reference.Rent
-			refs = append(refs, ref{descriptionSymbol, row.RefObjID, row.TypeFlags, codename, name, rt.maxStackFor(row.TypeFlags, codename), icon, nativeFields, rent})
+			refs = append(refs, ref{descriptionSymbol, row.RefObjID, row.TypeFlags, codename, name, rt.maxStackFor(row.TypeFlags, codename), icon, nativeFields, recipe, rent})
 		}
 	}
 	b, _ := json.Marshal(struct {
