@@ -17,9 +17,11 @@ import "../helpers/native-source-loader.mjs";
 
 const {
 	ALCHEMY_CATALYST,
+	afterAlchemyOutcome,
 	alchemyBoxSelection,
 	alchemyBoxTip,
 	alchemyDisjointAll,
+	alchemySelection,
 	alchemySlotCapacity
 } = await import( "../../src/engine/foundation/ui/alchemy-selection.ts" );
 const { alchemyNotice } = await import( "../../src/engine/foundation/gameplay/alchemy-notices.ts" );
@@ -70,6 +72,41 @@ test("the catalyst binds nowhere else", () => {
 	assert.equal( alchemyBoxSelection( "strengthen", "reinforce", [ 13 ], catalyst, weapon ), null );
 	// And never on another tab.
 	assert.equal( alchemyBoxSelection( "disjoint", "compound", [ 13, 14 ], catalyst, weapon ), null );
+});
+
+test("the classic page takes the catalyst behind a magic or an attribute stone", () => {
+	for ( const mode of /** @type {const} */ ([ "magic", "attribute" ]) ) {
+		const placed = alchemySelection( mode, [ 13, 14 ], catalyst, weapon );
+		assert.deepEqual( placed, { mode, slots: [ 13, 14, 15 ] } );
+		assert.deepEqual( alchemySelection( mode, [ 13, 14, 15 ], catalyst, weapon )?.slots, [ 13, 14 ] );
+	}
+	// An elixir takes none, and neither does an item without a stone.
+	assert.equal( alchemySelection( "reinforce", [ 13, 16 ], catalyst, weapon ), null );
+	assert.equal( alchemySelection( "reinforce", [ 13 ], catalyst, weapon ), null );
+	// An empty page asks for the equipment first.
+	assert.ok( alchemySelection( "reinforce", [], catalyst )?.refusal );
+	// Another stone starts over without it.
+	assert.deepEqual(
+		alchemySelection( "magic", [ 13, 14, 15 ], item( 17, magicStone.codename, MAGIC_STONE ), weapon )?.slots,
+		[ 13, 17 ]
+	);
+});
+
+test("taking the stone out takes the catalyst along, on the page and in the box", () => {
+	const page = alchemySelection( "magic", [ 13, 14, 15 ], magicStone, weapon );
+	const box = alchemyBoxSelection( "strengthen", "magic", [ 13, 14, 15 ], magicStone, weapon );
+	assert.deepEqual( page?.slots, [ 13 ] );
+	assert.deepEqual( box?.slots, [ 13 ] );
+});
+
+test("a spent catalyst leaves its slot, and a left one keeps it", () => {
+	const bag = [ weapon, magicStone ];
+	assert.deepEqual( afterAlchemyOutcome( "magic", [ 13, 14, 15 ], [ ...bag, catalyst ] ), [ 13, 14, 15 ] );
+	assert.deepEqual( afterAlchemyOutcome( "magic", [ 13, 14, 15 ], bag ), [ 13, 14 ] );
+	// Something else can move into the emptied bag slot.
+	assert.deepEqual( afterAlchemyOutcome( "magic", [ 13, 14, 15 ], [ ...bag, item( 15, "X", 0 ) ] ), [ 13, 14 ] );
+	// Lucky Powder behind an elixir is no catalyst and stays as it was.
+	assert.deepEqual( afterAlchemyOutcome( "reinforce", [ 13, 16, 17 ], [ weapon, elixir ] ), [ 13, 16, 17 ] );
 });
 
 test("the stone modes open three slots only with the box", () => {
