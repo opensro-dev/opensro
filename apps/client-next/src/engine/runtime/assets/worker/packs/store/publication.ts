@@ -256,6 +256,21 @@ function storedResponse( bytes: Bytes ) {
 
 /*
 ================
+learnCeiling
+
+Where the browser hides its quota, a refusal is the only word on it: what
+the store held then is its budget from there on. Without it the store would
+fill up and throw a quarter away again and again.
+================
+*/
+function learnCeiling( state: StoreState ) {
+	if ( !state.quotaHidden ) return;
+	state.ceiling = Math.min( state.ceiling, state.inventory.total );
+	state.budget = Math.min( state.budget, state.ceiling );
+}
+
+/*
+================
 freeQuota
 
 Space after a quota refusal. The legacy cache goes before any current
@@ -269,6 +284,7 @@ async function freeQuota( state: StoreState, shards: Shards ) {
 		await admit( state.admission, deleteLegacy );
 		return true;
 	}
+	learnCeiling( state );
 	const count = Math.max( 1, Math.ceil( state.inventory.entries!.size / QUOTA_EVICTION_DIVISOR ) );
 	for ( let i = 0; i < count; i++ ) {
 		if ( !await evict( state, shards ) ) return i > 0;

@@ -26,13 +26,14 @@ storage
 Synthetic Cache Storage and storage estimate, restored after t. keys()
 keeps insertion order, as Cache Storage does; matches counts every read,
 and an awaited hooks.beforeMatch holds a read where a test needs it.
+hooks.refuse refuses the next put for quota.
 ================
 */
 function storage( t, quota = 1 << 30 ) {
 	const rows = new Map();
 	const counts = { matches: 0 };
-	/** @type {{ beforeMatch: ( url: string ) => Promise<void> | void }} */
-	const hooks = { beforeMatch: () => {} };
+	/** @type {{ beforeMatch: ( url: string ) => Promise<void> | void, refuse: boolean }} */
+	const hooks = { beforeMatch: () => {}, refuse: false };
 	const rowKey = request => request instanceof Request ? request.url : String( request );
 	const cache = {
 		async match( request ) {
@@ -47,6 +48,10 @@ function storage( t, quota = 1 << 30 ) {
 			return rows.delete( rowKey( request ) );
 		},
 		async put( request, response ) {
+			if ( hooks.refuse ) {
+				hooks.refuse = false;
+				throw new DOMException( "full", "QuotaExceededError" );
+			}
 			rows.set( rowKey( request ), new Response( await response.arrayBuffer(), { headers: response.headers } ) );
 		}
 	};
@@ -115,6 +120,30 @@ test("spare room is free budget or an older release's entry, never this release'
 	await store.write( ORIGIN, "c", BYTES );
 	assert.equal( store.hasSpareRoom( BYTES.length ), false );
 	assert.equal( store.stats().evictions, 1 );
+});
+
+test("where the quota is hidden, the first refusal sets the budget, and only there", async t => {
+	const HIDDEN = 2 ** 31, KNOWN = 2 ** 32, ROOM = 4;
+	/*
+	================
+	stored
+
+	The entries and evictions after one refused put and three more writes.
+	================
+	*/
+	async function stored( quota ) {
+		const s = storage( t, quota ), store = createPersistentAssets();
+		for ( let i = 0; i < ROOM; i++ ) await store.write( ORIGIN, "old" + i, BYTES );
+		s.hooks.refuse = true;
+		for ( const digest of [ "a", "b", "c" ] ) await store.write( ORIGIN, digest, BYTES );
+		const { evictions, writesStopped } = store.stats();
+		return { rows: s.rows.size, evictions, writesStopped };
+	}
+	const hidden = await stored( HIDDEN );
+	assert.equal( hidden.rows, ROOM, "the store stays within what it held when refused" );
+	assert.equal( hidden.evictions, 3 );
+	assert.equal( hidden.writesStopped, false );
+	assert.equal( (await stored( KNOWN )).rows, ROOM + 2, "a browser that tells its quota keeps its budget" );
 });
 
 test("a quota that cannot be read yet evicts nothing, and the next write reads it", async t => {

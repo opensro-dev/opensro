@@ -45,6 +45,7 @@ import type {
 	BackgroundInstallStatus,
 	BackgroundInstallStorage
 } from "@/engine/contracts/assets";
+import { quotaHidden } from "@/engine/foundation/assets/persistent-storage";
 
 export const BACKGROUND_INSTALL_FORMAT = "sro-background-install";
 export const BACKGROUND_INSTALL_VERSION = 1;
@@ -166,7 +167,7 @@ export function browserInstallEnvironment(): InstallEnvironment {
 				if ( typeof estimate.usage !== "number" || typeof estimate.quota !== "number" ) return null;
 				return {
 					usage: estimate.usage,
-					quota: estimate.quota,
+					quota: quotaHidden( estimate.quota ) ? null : estimate.quota,
 					persisted: store.persisted ? await store.persisted() : false
 				};
 			} catch {
@@ -334,7 +335,8 @@ pauseReasonNow
 The pause gate for the whole-game tier alone; the essentials never consult
 it. Data saver first (the player's own setting), then a slow connection,
 then the quota, whose estimate is read only when `checkStorage` says the
-cadence is due. No environment, or an unreadable one, is no reason.
+cadence is due. No environment, or an unreadable one, is no reason, and
+neither is a hidden quota: there a full store ends the pass (runRest).
 ================
 	*/
 	async function pauseReasonNow( checkStorage: boolean ): Promise<BackgroundInstallPauseReason | null> {
@@ -344,7 +346,7 @@ cadence is due. No environment, or an unreadable one, is no reason.
 		if ( connection?.slow ) return "slow-network";
 		if ( !checkStorage ) return null;
 		storage = await environment.storage() ?? storage;
-		if ( storage && storage.quota - storage.usage < MIN_FREE_QUOTA_BYTES ) return "quota";
+		if ( storage && storage.quota !== null && storage.quota - storage.usage < MIN_FREE_QUOTA_BYTES ) return "quota";
 		return null;
 	}
 

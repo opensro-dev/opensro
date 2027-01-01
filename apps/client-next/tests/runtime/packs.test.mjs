@@ -351,6 +351,8 @@ test("the budget is three quarters of the quota between 512 MiB and 8 GiB", asyn
 	assert.equal( budgetFromQuota( 100 * MiB ), 512 * MiB );
 	assert.equal( budgetFromQuota( 4 * GiB ), 3 * GiB );
 	assert.equal( budgetFromQuota( 600 * GiB ), 8 * GiB );
+	// Brave's stand-in for every quota says nothing about the room there is.
+	assert.equal( budgetFromQuota( 2 * GiB ), 8 * GiB );
 	// The whole game, unpacked, in the 14 GB Chrome gave one player and in Firefox's 10 GiB.
 	const wholeGame = 6.24 * GiB;
 	assert.ok( budgetFromQuota( 14e9 ) > wholeGame );
