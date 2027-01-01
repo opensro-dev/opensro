@@ -16,6 +16,7 @@ import type { PreparedWorldScene } from "@/engine/contracts/world-admission";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { finiteGeometryValues, finiteNumbers, geometryIndicesInRange, numbersWithin } from "./geometry-validation";
 import { PICK_BLOCK_INDICES } from "./picking";
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { packGeometryVertices } from "./geometry-vertices";
 import { cornerUvOf, encodeTerrain } from "./terrain-vertices";
 import { EFFECT_PROGRAM_PREFIX } from "@/engine/foundation/assets/effect-programs";
@@ -553,13 +554,16 @@ export function prepareWorldScene( scene: WorldScene ): PreparedWorldScene {
 	const stars = groups.filter( group => group.material.sky === 2 );
 	if ( stars.length > 1 ) throw new Error( "Duplicate world star groups" );
 	const starBytes = worldSceneBytes( { id: "stars", originRegion: 0, warnings: [], groups: stars } );
+	const packed = packGroupStreams( groups );
+	// The interleaves above are this function's own, and the arena has them.
+	for ( const group of groups ) if ( group.geometry.vertices ) freeBytes( group.geometry.vertices );
 	return {
 		scene: {
 			...scene,
 			dungeonVisibility: scene.dungeonVisibility?.map( row => row.slice() ),
 			dungeonAmbient: scene.dungeonAmbient?.slice(),
 			dungeonLights: scene.dungeonLights?.map( row => row.slice() ),
-			groups: packGroupStreams( groups )
+			groups: packed
 		},
 		bytes: bytes - dropped,
 		starBytes
@@ -660,6 +664,22 @@ function packGroupStreams( groups: readonly WorldScene["groups"][number][] ): Wo
 			} :
 			{ ...group, geometry };
 	} );
+}
+
+/*
+================
+freeSceneStreams
+
+Frees the streams of decoded, which prepareWorldScene copied into the
+prepared scene's arena and the decoder's worker alone still holds. A buffer
+the prepared scene hands on (an animated object's model) stays.
+================
+*/
+export function freeSceneStreams( decoded: WorldScene, prepared: WorldScene ): void {
+	const kept = new Set<ArrayBufferLike>( worldSceneTransfers( prepared ) );
+	const views = decoded.groups.flatMap( group => Object.values( group.geometry ) ).filter( ArrayBuffer.isView );
+	const spent = new Map( views.map( view => [ view.buffer, view ] ) );
+	for ( const [buffer, view] of spent ) if ( !kept.has( buffer ) ) freeBytes( view );
 }
 
 /*

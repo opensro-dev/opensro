@@ -407,7 +407,11 @@ for ( const regionId of [ 32769, 32770, 32771, 32772, 32773, 32774, 32775, 32777
 			// Verify 0x8000-bit navigation streaming and room portal seam crossing.
 			const navResources = createNavigationResources();
 			const nav = createNavigation();
-			const navProduct = await navResources.resolve( manifestBytes, regionId, async () => manifestBytes );
+			const navProduct = await navResources.resolve(
+				manifestBytes.slice(),
+				regionId,
+				async () => manifestBytes.slice()
+			);
 			assert.equal( navProduct.regionId, regionId );
 			assert.ok( navProduct.objects.length > 0 );
 			nav.install( regionId, navProduct );

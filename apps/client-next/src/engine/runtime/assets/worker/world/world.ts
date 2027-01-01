@@ -41,6 +41,7 @@ import { dungeonWaterGroup } from "@/engine/foundation/rendering/dungeon-water";
 import { DEFAULT_DUNGEON_AMBIENT_COLOR } from "@/engine/foundation/rendering/world-environment";
 import { createCharacterPose } from "@/engine/foundation/animation/animation-pose";
 import { characterRadius } from "@/engine/foundation/animation/character-bounds";
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { skyGroups } from "@/engine/foundation/rendering/sky-geometry";
 import { radians } from "@/engine/foundation/math/angles";
 import { featuresAt } from "@/engine/foundation/world/plane";
@@ -54,6 +55,7 @@ import {
 	WORLD_DECODE_BYTES,
 	worldSceneBytes
 } from "@/engine/foundation/rendering/world-scene";
+import type { Geometry } from "@/engine/contracts/geometry";
 import type { WorldScene, WorldGroup, WorldMaterial, TerrainRange } from "@/engine/contracts/scene";
 import { dungeonObjectMatrix, identity, mapPlacement } from "@/engine/foundation/rendering/world-math";
 import type { Bundle, Material, Mesh, ObjectBranch } from "./internal/resource-contract";
@@ -97,6 +99,17 @@ export interface WorldDecodeOptions {
 	// the cancel waits in the message queue for the decode's whole
 	// length, past the caller's acknowledgement window (#3998).
 	readonly signal?: AbortSignal;
+}
+
+/*
+================
+freeStreams
+
+Frees one region's terrain streams once the merged tile group has them.
+================
+*/
+function freeStreams( { positions, normals, uvs, colors, maskUVs, indices }: Geometry ) {
+	for ( const stream of [ positions, normals, uvs, colors, maskUVs, indices ] ) if ( stream ) freeBytes( stream );
 }
 
 /*
@@ -948,6 +961,7 @@ noteMaterial
 					ranges.push( { ...group.ranges![0]!, vertexStart: v, indexStart: i } );
 					v += g.positions.length / 3;
 					i += g.indices.length;
+					freeStreams( g );
 				}
 				merged.push( {
 					id: `terrain-batch:${key}`,

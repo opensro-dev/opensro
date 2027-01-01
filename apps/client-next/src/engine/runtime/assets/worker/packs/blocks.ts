@@ -20,6 +20,7 @@ another monster's variant, on 2026-12-02).
 ===========================================================================
 */
 
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import type { PackDescriptor, PackEntry, PackDownload } from "./internal/pack-contract";
 import { assetFailure } from "@/engine/foundation/assets/asset-recovery";
 // Transport pages have no asset names or scene lists. The admitted manifest
@@ -171,9 +172,12 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 	*/
 	function keepBlock( key: string, bytes: Bytes ) {
 		while ( resident + bytes.length > budget && cache.size ) {
-			const oldest = cache.keys().next().value!;
-			resident -= cache.get( oldest )!.length;
+			const oldest = cache.keys().next().value!, spent = cache.get( oldest )!;
+			resident -= spent.length;
 			cache.delete( oldest );
+			// A member read the block already answered still copies its
+			// part in this turn's microtasks.
+			setTimeout( () => freeBytes( spent ) );
 		}
 		cache.set( key, bytes );
 		resident += bytes.length;
@@ -193,6 +197,7 @@ export function createPackBlocks( download: PackDownload, signal: AbortSignal ) 
 			armIdleRelease();
 			return;
 		}
+		for ( const bytes of cache.values() ) freeBytes( bytes );
 		cache.clear();
 		resident = 0;
 	}

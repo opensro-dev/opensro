@@ -16,7 +16,7 @@ and owns its slot.
 */
 
 import { receivedJson } from "@/engine/foundation/assets/received-file";
-import { prepareWorldScene, worldSceneTransfers } from "@/engine/foundation/rendering/world-scene";
+import { freeSceneStreams, prepareWorldScene, worldSceneTransfers } from "@/engine/foundation/rendering/world-scene";
 import type { AssetWorkerMessage } from "@/engine/contracts/assets";
 import type { WorldScene } from "@/engine/contracts/scene";
 import { createWorldDecoder, type WorldDecodePart } from "./world/world";
@@ -380,6 +380,7 @@ export function createWorldLoads( ports: WorldLoadPorts ) {
 			job.signal
 		);
 		const prepared = downloads.syncWork( () => prepareWorldScene( decoded ) );
+		freeSceneStreams( decoded, prepared.scene );
 		notes.nextCall();
 		job.deliver( { kind: "world", id: job.request.id, prepared }, worldSceneTransfers( prepared.scene ) );
 	}
@@ -421,13 +422,12 @@ export function createWorldLoads( ports: WorldLoadPorts ) {
 		notes.nextCall();
 		const propsPath = hash.get( "props" );
 		if ( propsPath && frontend ) {
-			const manifest = JSON.parse(
-				new TextDecoder( "utf-8", { fatal: true } ).decode( await read( propsPath ) )
-			) as InterfaceProps;
+			const manifest = receivedJson( await read( propsPath ) ) as InterfaceProps;
 			scene = await withInterfaceProps( scene, resolved, manifest, notes, signal );
 		}
 		if ( !job.live() ) return;
 		const prepared = downloads.syncWork( () => prepareWorldScene( scene ) );
+		freeSceneStreams( scene, prepared.scene );
 		job.deliver( { kind: "world", id: request.id, prepared }, worldSceneTransfers( prepared.scene ) );
 	}
 	return {

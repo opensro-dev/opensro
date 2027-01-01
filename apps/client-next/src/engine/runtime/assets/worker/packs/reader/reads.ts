@@ -124,6 +124,8 @@ async function verifiedBytes( state: PacksState, url: URL, limit: number, signal
 	}
 	assertLive( state, signal );
 	const result = target.gzip ? await gunzipBytes( bytes, limit, gzipSize( bytes ) ) : bytes;
+	// The store queued its own copy.
+	if ( result !== bytes ) freeBytes( bytes );
 	assertLive( state, signal );
 	return result;
 }
