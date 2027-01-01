@@ -11,6 +11,7 @@ documents are never mutated; callers build new objects around them.
 
 ===========================================================================
 */
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type { Bundle } from "../internal/resource-contract";
 import { fillTerrainHeights } from "../internal/terrain-heights";
 
@@ -59,7 +60,7 @@ parse
 ================
 */
 function parse<T>( bytes: Uint8Array ): T {
-	return JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) ) as T;
+	return receivedJson( bytes ) as T;
 }
 
 /*

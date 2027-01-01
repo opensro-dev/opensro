@@ -13,6 +13,7 @@ so the installer never shows on a loading screen.
 ===========================================================================
 */
 
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { assetFailure } from "@/engine/foundation/assets/asset-recovery";
 import { gunzipBytes, gzipSize } from "@/engine/foundation/assets/read-bytes";
 import { textureVariantPath } from "@/engine/foundation/assets/texture-variants";
@@ -329,7 +330,7 @@ export async function install(
 	const served = await untilCancelled( servedEntry( state, url.origin, registry, pathname ), signal );
 	if ( !served || await installed( state, url.origin, served, signal ) !== false ) return false;
 	if ( spare && !state.persistent.hasSpareRoom( served.entry.length ) ) return "full";
-	await readVerified( state, url, served.entry.length, signal, report );
+	freeBytes( await readVerified( state, url, served.entry.length, signal, report ) );
 	await state.persistent.flush();
 	return true;
 }

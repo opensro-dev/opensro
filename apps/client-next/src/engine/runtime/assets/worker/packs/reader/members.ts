@@ -15,6 +15,7 @@ again.
 ===========================================================================
 */
 
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { assetFailure } from "@/engine/foundation/assets/asset-recovery";
 import type { PackBytes, PackDescriptor, PackEntry } from "../internal/pack-contract";
 import { decoded } from "./member-bytes";
@@ -148,7 +149,7 @@ async function storedNeighbour(
 		return { write: undefined };
 	}
 	try {
-		await persistedMember( state, base, neighbour.entry, neighbour.stored );
+		freeBytes( await persistedMember( state, base, neighbour.entry, neighbour.stored ) );
 		return { write: state.stores.get( base + "/" + neighbour.entry.sha256 ) };
 	} catch {
 		return { write: undefined };
@@ -160,11 +161,13 @@ async function storedNeighbour(
 persistedMember
 
 A large pack's member decoded, checked against the manifest's length
-and SHA-256, and queued for the persistent store.
+and SHA-256, and queued for the persistent store. stored is the caller's
+own copy, freed once it is decoded.
 ================
 */
 async function persistedMember( state: PacksState, base: string, entry: PackEntry, stored: PackBytes ) {
 	const bytes = await decoded( state, entry, stored );
+	if ( bytes !== stored ) freeBytes( stored );
 	// A short or substituted body: wrong bytes, transient (#2337).
 	if ( bytes.length !== entry.length ) throw assetFailure( "Asset length disagrees with manifest", true );
 	if ( await sha( state, bytes ) !== entry.sha256 ) throw assetFailure( "Asset SHA-256 mismatch", true );

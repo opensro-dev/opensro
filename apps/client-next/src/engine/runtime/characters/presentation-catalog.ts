@@ -18,6 +18,7 @@ whether a dock, a creation preview or a world roster needs one.
 ===========================================================================
 */
 
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type { TradeSkinPools } from "@/engine/foundation/animation/trade-appearance";
 import { validateEquipmentBranches } from "@/engine/foundation/animation/equipment-sockets";
 import { validateEquipmentParticles } from "@/engine/foundation/animation/equipment-particles";
@@ -505,7 +506,7 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 		*/
 		admit( result: PublishedResult ) {
 			try {
-				const decoded = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
+				const decoded = receivedJson( result.buffer );
 				const value = decoded as {
 					effectAppearanceStores?: number[][];
 					effectAppearanceReferences?: readonly (readonly [number, number, number])[];

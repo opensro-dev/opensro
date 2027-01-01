@@ -136,8 +136,13 @@ export function uiFixture(
 					bytes?.servedBytes ?
 					// The tree's bytes are read-only and shared per process:
 					// hand out the buffer itself, not a copy, so a pure
-					// decode keyed on it (the skill catalogue) runs once.
-					{ kind: "bytes", id, buffer: bytes.servedBytes } :
+					// decode keyed on it (the skill catalogue) runs once. A
+					// texture's file is freed once it is decoded: a copy.
+					{
+						kind: "bytes",
+						id,
+						buffer: isImage( bytes ) ? Uint8Array.from( bytes.servedBytes ).buffer : bytes.servedBytes
+					} :
 					bytes ?
 					{
 						kind: "bytes",

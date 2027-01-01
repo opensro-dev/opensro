@@ -27,6 +27,7 @@ serve.
 ===========================================================================
 */
 
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { assetRequestBudget } from "@/engine/foundation/assets/asset-budget";
 import { assetSlotsFree } from "@/engine/foundation/assets/asset-slots";
 import { createNavigationResources } from "./navigation/navigation";
@@ -312,7 +313,9 @@ export function createLoader( send: Send ) {
 			return;
 		}
 		if ( kind === "effects" ) {
-			return deliver( { kind: "effects", id: request.id, catalog: modelLoads.effectCatalog( bytes ) }, [] );
+			const catalog = modelLoads.effectCatalog( bytes );
+			freeBytes( bytes );
+			return deliver( { kind: "effects", id: request.id, catalog }, [] );
 		}
 		if ( kind === "glb" ) {
 			const model = models.decode( bytes );

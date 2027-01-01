@@ -13,6 +13,7 @@ frame; the code is the beginFrame body it replaced.
 
 ===========================================================================
 */
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type { EntityState } from "@/engine/contracts/world";
 
 /*
@@ -68,7 +69,7 @@ export function createCatalogueAdmission( ports: AdmissionPorts ) {
 		try {
 			skillObjects.catalog(
 				result.path,
-				JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) )
+				receivedJson( result.buffer )
 			);
 			resources.accepted( result.path );
 		} catch ( error ) {

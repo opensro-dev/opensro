@@ -19,7 +19,7 @@ static with no texture does.
 
 import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { UiTexture } from "@/engine/contracts/texture";
-import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
+import { receivedNativeTexture } from "@/engine/foundation/assets/received-file";
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { GUILD_CREST_BYTES, isGuildCrestPath } from "@/engine/foundation/ui/guild-crest";
 
@@ -59,7 +59,7 @@ function decodedImage(
 	if ( result.kind === "image" ) return { image: result.image, corrupt: "" };
 	if ( result.kind !== "bytes" || !isNativeTexture( path ) ) return { image: null, corrupt: "" };
 	try {
-		return { image: decodeNativeTexture( new Uint8Array( result.buffer ) ), corrupt: "" };
+		return { image: receivedNativeTexture( result.buffer ), corrupt: "" };
 	} catch ( error ) {
 		return { image: null, corrupt: error instanceof Error ? error.message : String( error ) };
 	}

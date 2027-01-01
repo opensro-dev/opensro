@@ -15,6 +15,7 @@
     "skipLibCheck": true,
     "lib": [
       "ES2022",
+      "ES2024.ArrayBuffer",
       "DOM",
       "DOM.Iterable"
     ],
