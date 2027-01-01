@@ -101,6 +101,21 @@ test("what an edit shows for its value sets the selection and the caret", () => 
 	assert.equal( frame.controls[0].value, "#a" );
 });
 
+test("a wrapped edit names each item link by its place in the whole value", () => {
+	const { frame, lines } = fixture(), names = [ "[ab]", "[cdef]" ];
+	// As the chat's links are: counted from the start of the text it gets.
+	const display = ( /** @type {string} */ part ) => {
+		let next = 0;
+		return part.replace( /#/g, () => names[next++] ?? "?" );
+	};
+	const node = { ...control(), rect: [ 20, 30, 102, LINE_HEIGHT * 2 ] };
+	// The first line holds ten letters, so the second link starts the second.
+	textEdit( frame, { ...TYPING, node, value: "#xxxxx#yy", display, wrap: true, selection: [ 6, 8, 8 ] } );
+	assert.deepEqual( lines, [ "[ab]xxxxx@20", "[cdef]yy@20" ] );
+	assert.deepEqual( solid( frame.quads, false ), [ [ 20, 30 + LINE_HEIGHT, 70, LINE_HEIGHT ] ] );
+	assert.deepEqual( solid( frame.quads, true ), [ [ 90, 30 + LINE_HEIGHT, EDIT_CARET_WIDTH, LINE_HEIGHT ] ] );
+});
+
 test("a board scrolls to the caret's line and selects across lines", () => {
 	const { frame, lines } = fixture(), value = "one\ntwo\nthree";
 	textBoard( frame, {

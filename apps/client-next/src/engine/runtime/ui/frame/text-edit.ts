@@ -165,21 +165,36 @@ function caretLine( frame: UiAuthoredFrame, ink: UiRect, vAlign: number ): reado
 
 /*
 ================
+shownPart
+
+What an edit draws for value[start..end). display names item links by
+counting them from the start of the value, so a later part is what the
+value up to its end shows past what the value up to its start shows.
+================
+*/
+function shownPart( { value, display }: TextEdit, start: number, end: number ) {
+	if ( !display ) return value.slice( start, end );
+	return display( value.slice( 0, end ) ).slice( display( value.slice( 0, start ) ).length );
+}
+
+/*
+================
 drawWrappedRow
 
 One line of a wrapped edit: the part of the selection on it, then its text.
 ================
 */
 function drawWrappedRow( frame: UiAuthoredFrame, edit: TextEdit, row: WrappedRow, box: UiRect, clip: UiRect ) {
-	const { value, focused, display = value => value } = edit, [start, end] = selectionRange( value, edit );
-	const from = Math.max( start, row.start ), to = Math.min( end, row.start + row.line.length );
+	const { value, focused } = edit, [start, end] = selectionRange( value, edit );
+	const last = row.start + row.line.length, from = Math.max( start, row.start ), to = Math.min( end, last );
+	const text = shownPart( edit, row.start, last );
 	if ( focused && to > from ) {
-		const left = frame.text.run( display( value.slice( row.start, from ) ) ).width,
-			right = frame.text.run( display( value.slice( row.start, to ) ) ).width;
+		const left = frame.text.run( shownPart( edit, row.start, from ) ).width,
+			right = frame.text.run( shownPart( edit, row.start, to ) ).width;
 		rect( frame, { r: [ box[0] + left, box[1], right - left, box[3] ], color: SELECTION_COLOR, clip } );
 	}
 	frame.quads.push(
-		...frame.text.quads( display( row.line ), box, clip, frame.white, { overflow: "clip", hAlign: 0, vAlign: 0 } )
+		...frame.text.quads( text, box, clip, frame.white, { overflow: "clip", hAlign: 0, vAlign: 0 } )
 	);
 }
 
@@ -194,8 +209,9 @@ run out of the box.
 ================
 */
 function wrappedEdit( frame: UiAuthoredFrame, edit: TextEdit, r: UiRect ) {
-	const { value, focused, selection, caretVisible, display = value => value } = edit;
-	const measure: Measure = part => frame.text.run( display( part ) ).width;
+	const { value, focused, selection, caretVisible } = edit;
+	const width = ( from: number, to: number ) => frame.text.run( shownPart( edit, from, to ) ).width;
+	const measure = ( glyph: string, at: number ) => width( at, at + glyph.length );
 	const [start, end] = selectionRange( value, edit ), caret = selection[2] === selection[0] ? start : end;
 	const rows = boardRows( value, textBoardLines( value, r[2] - EDIT_CARET_WIDTH, measure ) );
 	const at = Math.max( 0, rows.filter( row => row.start <= caret ).length - 1 );
@@ -205,7 +221,7 @@ function wrappedEdit( frame: UiAuthoredFrame, edit: TextEdit, r: UiRect ) {
 		drawWrappedRow( frame, edit, row, [ r[0], r[1] + index * height, r[2], height ], r );
 	}
 	if ( !focused || !caretVisible ) return;
-	const x = r[0] + measure( value.slice( rows[at]!.start, caret ) ), y = Math.round( r[1] ) + (at - first) * height;
+	const x = r[0] + width( rows[at]!.start, caret ), y = Math.round( r[1] ) + (at - first) * height;
 	rect( frame, { r: [ x, y, EDIT_CARET_WIDTH, height ], color: frame.white, clip: r } );
 }
 
