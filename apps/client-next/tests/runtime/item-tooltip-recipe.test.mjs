@@ -16,6 +16,7 @@ const { itemTooltip } = await import( "../../src/engine/foundation/ui/item-toolt
 const { itemTooltipReference } = await import( "../../src/engine/foundation/gameplay/item-tooltip-reference.ts" );
 
 const TABLET = 0x1dec, MATERIAL = 0x25ec, ELEMENT = 0x2dec, MAGIC_STONE = 0x0dec;
+const BAG_SLOT = 13;
 const PARTS = [ { name: "Earth element (Lvl.5)", count: 74 }, { name: "Water element (Lvl.3)", count: 126 } ];
 
 /*
@@ -27,6 +28,8 @@ The tooltip's rows from the sort line to the end of its block.
 */
 function block( typeFlags, recipe, length ) {
 	const item = {
+		slot: BAG_SLOT,
+		refObjId: 1,
 		name: "Jade tablet of immunity",
 		typeFlags,
 		plus: 0,
