@@ -159,6 +159,25 @@ func publicFortresses(lane *siege.Lane, authority *store.Store, shard string) []
 
 /*
 ================
+publicFortressHolders
+
+The town whose fortress each guild holds, from the fortress list itself: a
+fortress the shard runs is named for its holder on the guild list, and one
+that is switched off is not, though the store keeps its old owner.
+================
+*/
+func publicFortressHolders(entries []publicstats.FortressEntry) map[int64]string {
+	towns := map[int64]string{}
+	for _, entry := range entries {
+		if entry.OwnerID != 0 {
+			towns[entry.OwnerID] = entry.Town
+		}
+	}
+	return towns
+}
+
+/*
+================
 setPrivacyFlag
 
 A privacy write (the profile's hidden flag, or its gear's). The owner
@@ -325,11 +344,12 @@ publicGuildEntries
 
 Every guild of the division for the public guild list: the guild ids the
 characters carry, each guild read through its door (as GuildOf does), the
-other guilds of its union from the union door and the fortress it holds.
-A failed union or fortress read leaves those fields empty, not the list.
+other guilds of its union from the union door and the fortress it holds
+(publicFortressHolders). A failed union read leaves that field empty, not
+the list.
 ================
 */
-func publicGuildEntries(authority *store.Store, shard string) []publicstats.GuildEntry {
+func publicGuildEntries(authority *store.Store, shard string, fortresses map[int64]string) []publicstats.GuildEntry {
 	ids := map[int64]bool{}
 	authority.ReadCharacters(shard, func(characters []*domain.Character) {
 		for _, c := range characters {
@@ -347,18 +367,6 @@ func publicGuildEntries(authority *store.Store, shard string) []publicstats.Guil
 						unions[guild] = append(unions[guild], other)
 					}
 				}
-			}
-		}
-	}
-	fortresses := map[int64]string{}
-	if records, _, err := authority.Fortresses().FortressState(shard); err == nil {
-		towns := map[uint32]string{}
-		for _, row := range enterworld.DefaultSiegeFortressDataRows() {
-			towns[row.FortressID] = publicFortressTown(row.CodeName)
-		}
-		for _, record := range records {
-			if record.GuildID != 0 {
-				fortresses[record.GuildID] = towns[record.FortressID]
 			}
 		}
 	}
@@ -404,7 +412,9 @@ func publicSources(gameplay *gameplayPlane, hub *transport.Hub, authority *store
 			return monsters.UniqueStates(shard)
 		},
 		UniqueName: uniqueNameSource(monsters),
-		Guilds:     func() []publicstats.GuildEntry { return publicGuildEntries(authority, shard) },
+		Guilds: func() []publicstats.GuildEntry {
+			return publicGuildEntries(authority, shard, publicFortressHolders(publicFortresses(gameplay.siege, authority, shard)))
+		},
 		GuildOf: func(c *domain.Character) (string, string) {
 			if c.GuildID == nil {
 				return "", ""

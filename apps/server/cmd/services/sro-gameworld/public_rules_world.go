@@ -144,7 +144,7 @@ func worldRules(caravanScheduled bool) []publicstats.Rule {
 			Why:    "The second fortress of the later client, for guilds that outgrow one war."},
 		{Flag: monster.EnvHotanFortress, On: monster.HotanFortressEnabled(),
 			Native: "Hotan's fortress holds no fortress war.",
-			Now:    "The Hotan fortress joins the fortress war with its fort stone, gates and towers, and its official stands at the fortress.",
+			Now:    "Hotan's fortress has its own war, at the same time as Jangan's. A guild applies at the fortress official in Hotan for 1,000,000 gold. The guild that holds the fortress sets Hotan's tax and collects it, and its members can wear a Hotan title.",
 			Why:    "A fortress the later client fights over, for guilds in the west."},
 		{Flag: monster.EnvBanditFortress, On: monster.BanditFortressEnabled(),
 			Native: "The Bandit fortress by Jangan holds no fortress war.",
