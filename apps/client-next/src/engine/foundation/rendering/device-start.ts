@@ -33,6 +33,9 @@ import type { GpuFacts } from "@/engine/foundation/rendering/gpu-facts";
 // The report a replaced device files. The session sends one per code, so a
 // device lost again and again is one report, never a flood.
 const DEVICE_REPLACED_CODE = "gpu-device-replaced";
+// The report of a request answered after its start was given up: it tells a
+// slow GPU process from one that never answers.
+const LATE_ANSWER_CODE = "gpu-answer-late";
 // The placeholder for what the browser or the failed start did not say.
 const UNKNOWN_FIELD = "-";
 
@@ -45,11 +48,13 @@ export type DeviceStartStage = typeof DEVICE_START_STAGES[number];
 // shared bug report may name them.
 export const DEVICE_PHASES = [ "starting", "running", "failed", "disposed" ] as const;
 
-// How long a start may stand in each leg, counted from the device owner's
-// creation, before it is stuck rather than slow. The two requests are the
-// browser asking its GPU process, answered in milliseconds: twenty seconds
-// is far past any healthy answer, and it is the leg the #5174 reports
-// stopped in. No report shows a pipeline build that hung, and a first
+// How long a start may stand in each leg, counted from the first frame that
+// saw it there, before it is stuck rather than slow. Counted from the start's
+// own beginning, a slow adapter used up the device's time too: three starts
+// whose adapter had come were given up at twenty seconds (2026-12-31). The two
+// requests are the browser asking its GPU process, answered in milliseconds:
+// twenty seconds is far past any healthy answer, and it is the leg the #5174
+// reports stopped in. No report shows a pipeline build that hung, and a first
 // build on a slow GPU compiles every shader cold, so that leg gets a bound
 // only so that a build which never ends still ends loudly: two minutes,
 // an inference, to be corrected from the start ages bug reports now carry.
@@ -74,6 +79,9 @@ const STALLED_WAITING_ON = {
 	device: "the browser never answered the request for a GPU device",
 	pipelines: "the GPU pipeline build never finished"
 } as const;
+
+// How a start that stalled for good is named, for isStartStall.
+const START_STALLED = "Renderer start stalled: ";
 
 /*
 ================
@@ -194,8 +202,10 @@ running frame, and asks it on frames where the device is still starting.
 */
 export function createStartWatch( createdAtMs: number ) {
 	let startedAtMs = createdAtMs, devicesStarted = 1, stalledInARow = 0;
-	// The first replacement nobody has taken yet.
-	let report: Degradation | null = null;
+	// The leg the newest start stands in, and since when.
+	let leg: DeviceStartStage = DEVICE_START_STAGES[0], legAtMs = createdAtMs;
+	// The first replacement, and the first late answer, nobody has taken yet.
+	let report: Degradation | null = null, late: Degradation | null = null;
 	return {
 		/*
 		================
@@ -206,8 +216,21 @@ export function createStartWatch( createdAtMs: number ) {
 		*/
 		replaced( nowMs: number, lost: ReplacedDevice ) {
 			report ??= replacementReport( lost, Math.round( nowMs - startedAtMs ) );
-			startedAtMs = nowMs;
+			startedAtMs = legAtMs = nowMs;
+			leg = DEVICE_START_STAGES[0];
 			devicesStarted += 1;
+		},
+		/*
+		================
+		answeredLate
+
+		The browser answered a request of a start already given up, this
+		long after that start began. found is false for "no adapter", which
+		a GPU process that went away answers with.
+		================
+		*/
+		answeredLate( stage: DeviceStartStage, ageMs: number, found: boolean ) {
+			late ??= { code: LATE_ANSWER_CODE, message: `stage=${stage} ageMs=${Math.round( ageMs )} found=${found}` };
 		},
 		/*
 		================
@@ -223,12 +246,12 @@ export function createStartWatch( createdAtMs: number ) {
 		================
 		takeDegradations
 
-		The replacement report still waiting, handed out once.
+		The reports still waiting, each handed out once.
 		================
 		*/
 		takeDegradations(): Degradation[] {
-			const taken = report ? [ report ] : [];
-			report = null;
+			const taken = [ report, late ].filter( waiting => waiting !== null );
+			report = late = null;
 			return taken;
 		},
 		/*
@@ -236,10 +259,17 @@ export function createStartWatch( createdAtMs: number ) {
 		stalled
 
 		Whether a start still standing in this leg has outlived the
-		leg's bound (START_STALL_MS above).
+		leg's bound (START_STALL_MS above). Asked on every frame of a
+		start, so a new leg is seen as it begins.
 		================
 		*/
-		stalled: ( stage: DeviceStartStage, nowMs: number ) => nowMs - startedAtMs >= START_STALL_MS[stage],
+		stalled( stage: DeviceStartStage, nowMs: number ) {
+			if ( stage !== leg ) {
+				leg = stage;
+				legAtMs = nowMs;
+			}
+			return nowMs - legAtMs >= START_STALL_MS[stage];
+		},
 		/*
 		================
 		replaceStalled
@@ -266,5 +296,16 @@ spent, naming the leg it never left.
 ================
 */
 export function startStallError( stage: DeviceStartStage ): Error {
-	return new Error( `Renderer start stalled: ${STALLED_WAITING_ON[stage]}` );
+	return new Error( START_STALLED + STALLED_WAITING_ON[stage] );
+}
+
+/*
+================
+isStartStall
+
+Whether a renderer error is startStallError's.
+================
+*/
+export function isStartStall( error: unknown ): boolean {
+	return String( error ).includes( START_STALLED );
 }

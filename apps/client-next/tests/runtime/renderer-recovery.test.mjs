@@ -198,7 +198,9 @@ test("a replacement device refused for memory is retried, not the end of the ses
 	// The picture was black while the game ran on: the loss is reported once.
 	const [lost, ...more] = renderer.takeDegradations();
 	const bindGroups = report => Number( /bindGroups=(\d+)/.exec( report.message )?.[1] );
-	assert.deepEqual( [ lost.code, more ], [ "gpu-device-replaced", [] ] );
+	assert.equal( lost.code, "gpu-device-replaced" );
+	// The clock jumped past the first replacement's bound before its adapter came.
+	assert.deepEqual( more, [ { code: "gpu-answer-late", message: "stage=adapter ageMs=30000 found=true" } ] );
 	assert.match(
 		lost.message,
 		/^adapter=qualcomm\/adreno-7xx software=false drew=true ageMs=5000 stage=pipelines direct=false bindGroups=\d+ error=Device lost \(unknown\): fixture loss$/

@@ -98,26 +98,36 @@ stallingGpu
 
 navigator.gpu for a test. stallAt( start ) names the leg ("adapter",
 "device" or "pipelines") that goes unanswered for that start, counted
-from 0, or null for a start that completes. requests counts the adapter
-and device requests so far; loseNewest() loses the device served last.
+from 0, "both" for the adapter and then the device, or null for a start
+that completes. requests counts the adapter and device requests so far;
+loseNewest() loses the device served last; answerAdapter( start ) answers
+that start's adapter request after all.
 ================
 */
 export function stallingGpu( stallAt ) {
 	const requests = { adapters: 0, devices: 0 };
+	const late = new Map();
 	let loseNewest = () => {};
 	const requestDevice = stage => {
 		requests.devices += 1;
-		if ( stage === "device" ) return unanswered();
+		if ( stage === "device" || stage === "both" ) return unanswered();
 		const lost = new Promise( resolve => loseNewest = () => resolve( { reason: "unknown", message: "" } ) );
 		return Promise.resolve( fakeDevice( stage === "pipelines", lost ) );
 	};
 	const requestAdapter = () => {
-		const stage = stallAt( requests.adapters );
+		const start = requests.adapters, stage = stallAt( start );
 		requests.adapters += 1;
 		const adapter = { features: new Set(), limits: GPU_LIMITS, requestDevice: () => requestDevice( stage ) };
-		return stage === "adapter" ? unanswered() : Promise.resolve( adapter );
+		if ( stage !== "adapter" && stage !== "both" ) return Promise.resolve( adapter );
+		return new Promise( resolve => late.set( start, () => resolve( adapter ) ) );
 	};
-	return { requests, requestAdapter, getPreferredCanvasFormat: () => "bgra8unorm", loseNewest: () => loseNewest() };
+	return {
+		requests,
+		requestAdapter,
+		getPreferredCanvasFormat: () => "bgra8unorm",
+		loseNewest: () => loseNewest(),
+		answerAdapter: start => late.get( start )()
+	};
 }
 
 /*
