@@ -47,6 +47,9 @@ const LEG_CASES = [
 const { createRenderer } = await import(
 	sourceFileUrl( path.join( root, "src/engine/runtime/renderer/renderer.ts" ) ).href
 );
+const { rendererFailureText } = await import(
+	sourceFileUrl( path.join( root, "src/engine/runtime/runtime-frame.ts" ) ).href
+);
 const { createStartWatch, isStartStall, startStallError } = await import(
 	sourceFileUrl( path.join( root, "src/engine/foundation/rendering/device-start.ts" ) ).href
 );
@@ -181,10 +184,16 @@ test("an answer that comes after the start was given up is reported with its age
 	assert.deepEqual( scene.renderer.takeDegradations(), [], "said once" );
 });
 
-test("the failure text of any other renderer error is left alone", () => {
-	assert.equal( isStartStall( startStallError( "adapter" ) ), true );
-	assert.equal( isStartStall( "Error: No WebGPU adapter." ), false );
-	assert.equal( isStartStall( null ), false );
+test("the failure text ends with what the player can do, where that is known", () => {
+	assert.match(
+		rendererFailureText( String( startStallError( "adapter" ) ) ),
+		/^Renderer failed: .*GPU adapter\. Your graphics card is not answering\. Close other game windows or tabs/
+	);
+	assert.match(
+		rendererFailureText( "OperationError: requestDevice failed." ),
+		/requestDevice failed\. Fully close/
+	);
+	assert.equal( rendererFailureText( "Error: Invalid layer" ), "Renderer failed: Error: Invalid layer" );
 });
 
 test("a pipeline build is given far longer than a request before it counts as stalled", async t => {

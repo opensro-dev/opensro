@@ -5,11 +5,13 @@ loading-compact.test.mjs - readable native loading status through rotation
 
 Load production CSS and scene geometry together so the DOM status cannot
 overlap the native progress artwork or widen the viewport with long text.
+A failure's text shows whole, on the boot page and on the native screen.
 
 ===========================================================================
 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { launchProbeBrowser } from "../../../../scripts/lib/probeBrowser.mjs";
 import { CLIENT_NEXT_BASE_URL } from "../../../../scripts/lib/probeEndpoints.mjs";
 
@@ -68,6 +70,46 @@ test( "compact native loading status fits below the artwork and restores desktop
 		for ( const { rect: [x, y, w, h] } of result.rows ) {
 			assert.ok( x >= 0 && x + w <= width );
 			assert.ok( y >= result.label[1] + result.label[3] && y + h <= height );
+		}
+	}
+} );
+
+// Desktops, phones upright and a phone on its side.
+const FAILURE_SIZES = [ [ 1920, 1080 ], [ 1280, 720 ], [ 800, 600 ], [ 390, 844 ], [ 320, 568 ], [ 667, 375 ] ];
+// A scroll size is rounded to whole pixels, the lines are not.
+const ROUNDING_PX = 1;
+// The longest failure text with advice (runtime-frame.ts rendererFailureText).
+const FAILURE_TEXT =
+	"Renderer failed: Error: Renderer start stalled: the browser never answered the request for a GPU " +
+	"adapter. Your graphics card is not answering. Close other game windows or tabs, then reload this page.";
+
+test( "a failure's text shows whole, with the advice at its end", { timeout: 30000 }, async t => {
+	const { browser, page } = await launchProbeBrowser();
+	t.after( () => browser.close() );
+	const html = (await readFile( new URL( "../../index.html", import.meta.url ), "utf8" ))
+		.replace( /<script[\s\S]*?<\/script>/g, "" )
+		.replace( "</head>", '<link rel="stylesheet" href="/src/engine/runtime/platform/loading.css"></head>' );
+	await page.route( CLIENT_NEXT_BASE_URL + "/", route => route.fulfill( { contentType: "text/html", body: html } ) );
+	await page.goto( CLIENT_NEXT_BASE_URL );
+	for ( const native of [ "false", "true" ] ) {
+		for ( const [width, height] of FAILURE_SIZES ) {
+			await page.setViewportSize( { width, height } );
+			const shown = await page.evaluate( ( [text, nativeScreen] ) => {
+				const screen = document.getElementById( "startup-loading" );
+				const detail = screen?.querySelector( ".sro-boot-loading__detail" );
+				if ( !screen || !detail ) throw Error( "Missing loading status" );
+				screen.dataset.error = "true";
+				screen.dataset.native = nativeScreen;
+				detail.textContent = text;
+				const { top, bottom, left, right } = detail.getBoundingClientRect();
+				return {
+					cutX: detail.scrollWidth - detail.clientWidth,
+					cutY: detail.scrollHeight - detail.clientHeight,
+					outside: top < 0 || left < 0 || bottom > innerHeight || right > innerWidth
+				};
+			}, [ FAILURE_TEXT, native ] );
+			const where = `${width}x${height}, native ${native}: ${JSON.stringify( shown )}`;
+			assert.ok( shown.cutX <= ROUNDING_PX && shown.cutY <= ROUNDING_PX && !shown.outside, where );
 		}
 	}
 } );
