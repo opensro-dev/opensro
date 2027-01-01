@@ -39,11 +39,26 @@ come from texttable.Rows, shared with the enterworld package's reader.
 ==================
 */
 func readTabbedFile(path string) [][]string {
-	buffer, err := os.ReadFile(path)
-	if err != nil {
+	text := readTextdata(path)
+	if text == "" {
 		return nil
 	}
-	return texttable.Rows(decodeTextdata(buffer))
+	return texttable.Rows(text)
+}
+
+/*
+==================
+readTextdata
+
+One textdata file as text, empty when it cannot be read.
+==================
+*/
+func readTextdata(path string) string {
+	buffer, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return decodeTextdata(buffer)
 }
 
 /*

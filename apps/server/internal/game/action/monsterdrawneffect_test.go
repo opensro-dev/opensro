@@ -15,6 +15,7 @@ package action
 
 import (
 	"math/rand"
+	"strings"
 	"sync"
 	"testing"
 
@@ -31,16 +32,16 @@ const (
 	drawnFightSeconds = 150
 	drawnSeed         = 11
 
-	elderEffect       = 35485
-	elderEffectLast   = 35490
+	elderEffect       = "MSKILL_GOD_TOGUI_TOGUIELDER_A1_ATTACK05"
+	elderEffectLast   = "MSKILL_GOD_TOGUI_TOGUIELDER_C2_ATTACK05"
 	elderMagical      = 20
 	elderEffectMs     = 15000
-	devilDogEffect    = 35115
-	questSoldierBuff  = 10461
-	priestOnlyEffect  = 36286
-	madGeneralPhase   = 34953
-	bastetConditioned = 34555
-	wolfConditioned   = 10498
+	devilDogEffect    = "MSKILL_JUPITER_VAMPIRE_DEVILDOG_ATTACK04"
+	questSoldierBuff  = "MSKILL_QT_01_SOLDIER_CLON_ATTACK05"
+	priestOnlyEffect  = "MSKILL_SD_PRIEST_POWER_ATTACK01"
+	madGeneralPhase   = "MSKILL_ARABIA_MAD_GENERAL_ATTACK09"
+	bastetConditioned = "MSKILL_SD_BASTET_ATTACK03"
+	wolfConditioned   = "MSKILL_AM_WOLF_ATTACK04"
 )
 
 /*
@@ -127,19 +128,20 @@ func TestShippedMonstersDrawTheirSelfEffects(t *testing.T) {
 			drawn[skill] = id
 		}
 	}
-	for skill := uint32(elderEffect); skill <= elderEffectLast; skill++ {
-		if drawn[skill] == 0 {
-			t.Errorf("no Togui Elder draws %d", skill)
+	for _, tier := range []string{"A1", "A2", "B1", "B2", "C1", "C2"} {
+		skill := strings.Replace(elderEffect, "A1", tier, 1)
+		if drawn[skillByCodename(t, published, skill)] == 0 {
+			t.Errorf("no Togui Elder draws %s", skill)
 		}
 	}
-	for _, skill := range []uint32{devilDogEffect, questSoldierBuff, priestOnlyEffect} {
-		if drawn[skill] == 0 {
-			t.Errorf("nobody draws %d", skill)
+	for _, skill := range []string{devilDogEffect, questSoldierBuff, priestOnlyEffect} {
+		if drawn[skillByCodename(t, published, skill)] == 0 {
+			t.Errorf("nobody draws %s", skill)
 		}
 	}
-	for _, skill := range []uint32{madGeneralPhase, bastetConditioned, wolfConditioned} {
-		if drawn[skill] != 0 {
-			t.Errorf("%s draws %d, which waits for its own time", refs[drawn[skill]].Codename, skill)
+	for _, skill := range []string{madGeneralPhase, bastetConditioned, wolfConditioned} {
+		if id := drawn[skillByCodename(t, published, skill)]; id != 0 {
+			t.Errorf("%s draws %s, which waits for its own time", refs[id].Codename, skill)
 		}
 	}
 	for skill, ref := range drawn {
@@ -196,10 +198,11 @@ func TestTheElderStrengthensTheWholeFight(t *testing.T) {
 	published := enterworld.NewTextdataSkills(dir)
 	for _, tc := range []struct {
 		boss    string
-		skill   uint32
+		skill   string
 		workers int
 	}{{"MOB_GOD_TOGUI_TOGUIELDER_A1", elderEffect, 0}, {"MOB_GOD_TOGUI_TOGUIELDER_C2", elderEffectLast, 2}} {
 		t.Run(tc.boss, func(t *testing.T) {
+			skill := skillByCodename(t, published, tc.skill)
 			f := newHelperFight(t, refs, published, refByCodename(t, refs, tc.boss), tc.workers)
 			drawAtRandom(f.ops)
 			at := monster.Pose{RegionID: helperRegion, X: 960, Y: 20, Z: 960}
@@ -207,8 +210,8 @@ func TestTheElderStrengthensTheWholeFight(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			runUntilEffect(t, f, tc.skill, drawnFightSeconds)
-			own, shared := damageEffect(f, f.boss.Gid, tc.skill), damageEffect(f, comrade.Gid, tc.skill)
+			runUntilEffect(t, f, skill, drawnFightSeconds)
+			own, shared := damageEffect(f, f.boss.Gid, skill), damageEffect(f, comrade.Gid, skill)
 			if own.First != 0 || own.Second != elderMagical || own.UntilMs-own.StartedAtMs != elderEffectMs {
 				t.Fatalf("the elder carries %+v", own)
 			}
@@ -245,26 +248,27 @@ func TestARunningEffectIsNeverRestarted(t *testing.T) {
 		return effect
 	}
 
+	elderSkill, dogSkill := skillByCodename(t, published, elderEffect), skillByCodename(t, published, devilDogEffect)
 	elder := newHelperFight(t, refs, published, refByCodename(t, refs, "MOB_GOD_TOGUI_TOGUIELDER_A1"), 0)
-	running := carry(elder, elderEffect)
-	if got := cast(elder, elderEffect); !got.Accepted {
+	running := carry(elder, elderSkill)
+	if got := cast(elder, elderSkill); !got.Accepted {
 		t.Fatalf("the elder's cast was refused: %+v", got)
 	}
-	row, _ := published.SkillByID(elderEffect)
+	row, _ := published.SkillByID(elderSkill)
 	released := elder.rt.advanceMonsterCasts(elder.clock.NowMs() + int64(row.ActionCastingTimeMs) + 1)
 	if len(released) != 1 || len(released[0].Frames) != 1 || released[0].Frames[0].Opcode == wire.OpAttachedEffect {
 		t.Fatalf("the release carried %+v", released)
 	}
-	if held := damageEffect(elder, elder.boss.Gid, elderEffect); held != running {
+	if held := damageEffect(elder, elder.boss.Gid, elderSkill); held != running {
 		t.Fatalf("the running effect became %+v", held)
 	}
 
 	dog := newHelperFight(t, refs, published, refByCodename(t, refs, "MOB_JUPITER_VAMPIRE_DEVILDOG"), 0)
-	running = carry(dog, devilDogEffect)
-	if got := cast(dog, devilDogEffect); got.Accepted || got.Refusal != simulation.MonsterAttackCommandRejected {
+	running = carry(dog, dogSkill)
+	if got := cast(dog, dogSkill); got.Accepted || got.Refusal != simulation.MonsterAttackCommandRejected {
 		t.Fatalf("the dog's second effect: %+v", got)
 	}
-	if held := damageEffect(dog, dog.boss.Gid, devilDogEffect); held != running {
+	if held := damageEffect(dog, dog.boss.Gid, dogSkill); held != running {
 		t.Fatalf("the running effect became %+v", held)
 	}
 }
@@ -279,7 +283,8 @@ A monster that fights a pet still strengthens itself, prepared or at once.
 func TestASelfEffectAgainstAPetLandsOnTheMonster(t *testing.T) {
 	clientdata.RequireGameDataImport(t, "god")
 	published := enterworld.NewTextdataSkills(gamedatatest.TextdataDir(t))
-	for _, skill := range []uint32{elderEffect, devilDogEffect} {
+	for _, name := range []string{elderEffect, devilDogEffect} {
+		skill := skillByCodename(t, published, name)
 		rt, clock, c, m := newPetCombatRuntime(t, 1000, attackPetBand)
 		row, ok := published.SkillByID(skill)
 		if !ok {

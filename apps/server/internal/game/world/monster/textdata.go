@@ -206,6 +206,9 @@ type MonsterRef struct {
 	Knockdown          uint32
 	KORecoverMs        uint32
 	DefaultSkillIDs    [10]uint32
+	// Boss holds a Forgotten World boss's timed and health skills; nil for
+	// every other monster (ai_named_skills.go).
+	Boss *BossSkills
 	// MonsterType is characterdata column 15, the static RefObjChar monster-type byte. v1.150 contains
 	// 5,967 normal (0) and 19 unique (3) rows. The v1.188 GameServer reads the homologous RefObj byte
 	// before applying per-instance Nest/Hive promotion.
@@ -383,12 +386,15 @@ func LoadMonsterRefs(textdataDir string) map[uint32]MonsterRef {
 	sort.Strings(matches)
 	sources := append([]string{filepath.Join(textdataDir, "textdataname.txt"),
 		filepath.Join(textdataDir, "skilleffect.txt")}, matches...)
+	shards := skillShardPaths(textdataDir)
+	sources = append(sources, shards...)
 	parsed := monsterRefParses.Get(texttable.Fingerprint(sources...), func() *map[uint32]MonsterRef {
 		tables := make([][][]string, 0, len(matches))
 		for _, path := range matches {
 			tables = append(tables, readTabbedFile(path))
 		}
 		refs := parseMonsterRefTables(textdataDir, tables)
+		bindBossSkills(refs, namedSkillNumbers(shards))
 		return &refs
 	})
 	// Parsed references are immutable values; the caller owns its copied map.

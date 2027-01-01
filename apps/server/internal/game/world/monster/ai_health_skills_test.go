@@ -14,19 +14,12 @@ import (
 	"testing"
 )
 
-const (
-	// The strongest Flame Cow King's summon, and the weakest Undine's.
-	cowKingSummon     = 35775
-	cowKingSummonCode = "MSKILL_GOD_FLAME_COWKING_B4_ATTACK05"
-	ivyHealthSkill    = 10522
-)
-
 /*
 ================
 TestThreeBossesCallHelpers
 
 Every tier of the three bosses has its summon at its share of health; the
-Undine's stay unresolved.
+Undine's stay out.
 ================
 */
 func TestThreeBossesCallHelpers(t *testing.T) {
@@ -39,12 +32,12 @@ func TestThreeBossesCallHelpers(t *testing.T) {
 		"MSKILL_GOD_FLAME_COWKING_":      {20, 8},
 	}
 	found := map[string]int{}
-	for skill, set := range bossHealthBySkill {
-		for _, binding := range set {
-			if binding.SkillID != skill {
+	for skill, tacticsID := range aiNamedSkills {
+		for _, binding := range nestConditionalSkills(tacticsID) {
+			if binding.Codename != skill {
 				continue
 			}
-			family := binding.Codename[:strings.LastIndex(binding.Codename, "_ATTACK")-len("A1")]
+			family := skill[:strings.LastIndex(skill, skillAttackMarker)-len("A1")]
 			want, known := bosses[family]
 			if !known || binding.ConditionType != 0 || binding.Data != want.share {
 				t.Errorf("unexpected health skill %+v", binding)
@@ -63,12 +56,13 @@ func TestThreeBossesCallHelpers(t *testing.T) {
 ================
 TestHealthSkillsPreferTheNest
 
-A nest's own rows win; a boss without any finds its summon by the skill it
-carries; any other monster has none, Ivy's copy without a nest included.
+A nest's own rows win; a boss without any has its summon; any other monster
+has none, Ivy's copy without a nest included.
 ================
 */
 func TestHealthSkillsPreferTheNest(t *testing.T) {
-	boss := Instance{Ref: MonsterRef{DefaultSkillIDs: [10]uint32{cowKingOrdinary, cowKingSummon}}}
+	const ivyHealthSkill = 10522
+	boss := cowKing()
 	set := HealthSkills(&boss)
 	if set == nil || set[0].SkillID != cowKingSummon || !CallsHelpers(boss.Ref) {
 		t.Fatalf("boss health skills = %+v", set)
@@ -94,8 +88,8 @@ summoning; no other skill, and nothing before the row was chosen.
 ================
 */
 func TestSummonAdmittedNeedsTheSpentRow(t *testing.T) {
-	chosen := Instance{CurrentHP: 1, ConditionalUsed: 1,
-		Ref: MonsterRef{Codename: "MOB_GOD_FLAME_COWKING_B4", MaxHP: 100, DefaultSkillIDs: [10]uint32{cowKingSummon}}}
+	chosen := cowKing()
+	chosen.CurrentHP, chosen.ConditionalUsed, chosen.Ref.MaxHP = 1, 1, 100
 	if !SummonAdmitted(&chosen, cowKingSummonCode) {
 		t.Fatal("the chosen summon was refused")
 	}

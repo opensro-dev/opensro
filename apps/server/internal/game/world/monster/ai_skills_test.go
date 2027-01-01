@@ -31,8 +31,8 @@ func TestAISkillBindingsCarryTheWholeTable(t *testing.T) {
 			}
 		}
 	}
-	if total != aiSkillRows || resolved != 70 {
-		t.Fatalf("bindings = %d rows, %d resolved; want %d rows, 70 resolved", total, resolved, aiSkillRows)
+	if total != aiSkillRows || resolved != 22 || len(aiNamedSkills) != 48 {
+		t.Fatalf("bindings = %d rows, %d resolved, %d by name; want %d rows, 22 and 48", total, resolved, len(aiNamedSkills), aiSkillRows)
 	}
 	if len(aiSkillBindings) != 131 {
 		t.Fatalf("tactics = %d, want 131", len(aiSkillBindings))

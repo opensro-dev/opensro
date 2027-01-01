@@ -386,6 +386,18 @@ func TestLegPlanConditionalSpentOnlyAtCommit(t *testing.T) {
 
 /*
 ================
+carryTimedAttack
+
+Gives the monster the Flame Cow King's once-a-minute attack under this number.
+================
+*/
+func carryTimedAttack(ref *monster.MonsterRef, skill uint32) {
+	ref.DefaultSkillIDs = [10]uint32{skill}
+	monster.BindBossSkills(ref, map[uint32]string{skill: "MSKILL_GOD_FLAME_COWKING_B4_ATTACK04"})
+}
+
+/*
+================
 TestLegPlanTimerStartsAtCommit
 
 A timer's first check only starts it, and the planned step records that
@@ -394,12 +406,12 @@ planned on the pool then uses his timed attack once a minute, not never.
 ================
 */
 func TestLegPlanTimerStartsAtCommit(t *testing.T) {
-	const timed, stepMs, minuteMs = 35768, 1000, 60000
+	const timed, stepMs, minuteMs = 902, 1000, 60000
 	ops, actor := monsterLegFixture(t, aggressiveTactics())
 	ops.Monsters.mu.Lock()
 	pop := ops.Monsters.populationForObject(monsterTestDivision, actor.Gid)
 	row := pop.instances.get(actor.Gid)
-	row.Ref.DefaultSkillIDs = [10]uint32{timed}
+	carryTimedAttack(&row.Ref, timed)
 	pop.instances.set(actor.Gid, row)
 	ops.Monsters.mu.Unlock()
 	probe := func(nowMs int64, land bool) bool {
@@ -448,7 +460,7 @@ func timedLegFight(t *testing.T, workers int, timed uint32) map[uint32][]int64 {
 	instances := ops.Monsters.InstancesInRegions(monsterTestDivision, []uint16{monsterTestRegion})
 	ops.Monsters.mu.Lock()
 	for _, instance := range instances {
-		instance.Ref.DefaultSkillIDs = [10]uint32{timed}
+		carryTimedAttack(&instance.Ref, timed)
 		ops.Monsters.populationForObject(monsterTestDivision, instance.Gid).instances.set(instance.Gid, instance)
 	}
 	ops.Monsters.mu.Unlock()
@@ -483,7 +495,7 @@ attack comes, and never twice within its minute.
 ================
 */
 func TestTimedAttackSurvivesEveryLegPath(t *testing.T) {
-	const timed, minuteMs = 35768, 60000
+	const timed, minuteMs = 902, 60000
 	for _, workers := range []int{0, 1, 2} {
 		used := timedLegFight(t, workers, timed)
 		if len(used) == 0 {
