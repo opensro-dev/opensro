@@ -15,7 +15,28 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/styria"
+	"opensro.online/server/internal/testsupport/clientdata"
+	"opensro.online/server/internal/testsupport/gamedatatest"
 )
+
+// The number of the first blessing in the test's skill table; the others follow.
+const styriaTestBlessingID uint32 = 901
+
+/*
+================
+styriaTestSkills
+
+The five blessings as a build's skill table holds them.
+================
+*/
+func styriaTestSkills() staticSkillSource {
+	skills := staticSkillSource{}
+	for index, blessing := range styriaBlessings {
+		id := styriaTestBlessingID + uint32(index)
+		skills[id] = enterworld.SkillRow{ID: id, Codename: blessing.codename}
+	}
+	return skills
+}
 
 /*
 ================
@@ -44,7 +65,7 @@ The blessing skill ids the character currently carries, in family order.
 func styriaBlessingIDs(rt *Runtime, c *enterworld.Character) []uint32 {
 	var ids []uint32
 	for _, effect := range rt.effects.Snapshot(testDivision, c.Name) {
-		if styriaBlessingIndex(effect.SkillID) >= 0 {
+		if rt.styriaBlessingSkill(effect.SkillID) {
 			ids = append(ids, effect.SkillID)
 		}
 	}
@@ -83,7 +104,7 @@ func TestStyriaOpeningsGrantTheBlessingRotation(t *testing.T) {
 	for index := 0; index < len(styria.BoxSpots); index++ {
 		styriaOpenBox(t, rt, hunter, index)
 	}
-	if !styriaHasBlessing(rt, hunter, 34625) {
+	if !styriaHasBlessing(rt, hunter, styriaTestBlessingID+3) {
 		t.Fatalf("after four openings the hunter carries %v, want blessings through parry",
 			styriaBlessingIDs(rt, hunter))
 	}
@@ -123,7 +144,7 @@ func TestStyriaOpeningsGrantTheBlessingRotation(t *testing.T) {
 
 	// Expiry is the family's two minutes from the grant.
 	for _, effect := range rt.effects.Snapshot(testDivision, hunter.Name) {
-		if effect.SkillID == 34622 &&
+		if effect.SkillID == styriaTestBlessingID &&
 			(effect.ExpiresAtMs < clock.NowMs()+100*1000 || effect.ExpiresAtMs > clock.NowMs()+styriaBlessingMs) {
 			t.Fatalf("the first blessing expires at %d, granted at %d", effect.ExpiresAtMs, clock.NowMs())
 		}
@@ -133,7 +154,7 @@ func TestStyriaOpeningsGrantTheBlessingRotation(t *testing.T) {
 	// opening starts their own side's order, untouched by the hunter's.
 	clock.now = clock.now.Add(61 * time.Second)
 	styriaOpenBox(t, rt, thief, 0)
-	if !styriaHasBlessing(rt, thief, 34622) || styriaHasBlessing(rt, thief, 34623) {
+	if !styriaHasBlessing(rt, thief, styriaTestBlessingID) || styriaHasBlessing(rt, thief, styriaTestBlessingID+1) {
 		t.Fatalf("the thief carries %v, want only their first blessing", styriaBlessingIDs(rt, thief))
 	}
 
@@ -143,7 +164,7 @@ func TestStyriaOpeningsGrantTheBlessingRotation(t *testing.T) {
 	styriaOpenBox(t, rt, hunter, 2)
 	count := 0
 	for _, id := range styriaBlessingIDs(rt, hunter) {
-		if id == 34622 {
+		if id == styriaTestBlessingID {
 			count++
 		}
 	}
@@ -194,7 +215,7 @@ func TestStyriaBlessingsEndWithTheSeatAndTheMatch(t *testing.T) {
 TestStyriaNoBlessingWithoutAMatch
 
 A box click with no live match grants nothing, and the family table
-is the recorded one (ids, order, two minutes).
+is the recorded one (two minutes each).
 ================
 */
 func TestStyriaNoBlessingWithoutAMatch(t *testing.T) {
@@ -208,15 +229,43 @@ func TestStyriaNoBlessingWithoutAMatch(t *testing.T) {
 	if got := styriaBlessingIDs(rt, hunter); len(got) != 0 {
 		t.Fatalf("a blessing landed without a match: %v", got)
 	}
-	for index, want := range []uint32{34622, 34623, 34624, 34625, 34626} {
-		row := styriaBlessingRow(index)
+	for index := range styriaBlessings {
+		want := styriaTestBlessingID + uint32(index)
+		row := styriaBlessingRow(index, want)
 		if row.ID != want || row.Group != want || row.EffectDurationMs != uint32(styriaBlessingMs) ||
 			!row.TimedEffect.Pinned {
 			t.Fatalf("blessing %d row = %+v, want the recorded family row", index, row)
 		}
 	}
-	hpmp := styriaBlessingRow(2)
+	hpmp := styriaBlessingRow(2, styriaTestBlessingID+2)
 	if !hpmp.TimedEffect.ItemProgram || hpmp.TimedEffect.HP.Flat != 1000 || hpmp.TimedEffect.MP.Flat != 1000 {
 		t.Fatalf("the vitality row = %+v, want the +1000/+1000 item program", hpmp.TimedEffect)
+	}
+}
+
+/*
+================
+TestStyriaBlessingsAgreeWithTheSkillTable
+
+The row the client reads and the effect the server installs are the same
+five: every name is in the table, lasts as long and carries the same values.
+================
+*/
+func TestStyriaBlessingsAgreeWithTheSkillTable(t *testing.T) {
+	clientdata.RequireGameDataImport(t, "styria-blessings")
+	table := enterworld.NewTextdataSkills(gamedatatest.TextdataDir(t))
+	for index, blessing := range styriaBlessings {
+		shipped, ok := table.SkillByCodename(blessing.codename)
+		if !ok {
+			t.Errorf("the table has no %s", blessing.codename)
+			continue
+		}
+		ours := styriaBlessingRow(index, shipped.ID)
+		if shipped.EffectDurationMs != ours.EffectDurationMs || shipped.Group != ours.Group ||
+			shipped.BuffModifiers != ours.BuffModifiers || shipped.TimedEffect.HP != ours.TimedEffect.HP ||
+			shipped.TimedEffect.MP != ours.TimedEffect.MP {
+			t.Errorf("%s: the table has %+v %+v for %d ms, the server %+v %+v", blessing.codename, shipped.BuffModifiers,
+				shipped.TimedEffect, shipped.EffectDurationMs, ours.BuffModifiers, ours.TimedEffect)
+		}
 	}
 }

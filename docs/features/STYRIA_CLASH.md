@@ -61,6 +61,7 @@ object catalog, navmesh and minimap tiles, the region code rows, and every Data 
 | Regions | 31985, 31986, 32241, 32242: outdoor sectors x 241-242, y 124-125; 16 map files, 4 navmesh, 4 minimap tiles, 4 region codes |
 | Data files | Every v1.696 Data file the native tree lacks (13,275 with no other later layer on; none new when an earlier v1.696 layer such as Arabia already added them) |
 | Monsters | None: the client places nothing in the arena |
+| Blessings | Five skill rows in `skilldata_230001.txt` (`scripts/content/styria_blessings_import.py`): no client has them, so each is a native scroll's row with its own name, duration and values. They give the buff board its icon and name; the server finds them by codename |
 | World | None in the build: world 107 (`INS_ARENA_JOB_WAR`) is the engine's, registered by the server behind the same switch; the arena manager stands at its six authored npcpos stands on the tables' own row, resolved by codename (the VSRO import's `NPC_BATTLE_ARENA_MANAGER`, or a staged one) |
 
 ## Decisions recorded
