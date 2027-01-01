@@ -10,48 +10,64 @@ package main
 import (
 	"testing"
 	"time"
+
+	"opensro.online/server/internal/game/world/simulation"
 )
 
 /*
 ================
-TestCaravanStepsNameTheWholePass
+TestCaravanPassNamesASpreadStall
 
-Every part reports in a pass over the shipped roster, each zone it opens is
-closed again, and together the parts hold most of the hook's time, so a
-stall cannot hide between them.
+Forty-eight agents at 3 ms each are no slow agent, yet together they are the
+stall. The pass reports the part once with the whole sum, as slow, and no time
+of the pass is left without a name.
 ================
 */
-func TestCaravanStepsNameTheWholePass(t *testing.T) {
-	const passes, namedShare = 50, 0.5
+func TestCaravanPassNamesASpreadStall(t *testing.T) {
+	const agents, each, rest = 48, 3 * time.Millisecond, 5 * time.Millisecond
+	clock := time.Unix(0, 0)
+	pass := newCaravanPass(func() time.Time { return clock })
+	pass.lap(caravanPrepare)
+	for range agents {
+		pass.lap(caravanDecide)
+		clock = clock.Add(each)
+		pass.lap(caravanPublish)
+	}
+	clock = clock.Add(rest)
+	totals, slow := map[string]time.Duration{}, map[string]time.Duration{}
+	pass.report(&simulation.StepTimer{
+		Total: func(name string, elapsed time.Duration) { totals[name] += elapsed },
+		Slow:  func(name string, elapsed time.Duration) { slow[name] += elapsed },
+	})
+	if len(totals) != caravanPartCount || totals["caravanPublish"] != agents*each || totals["caravanFinish"] != rest {
+		t.Fatalf("parts reported %v", totals)
+	}
+	if len(slow) != 1 || slow["caravanPublish"] != agents*each {
+		t.Fatalf("slow parts %v", slow)
+	}
+}
+
+/*
+================
+TestCaravanAgentsTickReportsItsParts
+
+The real pass over the shipped roster reports every part once.
+================
+*/
+func TestCaravanAgentsTickReportsItsParts(t *testing.T) {
+	const passes = 25
 	game, ticker := newCaravanBenchPlane(t)
-	totals := map[string]time.Duration{}
-	named, open := time.Duration(0), 0
-	game.items.Steps.Total = func(name string, elapsed time.Duration) {
-		totals[name] += elapsed
-		named += elapsed
-	}
-	game.items.Steps.Zone = func(string) func() {
-		open++
-		return func() { open-- }
-	}
+	counts := map[string]int{}
+	game.items.Steps.Total = func(name string, _ time.Duration) { counts[name]++ }
 	game.wireCaravanSteps()
 	nowMs := int64(10_000)
-	started := time.Now()
 	for range passes {
 		nowMs += 100
 		game.caravanAgentsTick(ticker, nowMs)
 	}
-	whole := time.Since(started)
-	for _, name := range []string{caravanPrepareStep, caravanObserveStep, caravanThreatStep, caravanDecideStep, caravanPublishStep, caravanActStep} {
-		if _, seen := totals[name]; !seen {
-			t.Errorf("%s never reported", name)
+	for _, name := range caravanPartNames {
+		if counts[name] == 0 || counts[name] != counts[caravanPartNames[caravanPrepare]] {
+			t.Errorf("%s reported %d times in %d passes", name, counts[name], passes)
 		}
-	}
-	if open != 0 {
-		t.Errorf("%d zones left open", open)
-	}
-	t.Logf("%s of %s named: %v", named, whole, totals)
-	if float64(named) < namedShare*float64(whole) {
-		t.Errorf("the parts name %s of the hook's %s", named, whole)
 	}
 }

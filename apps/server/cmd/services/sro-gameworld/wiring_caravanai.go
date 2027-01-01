@@ -362,8 +362,8 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		return nil
 	}
 
-	prepare := game.caravanSteps.Begin(caravanPrepareStep)
-	defer prepare.End()
+	pass := newCaravanPass(time.Now)
+	defer pass.report(&game.caravanSteps)
 	views := sessionViews(ticker.Source)
 	game.caravanViewers = game.caravanViewerPositions(views, nowMs)
 	game.pruneCaravanMotion(views, nowMs)
@@ -409,7 +409,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 	}
 	var nearbyBuf [24]caravanai.ObservedPlayer
 	viewers := game.caravanViewerSet(views, nowMs)
-	prepare.End()
+	pass.lap(caravanPrepare)
 	for i := range roster {
 		unit := &roster[i]
 		observed := game.caravanAgentObserved(unit)
@@ -419,7 +419,6 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 			}
 			continue
 		}
-		observe := game.caravanSteps.Begin(caravanObserveStep)
 		nearby := nearbyBuf[:0]
 		leaderAt, hasLeader := game.caravanLeaderWaypoint(unit, roster)
 		for _, other := range outdoor {
@@ -495,8 +494,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		} else {
 			mustRejoin = game.caravanAgents.EscortMustRejoin(game.divisionID, unit.Name)
 		}
-		observe.End()
-		threat := game.caravanSteps.Begin(caravanThreatStep)
+		pass.lap(caravanObserve)
 		var npcGID uint32
 		var npcAt caravanai.Waypoint
 		// Idle agents stroll in town, where no monster reaches them: no scan.
@@ -505,8 +503,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 		if observed && !unit.IsDead(nowMs) && !mustRejoin && unit.State != caravanai.StateIdleInTown && unit.State != caravanai.StateRecruiting && !(unit.Role == caravanai.RoleHunter && thiefInSight(nearby)) {
 			npcGID, npcAt = game.caravanNPCThreat(unit, nowMs)
 		}
-		threat.End()
-		decide := game.caravanSteps.Begin(caravanDecideStep)
+		pass.lap(caravanThreat)
 		decision, updatedVal, ok := game.caravanAgents.StepAgentTick(ctx, game.divisionID, unit.Name, nearby, npcGID != 0, casting, castingKnown, nowMs)
 		updated := &updatedVal
 		if !ok {
@@ -528,14 +525,12 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 				npcGID = 0
 			}
 		}
-		decide.End()
+		pass.lap(caravanDecide)
 		if i < len(game.caravanActors) {
 			c := game.caravanActors[i]
-			publish := game.caravanSteps.Begin(caravanPublishStep)
 			viewers = game.caravanViewersFresh(views, viewers, nowMs)
 			game.publishCaravanActor(ticker, viewers, unit, updated, c, nowMs)
-			publish.End()
-			act := game.caravanSteps.Begin(caravanActStep)
+			pass.lap(caravanPublish)
 			if !deadNow && !casting && game.caravanRides(c.Name, updated) {
 				game.publishCaravanAction(c, game.items.ServerActorRide(game.divisionID, c.Name, updated.State != caravanai.StateInCombat && updated.State != caravanai.StateParleying))
 			}
@@ -570,7 +565,7 @@ func (game *gameplayPlane) caravanAgentsTick(ticker *simulation.Ticker, nowMs in
 					}
 				}
 			}
-			act.End()
+			pass.lap(caravanAct)
 		}
 		if needMapPush && !deadNow {
 			mapAgents = appendCaravanMarker(mapAgents, i, updated)
