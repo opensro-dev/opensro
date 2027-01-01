@@ -30,6 +30,7 @@ import { type CountJobRow, countJobRemainingMs } from "./count-job";
 import { type ItemCooldown, itemCooldown } from "./item-cooldowns";
 import { isSurvivalParamJob, type ParamJobReference, type ParamJobRow, paramJobRemainingMs } from "./param-job";
 import { equipmentBroken, equippedWeaponKind } from "./press-admission";
+import { repairOptionsAllow } from "./repair";
 import { nearestMonster } from "./select-nearest";
 import { BAG_FIRST_SLOT } from "./sro-macro-potion";
 
@@ -439,30 +440,57 @@ export interface MacroHuntFacts {
 	readonly nearestPickupGid: number | undefined;
 }
 
+// What the repair step reads of an item row.
+type HuntGear =
+	& Pick<InventoryItem, "slot" | "typeFlags">
+	& Partial<Pick<InventoryItem, "refObjId" | "durability">>
+	& { readonly tooltip?: { readonly fields?: { readonly maxDurability?: number; }; }; };
+
 /*
 ================
-wornEquipmentBroken
+gearBroken
 
-The hunt's "something is broken" fact over the worn slots. A worn row
-counts only when its item has a durability range: the v1.150 warning
-scan (6F32D0) reads durability only after nMaxDurability != 0, and the
-inventory overlay keeps the same rule. Worn bolts and arrows carry no
-durability, so a crossbow or bow user's hunt no longer reads them as
-broken gear and walks back to town (#4519).
+An item counts only when it has a durability range: the v1.150 warning scan
+(6F32D0) reads durability only after nMaxDurability != 0, and the inventory
+overlay keeps the same rule. Bolts and arrows carry no durability, so a
+crossbow or bow user's hunt does not read them as broken gear (#4519).
 ================
 */
-export function wornEquipmentBroken(
-	bag: readonly {
-		readonly slot: number;
-		readonly typeFlags: number;
-		readonly durability?: number;
-		readonly tooltip?: { readonly fields?: { readonly maxDurability?: number; }; };
-	}[]
-): boolean {
-	return bag.some( entry =>
-		entry.slot < BAG_FIRST_SLOT && (entry.tooltip?.fields?.maxDurability ?? 0) > 0 &&
-		equipmentBroken( entry.typeFlags, entry.durability ?? 0 )
+function gearBroken( entry: HuntGear ): boolean {
+	return (entry.tooltip?.fields?.maxDurability ?? 0) > 0 && equipmentBroken( entry.typeFlags, entry.durability ?? 0 );
+}
+
+/*
+================
+brokenHuntGear
+
+Port-only: the broken items the hunt needs mended. Worn ones, and a weapon
+or shield Auto-Skills is bound to (gearRefs) while it lies in the bag with
+no whole copy beside it. A buff swap can carry the attack weapon off in the
+moment it breaks; the server refuses to equip it again, so a hunt that
+looked at worn items alone stood still with its hammers unused.
+================
+*/
+export function brokenHuntGear<T extends HuntGear>( bag: readonly T[], gearRefs: readonly number[] ): T[] {
+	const whole = new Set( bag.filter( entry => !gearBroken( entry ) ).map( entry => entry.refObjId ) );
+	return bag.filter( entry =>
+		gearBroken( entry ) &&
+		(entry.slot < BAG_FIRST_SLOT ||
+			!!entry.refObjId && gearRefs.includes( entry.refObjId ) && !whole.has( entry.refObjId ))
 	);
+}
+
+/*
+================
+hammerMends
+
+The hammer passes over an item whose data or options forbid repair, and the
+server refuses it when nothing is left to mend. The hunt then takes its
+return scroll instead of pressing the hammer for ever.
+================
+*/
+export function hammerMends( item: InventoryItem ): boolean {
+	return item.tooltip?.fields.canRepair !== 0 && repairOptionsAllow( item );
 }
 
 /*

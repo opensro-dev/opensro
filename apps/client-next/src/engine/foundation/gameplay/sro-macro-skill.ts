@@ -31,7 +31,14 @@ command.
 */
 import type { GameplayCommand } from "@/engine/contracts/gameplay";
 import { equipmentSocket } from "./item-activation";
-import { reqiRefusal, sharesOverlapState, WRONG_WEAPON, type EquippedItem, type PressAdmit } from "./press-admission";
+import {
+	equipmentBroken,
+	type EquippedItem,
+	type PressAdmit,
+	reqiRefusal,
+	sharesOverlapState,
+	WRONG_WEAPON
+} from "./press-admission";
 import { SKILL_TARGET_DEAD_BODY, SKILL_TARGET_MONSTER, type SkillMetadata } from "./skill-catalog";
 import {
 	MACRO_GEAR_SLOT_MAX,
@@ -250,6 +257,20 @@ export function migrateMacroGear( settings: MacroSettings, inventory: readonly G
 
 /*
 ================
+usableGear
+
+Port-only: the bound item, unless it is broken and not already on. The
+server refuses to equip a broken item, and a refused swap is not sent again
+while the gear reads the same (#4697), so it must wait for the repair.
+================
+*/
+function usableGear( item: GearItem | undefined, socket: number ): GearItem | undefined {
+	if ( !item || item.slot === socket || item.durability === undefined ) return item;
+	return equipmentBroken( item.typeFlags, item.durability ) ? undefined : item;
+}
+
+/*
+================
 macroSkillLoadout
 
 Plan both sockets together, in weapon-first order. Null means a configured
@@ -272,13 +293,13 @@ export function macroSkillLoadout(
 		// A two-handed main weapon wins over an incompatible shield. The server
 		// would otherwise stow it just after restoration and repeat the cycle.
 		if ( kind === "shield" && weapon && macroTwoHanded( weapon ) ) continue;
-		const item = macroGearItem( settings, page, kind, inventory );
+		const destination = kind === "weapon" ? WEAPON_SOCKET : SHIELD_SOCKET;
+		const item = usableGear( macroGearItem( settings, page, kind, inventory ), destination );
 		if ( !item ) {
 			// A missing optional offhand must not strand the primary weapon.
 			if ( kind === "shield" && weapon ) continue;
 			return null;
 		}
-		const destination = kind === "weapon" ? WEAPON_SOCKET : SHIELD_SOCKET;
 		if ( item.slot === destination ) continue;
 		moves.push( { kind: "inventory-move", source: item.slot, destination, quantity: 0, activation: true } );
 	}
@@ -295,10 +316,11 @@ buff can deliberately let the server stow a two-handed weapon.
 */
 export function macroBuffSwapCandidates( settings: MacroSettings, inventory: readonly GearItem[] ): GearMove[][] {
 	const candidate = ( kind: MacroGearKind, socket: number ): GearMove | undefined => {
-		const item = macroGearItem( settings, "buff", kind, inventory ) ??
+		const bound = macroGearItem( settings, "buff", kind, inventory ) ??
 			(!macroGearRef( settings, "buff", kind ) ?
 				macroGearItem( settings, "attack", kind, inventory ) :
 				undefined);
+		const item = usableGear( bound, socket );
 		return item && item.slot !== socket ?
 			{ kind: "inventory-move", source: item.slot, destination: socket, quantity: 0, activation: true } :
 			undefined;

@@ -521,6 +521,8 @@ import {
 	pickMacroSkill
 } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
+	brokenHuntGear,
+	hammerMends,
 	HUNT_BYTE_PICKUP,
 	HUNT_BYTE_PILLAR,
 	HUNT_BYTE_RANGE,
@@ -540,8 +542,7 @@ import {
 	macroUsageTimeEnded,
 	pickMacroHuntAction,
 	type HuntBerserkMode,
-	type HuntMonsterPriority,
-	wornEquipmentBroken
+	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { macroPetSkills } from "@/engine/foundation/gameplay/macro-pet-skill";
 import { partyReviveGuard, REVIVE_PAUSED } from "@/engine/foundation/gameplay/macro-party-revive";
@@ -10654,7 +10655,7 @@ native combat step's own fallback (006de280, #5170).
 					!!movement.huntRoute( { ...pose, regionId: drop.regionId, x: drop.x, y: drop.y, z: drop.z } )
 			) :
 			undefined;
-		const wornBroken = wornEquipmentBroken( bag );
+		const broken = brokenHuntGear( bag, settings.gearRefs );
 		const returnSlot = huntReturnSlot( bag, partyActiveJob( bag ) === JOB_THIEF );
 		const spiritSkill = findSpiritSkill();
 		const energyUse = macroHuntEnergyUse( now, local );
@@ -10677,9 +10678,9 @@ native combat step's own fallback (006de280, #5170).
 			mpPotionCount: countRef( mpRef ),
 			hasReturnScroll: returnSlot !== undefined,
 			hasResurrectScroll: findKindSlot( "resurrect" ) !== undefined,
-			hasRepairHammer: findKindSlot( "repair-hammer" ) !== undefined,
+			hasRepairHammer: findKindSlot( "repair-hammer" ) !== undefined && broken.some( hammerMends ),
 			hasEnergyOfLife: energyUse !== undefined,
-			equipmentBroken: wornBroken,
+			equipmentBroken: broken.length > 0,
 			usageTimeEnded,
 			spiritSkill,
 			// Ask for a fallback candidate. The actual skill pass runs before
