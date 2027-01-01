@@ -27,6 +27,10 @@ const SERVER_BURST = 75;
 const FIGHT_MS = 60000;
 const ATTACK_EVERY = 3;
 const FIGHT_LOOT_PER_SECOND = 10;
+// Forty requests a second, and how soon after them the key must work again.
+const STEP_MS = 50;
+const OVER_BUDGET_PER_STEP = 2;
+const RECOVERY_MS = 1100;
 // How soon a picked item leaves the ground for a player near the server.
 const DESPAWN_MS = 15;
 // Two clicks of a fast hand.
@@ -156,6 +160,20 @@ test("the pickup key leaves the budget the attacks beside it need", () => {
 	const { dropped, pickups } = fightOverLoot();
 	assert.equal( dropped, 0, "requests the server would have dropped" );
 	assert.ok( pickups >= FIGHT_LOOT_PER_SECOND, `the loot is still taken, not ${pickups} a second` );
+});
+
+test("a minute over the budget does not silence the pickup key after it", () => {
+	const { game, local, item } = pickupFixture();
+	let now = 0, sent = 0;
+	for ( ; now < FIGHT_MS; now += STEP_MS ) {
+		sent += OVER_BUDGET_PER_STEP;
+		game.step( now, local, sent );
+	}
+	const pickup = () => game.command( { kind: "pickup", gid: item.gid }, now, item, local );
+	assert.equal( pickup(), null, "the reserve is spent" );
+	for ( const quiet = now + RECOVERY_MS; now < quiet; now += STEP_MS ) game.step( now, local, sent );
+	assert.ok( pickup(), "the server takes requests again" );
+	game.dispose();
 });
 
 test("move, despawn, replacement and scene lifecycle retire pickup intent", () => {

@@ -55,12 +55,15 @@ export function createRepeatPress() {
 budget
 
 Called every step with the frames sent so far: what the server gave back
-since the last step, less what was sent in it.
+since the last step, less what was sent in it. The server takes nothing for a
+request it drops, so the count never goes below zero. The frames include the
+keepalives, about one a second, which the server does not count.
 ================
 		*/
 		budget( now: number, sentFrames: number ) {
 			const elapsed = Math.max( 0, now - (budgetMs ?? now) );
-			left = Math.min( BUDGET_BURST, left + elapsed * BUDGET_PER_MS ) - (sentFrames - sentBefore);
+			const refilled = Math.min( BUDGET_BURST, left + elapsed * BUDGET_PER_MS );
+			left = Math.max( 0, refilled - (sentFrames - sentBefore) );
 			budgetMs = now;
 			sentBefore = sentFrames;
 		},
