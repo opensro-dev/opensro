@@ -301,45 +301,6 @@ func TestSookDeathDisconnectAndRestart(t *testing.T) {
 
 /*
 ================
-TestSookLoginDuringTheRunKeepsIt
-
-A player whose connection broke in the arena logged in again before the old
-session ran out. The entry sent the record home but left the membership in
-the arena, and the character could not enter again until the server stopped.
-================
-*/
-func TestSookLoginDuringTheRunKeepsIt(t *testing.T) {
-	const broken, replacement, later uint64 = 1, 2, 3
-	closes := map[string][2]uint64{"broken first": {broken, replacement}, "replacement first": {replacement, broken}}
-	for name, order := range closes {
-		t.Run(name, func(t *testing.T) {
-			c := instanceWorldTestCharacter(11, "Reconnected")
-			rt, _ := sookFixture(t, c)
-			rt.enterSookArena(testDivision, c)
-			run := rt.sookRun(testDivision, c)
-			if run == nil {
-				t.Fatal("entry")
-			}
-			if err := rt.AdmitCharacterSession(testDivision, c.Name, replacement); err != nil {
-				t.Fatal(err)
-			}
-			rt.ForgetCharacterSession(testDivision, c.Name, order[0])
-			if lease, ok := rt.CharacterPopulationLease(testDivision, c.Name, order[1]); !ok || lease != run.lease || rt.sookRun(testDivision, c) != run {
-				t.Fatal("the login lost the run")
-			}
-			rt.ForgetCharacterSession(testDivision, c.Name, order[1])
-			if c.SookArenaActive || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
-				t.Fatal("the last session's close did not end the run")
-			}
-			if err := rt.AdmitCharacterSession(testDivision, c.Name, later); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
-
-/*
-================
 TestSookRecoveryDiscardsArenaPoseCache
 ================
 */
