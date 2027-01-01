@@ -84,10 +84,11 @@ const FAILURE_TEXT =
 	"adapter. Your graphics card is not answering. Close other game windows or tabs, then reload this page.";
 
 test( "a failure's text shows whole, with the advice at its end", { timeout: 30000 }, async t => {
-	const { browser, page } = await launchProbeBrowser();
+	const { browser } = await launchProbeBrowser();
 	t.after( () => browser.close() );
+	// The real page with its scripts off, so the client does not start behind it.
+	const page = await browser.newPage( { javaScriptEnabled: false } );
 	const html = (await readFile( new URL( "../../index.html", import.meta.url ), "utf8" ))
-		.replace( /<script[\s\S]*?<\/script>/g, "" )
 		.replace( "</head>", '<link rel="stylesheet" href="/src/engine/runtime/platform/loading.css"></head>' );
 	await page.route( CLIENT_NEXT_BASE_URL + "/", route => route.fulfill( { contentType: "text/html", body: html } ) );
 	await page.goto( CLIENT_NEXT_BASE_URL );
