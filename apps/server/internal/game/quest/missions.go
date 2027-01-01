@@ -12,6 +12,7 @@ their missions, and rebuilds counters from inventory and kills.
 package quest
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -283,41 +284,65 @@ tag-1 siblings must be repaired before the client's tag-keyed merge sees
 them, not deferred until the next kill. No acceptance or reward is replayed.
 A character who finished a superseded chain before its replacement existed
 is shown the replacement as done (CompletedBy); the server's own gates read
-the same rule, so nothing is persisted here.
+the same rule, so nothing is persisted here. A record this build cannot read
+leaves the snapshot, and the error names it; the saved one stays.
 ================
 */
 func (rt *Runtime) NormalizeEntryRecords(c *enterworld.Character) error {
 	creditPredecessorCompletions(c, rt.Defs)
-	for i, record := range c.ActiveQuests {
-		root, ok := rt.Defs.ByRefID(record.RefID)
-		if !ok {
+	var unreadable []error
+	kept := make([]enterworld.ActiveQuestRecord, 0, len(c.ActiveQuests))
+	for i := range c.ActiveQuests {
+		if err := rt.normalizeEntryRecord(c, i); err != nil {
+			unreadable = append(unreadable, err)
 			continue
 		}
-		def, ok := definitionAtStage(root, record.Stage)
-		if !ok {
-			return fmt.Errorf("quest %s invalid persisted stage %d", root.Codename, record.Stage)
+		kept = append(kept, c.ActiveQuests[i])
+	}
+	if len(unreadable) > 0 {
+		c.ActiveQuests = kept
+	}
+	return errors.Join(unreadable...)
+}
+
+/*
+================
+normalizeEntryRecord
+
+NormalizeEntryRecords for the record at i; an error says why this build
+cannot read its saved state.
+================
+*/
+func (rt *Runtime) normalizeEntryRecord(c *enterworld.Character, i int) error {
+	record := c.ActiveQuests[i]
+	root, ok := rt.Defs.ByRefID(record.RefID)
+	if !ok {
+		return nil
+	}
+	def, ok := definitionAtStage(root, record.Stage)
+	if !ok {
+		return fmt.Errorf("quest %s invalid persisted stage %d", root.Codename, record.Stage)
+	}
+	// Records saved before the journal carried targets gain them here, so
+	// the enter-world section already names the NPC to visit.
+	c.ActiveQuests[i], _ = withJournalTargets(c, def, c.ActiveQuests[i])
+	if def.Objective == ObjectiveParallel {
+		if err := normalizeMissionNodes(c, def, i); err != nil {
+			return err
 		}
-		// Records saved before the journal carried targets gain them here, so
-		// the enter-world section already names the NPC to visit.
-		c.ActiveQuests[i], _ = withJournalTargets(c, def, c.ActiveQuests[i])
-		if def.Objective == ObjectiveParallel {
-			if err := normalizeMissionNodes(c, def, i); err != nil {
-				return err
-			}
-		} else {
-			c.ActiveQuests[i].Contents = recaptionedMission(def, c.ActiveQuests[i].Contents)
-		}
-		// Native gather and change-item counts are never stored: the server's
-		// gather and change-item missions count the held items each time they
-		// judge or publish. The Collection Book theme count is derived the
-		// same way, so a theme finished before the quest was taken (or before
-		// the character logged out) stands complete here (claim 3.4).
-		// A saved count that lags the saved bag (a restart between the two
-		// writes, a catalog change) is re-derived here, as an inventory
-		// change would; once the drop cap is held nothing else would.
-		if refreshesOnItemChange(def) && !(def.TimeLimitSeconds > 0 && timedSecondsLeft(c.ActiveQuests[i]) == 0) {
-			c.ActiveQuests[i], _ = refreshMissions(c, def, c.ActiveQuests[i], "", 0)
-		}
+	} else {
+		c.ActiveQuests[i].Contents = recaptionedMission(def, c.ActiveQuests[i].Contents)
+	}
+	// Native gather and change-item counts are never stored: the server's
+	// gather and change-item missions count the held items each time they
+	// judge or publish. The Collection Book theme count is derived the
+	// same way, so a theme finished before the quest was taken (or before
+	// the character logged out) stands complete here (claim 3.4).
+	// A saved count that lags the saved bag (a restart between the two
+	// writes, a catalog change) is re-derived here, as an inventory
+	// change would; once the drop cap is held nothing else would.
+	if refreshesOnItemChange(def) && !(def.TimeLimitSeconds > 0 && timedSecondsLeft(c.ActiveQuests[i]) == 0) {
+		c.ActiveQuests[i], _ = refreshMissions(c, def, c.ActiveQuests[i], "", 0)
 	}
 	return nil
 }
@@ -345,7 +370,7 @@ func recaptionedMission(def *Definition, nodes []enterworld.ActiveQuestContentsN
 normalizeMissionNodes
 
 A parallel quest's saved nodes in mission order, each under its mission's
-tag; an unresolved or orphan node refuses the entry.
+tag; an unresolved or orphan node makes the record unreadable.
 ================
 */
 func normalizeMissionNodes(c *enterworld.Character, def *Definition, i int) error {

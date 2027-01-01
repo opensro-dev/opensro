@@ -74,10 +74,7 @@ func petSkillPackets(packets []Packet) (indexes []int) {
 func TestBootstrapReRaisesOnlyLiveStillResolvingPetSkillWindowsAfterTheReset(t *testing.T) {
 	deps, character, tracked, _ := petSkillFixture(true)
 	entry := &LocalPlayerEntry{StartProfile: StartProfileForRaceProfile()}
-	packets, err := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
-	if err != nil {
-		t.Fatal(err)
-	}
+	packets := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
 	windows := petSkillPackets(packets)
 	if len(windows) != 1 {
 		t.Fatalf("0x3691 packets = %d, want only the live, still-resolving pet skill", len(windows))
@@ -115,10 +112,7 @@ func TestBootstrapReRaisesOnlyLiveStillResolvingPetSkillWindowsAfterTheReset(t *
 func TestBootstrapReRaisesPetSkillWindowsWithoutASummonedPet(t *testing.T) {
 	deps, character, tracked, _ := petSkillFixture(false)
 	entry := &LocalPlayerEntry{StartProfile: StartProfileForRaceProfile()}
-	packets, err := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
-	if err != nil {
-		t.Fatal(err)
-	}
+	packets := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
 	if windows := petSkillPackets(packets); len(windows) != 1 {
 		t.Fatalf("0x3691 packets = %v, want the live window restored without its pet", windows)
 	}
@@ -128,9 +122,7 @@ func TestBootstrapReRaisesPetSkillWindowsWithoutASummonedPet(t *testing.T) {
 
 	character.PetSkillWindows = nil
 	*tracked = nil
-	if _, err := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character)); err != nil {
-		t.Fatal(err)
-	}
+	buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
 	if len(*tracked) != 0 {
 		t.Fatalf("tracked = %v, want no sweep entry for a character with no windows", *tracked)
 	}

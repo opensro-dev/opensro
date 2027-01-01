@@ -191,7 +191,7 @@ func (game *gameplayPlane) sessionClosed(session *transport.Session, cause error
 		game.gpAccrual.SessionClosed(divisionID, character.ID)
 		// A character leaving the world dead in an ordinary world saves
 		// the appointed town as its place (#4490 U20-10).
-		game.items.SettleDeadExitPlace(divisionID, character)
+		game.items.SettleDeadExitPlace(divisionID, character, session.ID)
 		// Port-only (#2675): the session's last time-online credit. The
 		// record's anchor makes this safe against an evicted duplicate
 		// session closing after its replacement: only un-credited time

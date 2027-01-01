@@ -67,6 +67,9 @@ func TestIdenticalMissionCaptionsKeepNativeTagsAcrossReload(t *testing.T) {
 	if err := rt.NormalizeEntryRecords(c); err == nil {
 		t.Fatal("ambiguous saved state silently discarded")
 	}
+	if len(c.ActiveQuests) != 0 {
+		t.Fatal("the entry still presents the unreadable record")
+	}
 }
 
 func TestMixedMissionsPreserveIndependentCountersAndEnvelope(t *testing.T) {

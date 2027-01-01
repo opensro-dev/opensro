@@ -62,12 +62,11 @@ func TestPopulationAdmissionRequiresAllocatedLifetime(t *testing.T) {
 	if _, ok := rt.CharacterPopulationLease(testDivision, c.Name, 2); ok {
 		t.Fatal("retired membership adopted replacement world")
 	}
-	if err := rt.AdmitCharacterSession(testDivision, c.Name, 3); err == nil {
-		t.Fatal("stale actor readmitted across layer lifetime")
-	}
-	rt.ForgetCharacterSession(testDivision, c.Name, 2)
 	if err := rt.AdmitCharacterSession(testDivision, c.Name, 3); err != nil {
 		t.Fatal(err)
+	}
+	if got, ok := rt.CharacterPopulationLease(testDivision, c.Name, 3); !ok || got == replacement || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+		t.Fatalf("the stale actor entered %+v, want its return point", got)
 	}
 }
 

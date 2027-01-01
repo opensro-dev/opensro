@@ -20,19 +20,14 @@ import (
 
 /*
 ================
-recoverClosedInstance
+returnForEntry
 
-Admission calls this only when the saved world has no live allocation.
-Do not repair an arbitrary missing permanent world into a silent teleport.
+Admission calls this only when the saved world cannot take the character.
+Returns false when the move was not saved.
 ================
 */
-func (rt *Runtime) recoverClosedInstance(division string, c *enterworld.Character) bool {
+func (rt *Runtime) returnForEntry(division string, c *enterworld.Character) bool {
 	if c == nil || rt.Monsters == nil {
-		return false
-	}
-	id := instance.ID(domain.CharacterWorldInstance(c))
-	definition, known := instance.Lookup(id.Definition())
-	if (c.World == nil || c.World.InstanceReturn == nil) && (!known || definition.NativeType != 1) {
 		return false
 	}
 	point := rt.appointedRebirth(division, c)

@@ -401,6 +401,8 @@ func RegisterEnterWorld(hub *transport.Hub, deps *Deps) {
 		refused := false
 		if request, err := transport.DecodeEnterWorld(payload); err == nil {
 			division := resolveBootstrapDivision(deps, request.Division)
+			// First: leaving gives up every seat the session holds.
+			leaveOtherCharacter(deps, s, division, request.CharName)
 			worldClaim, refused = hub.ClaimAccountWorld(s, division, request.CharName)
 		}
 		s.BeginSceneAdmission()
@@ -674,6 +676,22 @@ func dropSessionCharacter(deps *Deps, s *transport.Session) {
 	if bound && deps.RetireCharacterSession != nil {
 		deps.RetireCharacterSession(division, name, s.ID)
 	}
+}
+
+/*
+================
+leaveOtherCharacter
+
+A session that enters a second character leaves the first. Its close knows
+only the last one it bound, so the first would stay in the world for good.
+================
+*/
+func leaveOtherCharacter(deps *Deps, s *transport.Session, division, name string) {
+	heldDivision, heldName, bound := s.CharacterBinding()
+	if !bound || heldDivision == division && strings.EqualFold(heldName, strings.TrimSpace(name)) {
+		return
+	}
+	dropSessionCharacter(deps, s)
 }
 
 // RegisterGameReady registers the 0x3012 handler: the client announces the

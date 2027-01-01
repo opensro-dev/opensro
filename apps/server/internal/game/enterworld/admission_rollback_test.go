@@ -239,3 +239,65 @@ func TestRefusedGameReadyRetiresTheMembership(t *testing.T) {
 		t.Fatal("the refused game-ready kept the membership")
 	}
 }
+
+/*
+================
+TestEnteringASecondCharacterLeavesTheFirst
+
+One session enters a character, repeats the entry (a resumed socket) and then
+enters another one. The close knows only the last, so the first must leave the
+world at the switch.
+================
+*/
+func TestEnteringASecondCharacterLeavesTheFirst(t *testing.T) {
+	srv, err := transport.NewServer(transport.Config{CertDir: t.TempDir(), GracePeriod: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		srv.Shutdown(ctx)
+	}()
+	srv.Hub.SetHelloAuth(func([]byte) (transport.AdmissionIdentity, error) {
+		return transport.AdmissionIdentity{AccountID: "test-account", ShardID: "global-official"}, nil
+	})
+	authenticated := entryauth.NewAuthenticatedSessionFixture(t, srv.Hub)
+	first := &enterworld.Character{ID: 4, Name: "asd3", ModelCodename: "CHAR_CH_MAN_ADVENTURER"}
+	second := &enterworld.Character{ID: 5, Name: "asd4", ModelCodename: "CHAR_CH_MAN_ADVENTURER"}
+	source := enterworld.StaticCharacterSource{enterworld.DefaultDivisionID: {first, second}}
+	retired := make(chan string, 2)
+	deps := &enterworld.Deps{
+		Roster: &enterworld.Roster{}, Characters: source,
+		Items:                  enterworld.NewTextdataItems(filepath.Join(t.TempDir(), "absent")),
+		ResolveDivisionID:      enterworld.DevResolveDivisionIDFromCatalog(source),
+		AdmitCharacterSession:  func(string, string, uint64) error { return nil },
+		RetireCharacterSession: func(division, name string, session uint64) { retired <- name },
+	}
+	enterworld.RegisterEnterWorld(srv.Hub, deps)
+	conn := newFakeConn()
+	go srv.Hub.AcceptConn(conn)
+	received := func(opcode uint16, count int) func() bool {
+		return func() bool {
+			seen := 0
+			for _, f := range conn.frames() {
+				if f.Opcode == opcode {
+					seen++
+				}
+			}
+			return seen >= count
+		}
+	}
+	conn.inbound <- transport.Frame{Opcode: transport.OpHello, Payload: transport.EncodeHello(transport.Hello{AdmissionToken: []byte("test")})}
+	waitFor(t, "welcome", received(transport.OpWelcome, 1))
+	for entries, name := range []string{first.Name, first.Name, second.Name} {
+		conn.inbound <- transport.Frame{Opcode: transport.OpEnterWorld, Payload: transport.EncodeEnterWorld(authenticated.Entry("0", name))}
+		waitFor(t, "entry", received(enterworld.OpcodeObjectListFinalize, entries+1))
+	}
+	if len(retired) != 1 {
+		t.Fatalf("%d characters left the world, want the first one once", len(retired))
+	}
+	if got := <-retired; got != first.Name {
+		t.Fatalf("%s left the world, want %s", got, first.Name)
+	}
+}

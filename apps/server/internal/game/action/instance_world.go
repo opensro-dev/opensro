@@ -298,7 +298,7 @@ anchor, and every programme then refuses the character as already
 inside one (TransferCharacterToInstance answers AlreadyMember, the
 arenas never field them), with nothing ever clearing it. No transfer
 can be in flight for a character not yet admitted, and no programme
-keeps a character in the open world, so the anchor there is a leftover
+keeps a character in a permanent world, so the anchor there is a leftover
 and goes. A resumed socket keeps its live state untouched. Runs after
 the programmes' own recoveries (world_admission.go), which bring a
 record still inside a layer home through its anchor first. The caller
@@ -309,7 +309,7 @@ func (rt *Runtime) clearStrandedInstanceReturn(division string, c *enterworld.Ch
 	if c == nil || c.World == nil || c.World.InstanceReturn == nil {
 		return
 	}
-	if domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance {
+	if !permanentWorld(instance.ID(domain.CharacterWorldInstance(c))) {
 		return
 	}
 	if _, admitted := rt.characterAdmissions.Load(simulation.WorldKey(division, c.Name)); admitted {
@@ -321,6 +321,23 @@ func (rt *Runtime) clearStrandedInstanceReturn(division string, c *enterworld.Ch
 		}
 		return true
 	})
+}
+
+/*
+================
+dropOldReturn
+
+Drops the return anchor of a character who left a match, unless they entered
+another instance since: that anchor is their way out of it. Runs inside the
+character's store door.
+================
+*/
+func dropOldReturn(c *enterworld.Character) bool {
+	if c.World == nil || !permanentWorld(instance.ID(domain.CharacterWorldInstance(c))) {
+		return false
+	}
+	c.World.InstanceReturn = nil
+	return true
 }
 
 /*
