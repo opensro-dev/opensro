@@ -1,3 +1,5 @@
+import { geometryFake } from "../helpers/geometry-commands.mjs";
+import { defined } from "../helpers/defined.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -5,6 +7,7 @@ const { tableSeats } = await import( "../../src/engine/foundation/gameplay/taver
 const seats = tableSeats();
 const { createService, ticketFor } = await import( "../../src/engine/foundation/gameplay/table-service.ts" );
 const { syncService, serviceFrame } = createService();
+/** @type {NonNullable<import("../../src/engine/contracts/gameplay").ServiceState["Trip"]>} */
 const trip = {
 	Start: 10000,
 	Due: 15000,
@@ -25,12 +28,14 @@ test("patron, queued player and late spectator see the same tray in transit", ()
 	for ( const [gid, position, delay] of [ [ 12, 1, 0 ], [ 13, 2, 500 ], [ 14, 0, 1000 ] ] ) {
 		const snapshot = {
 			Trip: trip,
+			Idle: 0,
 			Now: 10000 + delay,
 			received: performance.timeOrigin + delay,
 			Position: position
 		};
 		syncService( snapshot );
 		const frame = serviceFrame( 1.5 );
+		assert.ok( frame );
 		assert.equal( frame.slot, 2 );
 		if ( first ) assert.deepEqual( frame, first );
 		first = frame;
@@ -38,7 +43,7 @@ test("patron, queued player and late spectator see the same tray in transit", ()
 			ticketFor( snapshot, gid, 1.5 )?.stage,
 			position === 1 ? "return" : position ? "queued" : undefined
 		);
-		assert.ok( serviceFrame( 3 ).lift > 0 );
+		assert.ok( defined( serviceFrame( 3 ) ).lift > 0 );
 	}
 	syncService( undefined );
 	assert.equal( serviceFrame( 3 ), undefined );
@@ -47,9 +52,10 @@ test("the waitress keeps the tray in hand when sockets are missing or one frame 
 	const { createDiningDraw } = await import( "../../src/engine/runtime/renderer/dining-draw.ts" );
 	const { tavernCrowd } = await import( "../../src/engine/foundation/gameplay/tavern-crowd.ts" );
 	const server = tavernCrowd( 1, 6 ).find( a => a.clip === "inn-service" );
+	assert.ok( server );
 	const { x, y, z, yaw, regionId } = server.pose;
 	const draw = createDiningDraw();
-	const gpu = { upload: () => ({}), updateInstances: ( _, matrix ) => matrix };
+	const gpu = geometryFake( { updateInstances: ( _, matrix ) => matrix } );
 	for ( const socket of [ null, { ...server.pose, x: x + 120 } ] ) {
 		const rows = [];
 		draw.draw( [ server ], regionId, gpu, rows, () => socket );
@@ -106,10 +112,10 @@ test("low terrain does not pull the player or other patrons under the raised flo
 		] ]
 	) {
 		const p = innPoint( x, z, 50 );
-		assert.ok( Math.abs( innSurface( p ).y - height ) < .01 );
-		assert.ok( Math.abs( innClip( p, p ).y - height ) < .01 );
+		assert.ok( Math.abs( defined( innSurface( p ) ).y - height ) < .01 );
+		assert.ok( Math.abs( defined( innClip( p, p ) ).y - height ) < .01 );
 	}
-	assert.equal( innSurface( innPoint( 47, -16, 100 ), 295 ).y, 295 );
+	assert.equal( defined( innSurface( innPoint( 47, -16, 100 ), 295 ) ).y, 295 );
 	assert.equal( innSurface( innPoint( 14, 120, 50 ) ), undefined );
 	assert.equal( innSurface( innPoint( -100, 0, 50 ) ), undefined );
 });
@@ -119,14 +125,17 @@ test("long table orders land opposite the right guest on the inner strip", async
 	try {
 		for ( let i = 22; i < 30; i++ ) {
 			const z = seats[i].z, side = i % 2 ? 1 : -1;
+			/** @type {import("../../src/engine/contracts/gameplay").WaitressKey[]} */
 			const keys = [ [ 0, -5 + side * 6.2, z + 1.7, 230, -side * Math.PI / 2 ] ];
 			syncService( {
 				Trip: { ...trip, Seat: i, Keys: keys },
+				Idle: 0,
 				Now: 10000,
 				received: performance.timeOrigin,
 				Position: 1
 			} );
 			const at = serviceFrame( 1.25 );
+			assert.ok( at );
 			assert.equal( at.room, 0 );
 			assert.equal( at.lift, 1 );
 			assert.equal( at.goal.y, 238.7 );

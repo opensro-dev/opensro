@@ -1,3 +1,5 @@
+import { radians } from "../../src/engine/foundation/math/angles.ts";
+import { defined } from "../helpers/defined.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,7 +23,7 @@ test("all dining seats have distinct reachable approaches outside furniture", ()
 		assert.ok( path.length, "route " + i );
 		for ( const target of path ) {
 			const wire = { ...target, x: Math.trunc( target.x ), z: Math.trunc( target.z ) };
-			p = innClip( p, wire );
+			p = defined( innClip( p, wire ) );
 			assert.ok( p && p.x === wire.x && p.z === wire.z, "blocked " + i );
 		}
 		assert.equal( nearestSeat( p ), i );
@@ -49,10 +51,11 @@ test("Blender table motion works on every local China and Europe player rig", t 
 			}) );
 			nodes.forEach( ( n, i ) => n.children?.forEach( j => nodes[j].parent = i ) );
 			for ( const type of [ "inn-bench", "inn-cushion" ] ) {
-				const clip = anim.withDining( { nodes, clips: [] }, type ).clips[0];
+				const clip = anim.withDining( { nodes, clips: [], images: [], primitives: [] }, type ).clips[0];
 				assert.ok( clip, file );
 				for ( const c of clip.channels ) assert.ok( c.values.every( Number.isFinite ), file );
 				const hand = clip.channels.find( c => nodes[c.node].name === "Bip01 R Hand" );
+				assert.ok( hand );
 				assert.notDeepEqual( hand.values.slice( 96, 100 ), hand.values.slice( 576, 580 ) );
 			}
 			count++;
@@ -63,10 +66,27 @@ test("Blender table motion works on every local China and Europe player rig", t 
 test("a confirmed meal plays for the seated character and clears on standing", t => {
 	if ( !existsSync( bake ) ) return t.skip( "Requires the dining bake" );
 	anim.loadDining( Uint8Array.from( readFileSync( bake ) ).buffer );
-	const p = seats[8].approach, me = { ...p, gid: 12, kind: "local-player", movementMode: 4 };
+	const p = seats[8].approach,
+		me = {
+			...p,
+			gid: 12,
+			refObjId: 1,
+			heading: 0,
+			name: "Diner",
+			kind: /** @type {const} */ ("local-player"),
+			movementMode: 4
+		};
 	const row = diners( [ me ], 12, p, 0 ).get( 12 );
 	assert.ok( row );
-	const actor = { gid: 12, pose: p };
+	const actor = {
+		gid: 12,
+		model: "diner",
+		time: 0,
+		clip: "stand",
+		loop: true,
+		scale: 1,
+		pose: { ...p, yaw: radians( 0 ) }
+	};
 	dine( 12, 6, 2 );
 	assert.ok( tableActor( actor, row, 2 ).time >= 7 );
 	dine( 12, 61001, 3 );
@@ -131,7 +151,7 @@ test("the long table blocks walking through it and all eight places connect to d
 		assert.equal( s.room, 0 );
 		assert.equal( s.z, 9.25 + 3.5 * Math.floor( (id - 22) / 2 ) );
 		assert.ok( Math.abs( s.edge - (id % 2 ? .82 : -10.82) ) < .001 );
-		assert.ok( Math.abs( innLocal( innClip( s.approach, seats[id ^ 1].approach ) ).x + 5 ) >= 5 );
+		assert.ok( Math.abs( innLocal( defined( innClip( s.approach, seats[id ^ 1].approach ) ) ).x + 5 ) >= 5 );
 		for (
 			const origin of [
 				innPoint( 14, 4.5, 230 ),

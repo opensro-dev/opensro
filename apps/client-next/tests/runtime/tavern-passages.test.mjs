@@ -1,3 +1,4 @@
+import { defined } from "../helpers/defined.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,9 +8,11 @@ const { innPoint, innClip, innLocal, passagePath, passageRoute, roomAt } = await
 );
 const { regionRelativeXZ } = await import( "../../src/engine/foundation/world/world-space.ts" );
 
+/** @returns {import("../../src/engine/contracts/navigation").GroundPickQuery} */
 function pick( p, x, z, y ) {
 	const [u, v] = regionRelativeXZ( p.regionId, innPoint( x, z, y ) );
 	return {
+		terrainDepth: null,
 		originRegion: p.regionId,
 		ray: { start: [ u - 30, y + 100, v + 60 ], delta: [ 90, -300, -180 ] }
 	};
@@ -48,19 +51,19 @@ test("the river entrance stair route clears the east column even when the walker
 
 test("clicks on each door and the stair run use the same walking legs as the world markers", () => {
 	for (
-		const [door, start, x, z] of [
+		const [door, start, x, z] of /** @type {const} */ ([
 			[ "front", innPoint( -40, 26, 230 ), 14, -3 ],
 			[ "west", innPoint( -76, -17, 230 ), -55, -17 ]
-		]
+		])
 	) {
 		let p = start;
 		for (
-			const [kind, u, v, y, room] of [
+			const [kind, u, v, y, room] of /** @type {const} */ ([
 				[ door, x, z, 230, 1 ],
 				[ "stairs", -8, -39, 245, 2 ],
 				[ "stairs", 8, -47, 285, 1 ],
 				[ door, x, z, 230, 0 ]
-			]
+			])
 		) {
 			const path = click( p, u, v, y );
 			assert.deepEqual( path, passagePath( p, kind ) );
@@ -120,7 +123,7 @@ test("short rails leave both landings open and protect both sides of the incline
 		walk( a, [ b, a ] );
 	}
 	for ( const z of [ -35, -49 ] ) {
-		const end = innLocal( innClip( innPoint( 0, -42, 265 ), innPoint( 0, z, 265 ) ) );
+		const end = innLocal( defined( innClip( innPoint( 0, -42, 265 ), innPoint( 0, z, 265 ) ) ) );
 		assert.ok( Math.abs( end.z + 42 ) <= 5.26 );
 	}
 });

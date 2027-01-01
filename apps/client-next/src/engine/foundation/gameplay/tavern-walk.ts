@@ -1,3 +1,4 @@
+import { planeKindOf } from "@/engine/foundation/world/plane";
 // The same local frame, stair landings and clearances as movement/tavern.go.
 import type { Pose } from "@/engine/contracts/gameplay";
 import type { GroundPickQuery } from "@/engine/contracts/navigation";
@@ -19,12 +20,12 @@ function inside( x: number, z: number ) {
 	return Math.abs( x ) < 55 && z > -52 && z < -3;
 }
 export function roomAt( p?: Point | null ) {
-	if ( !p || p.regionId & 0x8000 ) return 0;
+	if ( !p || planeKindOf( p.regionId ) === "cave" ) return 0;
 	const { x, z } = innLocal( p );
 	return inside( x, z ) ? (p.y >= 262.5 ? 2 : 1) : 0;
 }
 export function doorNear( p?: Point | null ) {
-	if ( !p || p.regionId & 0x8000 ) return false;
+	if ( !p || planeKindOf( p.regionId ) === "cave" ) return false;
 	return pierAt( p );
 }
 export function floorHeight( x: number, z: number, h: number ) {
@@ -34,7 +35,7 @@ export function floorHeight( x: number, z: number, h: number ) {
 // Use the same support for predicted steps, corrected spawns and interpolated
 // player models. A stale terrain sample must not pull a walker under the house.
 export function innSurface( p: Pose, referenceHeight = p.y ): Pose | undefined {
-	if ( p.regionId & 0x8000 ) return;
+	if ( planeKindOf( p.regionId ) === "cave" ) return;
 	const { x, z } = innLocal( p );
 	if ( inside( x, z ) ) return { ...p, y: floorHeight( x, z, referenceHeight ) };
 	if ( onPier( x, z ) && (z <= 32 || p.y >= 72) ) return { ...p, y: pierY( z, x ) };
@@ -72,7 +73,7 @@ function verandaFurniture( x: number, z: number ) {
 		(Math.abs( x + 5 ) < 5 && Math.abs( z - 14.5 ) < 7.5);
 }
 export function innClip( from: Pose, to: Pose ): Pose | undefined {
-	if ( (from.regionId | to.regionId) & 0x8000 ) return;
+	if ( planeKindOf( from.regionId ) === "cave" || planeKindOf( to.regionId ) === "cave" ) return;
 	const a = innLocal( from ), b = innLocal( to );
 	if (
 		Math.min( a.x, b.x ) > 246 || Math.max( a.x, b.x ) < -126 || Math.min( a.z, b.z ) > 281 ||
@@ -300,7 +301,7 @@ export function pierY( z: number, x = 14 ) {
 	return 230 - 152 * Math.max( 0, Math.min( 1, (z - 32) / 80 ) );
 }
 export function pierAt( p?: Point | null ) {
-	if ( !p || p.regionId & 0x8000 ) return false;
+	if ( !p || planeKindOf( p.regionId ) === "cave" ) return false;
 	const { x, z } = innLocal( p );
 	return onPier( x, z ) && p.y >= 72;
 }

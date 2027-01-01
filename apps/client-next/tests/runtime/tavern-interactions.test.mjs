@@ -11,16 +11,35 @@ matrix[15] = 1;
 const camera = { matrix, originRegion: 0x609c };
 const game = {
 	pose: seats[10].approach,
-	boat: 1,
+	boat: /** @type {const} */ (1),
 	localGid: 1,
-	darts: { Room: 1, People: [ { GID: 1 } ], Game: null },
+	darts: {
+		Room: 1,
+		Invite: null,
+		Mine: { Name: "Diner", Best: 0, Wins: 0, Losses: 0, Secret: false, Finished: false },
+		Solo: null,
+		Pvp: null,
+		People: [ { GID: 1, Name: "Diner" } ],
+		Game: null
+	},
 	inventory: []
 };
 function markers( seated = false, secret = false, view = camera ) {
 	return innMarkers(
 		game,
-		[ { gid: 1, kind: "player", movementMode: seated ? 4 : 0, ...game.pose }, {
+		[ {
+			gid: 1,
+			refObjId: 1,
+			heading: 0,
+			name: "Patron",
+			kind: "player",
+			movementMode: seated ? 4 : 0,
+			...game.pose
+		}, {
 			gid: 2,
+			refObjId: 1,
+			heading: 0,
+			name: "Patron",
 			kind: "player",
 			movementMode: 4,
 			...seats[11].approach
@@ -46,7 +65,16 @@ test("Seated player can call waitress and only order on their turn", () => {
 	assert.ok( !ids.includes( "gull-darts" ) && !ids.some( id => id.startsWith( "inn-seat:" ) ) );
 	const page = gid =>
 		diningPage(
-			{ ...game, waitress: { Position: gid === 1 ? 1 : 2, Trip: { GID: gid, Stage: "menu" } } },
+			{
+				...game,
+				waitress: {
+					Now: 0,
+					received: 0,
+					Idle: 0,
+					Position: gid === 1 ? 1 : 2,
+					Trip: { GID: gid, Stage: "menu", Start: 0, Due: 6000, Seat: 10, Slot: 0, Keys: [] }
+				}
+			},
 			true,
 			0
 		);
@@ -60,7 +88,14 @@ test("Every gangway offers its own ship first and names its numbered berth", asy
 		"../../src/engine/foundation/gameplay/tavern-walk.ts"
 	);
 	const berths = berthPositions();
-	const ships = berths.map( ( pose, i ) => ({ gid: i + 2, name: "Captain" + i, board: true, pose }) );
+	const ships = berths.map( ( pose, i ) => ({
+		gid: i + 2,
+		name: "Captain" + i,
+		board: true,
+		crew: [],
+		yaw: Math.PI / 4,
+		pose
+	}) );
 	assert.equal( ships.length, 10 );
 	assert.deepEqual( boardable( { ...game, pose: innPoint( -62, -17, 230 ), ships } ), [] );
 	assert.deepEqual( boardable( { ...game, pose: innPoint( 14, 15, 230 ), ships } ), [] );
@@ -98,7 +133,7 @@ test("each long bench place has an independent badge that disappears when taken"
 	const view = { ...camera, matrix: matrix.slice() };
 	view.matrix[0] = view.matrix[9] = .006;
 	const pose = seats[22].approach;
-	const me = { gid: 1, kind: "player", movementMode: 0, ...pose };
+	const me = { gid: 1, refObjId: 1, heading: 0, name: "Patron", kind: "player", movementMode: 0, ...pose };
 	const show = others => innMarkers( { ...game, pose }, [ me, ...others ], view, 1300, 800, false, 0 );
 	for ( let i = 22; i < 30; i++ ) {
 		const id = "inn-seat:" + i;

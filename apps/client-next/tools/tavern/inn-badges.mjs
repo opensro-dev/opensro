@@ -7,14 +7,11 @@ double resolution with sixteen coverage samples per texel. Store in the
 same NTX1 BGRA format as the client's uncompressed interface artwork.
 ===========================================================================
 */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { publishedAssetExistsSync } from "../../../../scripts/lib/publishedAsset.mjs";
+import { publishHarbourArt } from "../../../../scripts/build/shared/harbourArt.mjs";
 import { withGeneratedAssetsLock } from "../../../../scripts/lib/rebuildLock.mjs";
 import { imagePackGroup } from "../../../../scripts/build/assetPackOwnership.mjs";
 import { PACK_INDEX_PATH, refreshPackGroups } from "../../../../scripts/build/shared/packGroupRefresh.mjs";
-import { join } from "node:path";
-import { CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
-const output = join( CLIENT_PUBLIC_ROOT, "assets", "black-gull-badges" );
-mkdirSync( output, { recursive: true } );
 const radius = Math.hypot, a = Math.abs;
 const disk = ( x, y, r ) => x * x + y * y <= r * r;
 const ring = ( x, y, r, w ) => a( radius( x, y ) - r ) <= w / 2;
@@ -130,7 +127,7 @@ function texture( name, glyph, hot ) {
 			if ( a ) bytes.set( [ b / a, g / a, r / a, a / 16 ].map( Math.round ), 20 + 4 * (j * width + i) );
 		}
 	}
-	writeFileSync( join( output, name + (hot ? "-lit" : "") + ".texture" ), bytes );
+	publishHarbourArt( "black-gull-badges/" + name + (hot ? "-lit" : "") + ".texture", bytes );
 }
 // The HUD loads textures through the pack index, unlike the streamed meshes.
 await withGeneratedAssetsLock( "Black Gull interaction icons", async () => {
@@ -141,7 +138,7 @@ await withGeneratedAssetsLock( "Black Gull interaction icons", async () => {
 			files.push( "/assets/black-gull-badges/" + name + (hot ? "-lit" : "") + ".texture" );
 		}
 	}
-	if ( existsSync( PACK_INDEX_PATH ) ) {
+	if ( publishedAssetExistsSync( PACK_INDEX_PATH ) ) {
 		await refreshPackGroups( {
 			name: "black-gull-badges",
 			deltas: [ { groupName: imagePackGroup( files[0] ), files } ]

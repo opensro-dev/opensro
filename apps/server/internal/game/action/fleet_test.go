@@ -60,10 +60,22 @@ func TestFleetBoardSailAndDisband(t *testing.T) {
 	if len(tick()) != 0 {
 		t.Fatal("unchanged fleet resent")
 	}
+	rider.BattleUntilMs = clock.now.UnixMilli() + 1000
+	rt.HandlePortal(testDivision, rider, board)
+	if aboardShip(rider) || *rider.Gold != 1000 {
+		t.Fatal("combat boarding or fare deduction")
+	}
+	rider.BattleUntilMs = 0
 	result := rt.HandlePortal(testDivision, rider, board)
 	if rider.World.BoatCaptain != owner || rider.World.BoatDock == nil || len(result.Frames) != 2 || *rider.Gold != 900 || result.Frames[0].Opcode != passengerOpcode || len(result.Broadcast) != 1 {
 		t.Fatalf("boarding failed: %#v %d", rider.World, len(result.Frames))
 	}
+	rider.BattleUntilMs = clock.now.UnixMilli() + 1000
+	rt.HandlePortal(testDivision, rider, wire.NewWriter(9).U32(guest).U8(2).U32(returnBoat).Payload())
+	if !aboardShip(rider) {
+		t.Fatal("returned mid-combat")
+	}
+	rider.BattleUntilMs = 0
 	rt.HandlePortal(testDivision, rider, wire.NewWriter(9).U32(guest).U8(deckReport).U32(84|(224<<8)|(1<<25)).Payload())
 	hull.Z += 134
 	hull = simulation.NormalizeSpawnFrame(hull)

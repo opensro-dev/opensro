@@ -1,3 +1,4 @@
+import { radians } from "../../src/engine/foundation/math/angles.ts";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +12,9 @@ const { regionRelativeXZ } = await import( "../../src/engine/foundation/world/wo
 test("Every gangway is continuous at the shore hinge, knuckle and rocking deck", () => {
 	for ( const region of [ 0x609c, 0x609b, 0x619c ] ) {
 		for ( let frame = -1; frame < 360; frame++ ) {
-			const fleet = frame < 0 ? [] : berths.map( p => ({ ...p, yaw: Math.PI / 4, seconds: frame / 60 }) );
+			const fleet = frame < 0 ?
+				[] :
+				berths.map( p => ({ ...p, yaw: radians( Math.PI / 4 ), seconds: frame / 60 }) );
 			const matrices = gangwayTransforms( fleet, region );
 			assert.equal( matrices.length, 320 );
 			for ( const [i, point] of berths.entries() ) {

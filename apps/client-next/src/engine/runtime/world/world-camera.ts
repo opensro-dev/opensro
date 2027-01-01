@@ -1,3 +1,4 @@
+import { planeKindOf } from "@/engine/foundation/world/plane";
 import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 import { dartCamera } from "@/engine/foundation/gameplay/dart-geometry";
 /*
@@ -244,7 +245,7 @@ export function createWorldCamera( renderer: Renderer, random: PresentationRando
 		if ( inside ) distance = hallDistance( pose, yaw, pitch, distance );
 		if ( inside === 1 ) distance = clearColumns( pose, yaw, pitch, distance );
 		// Slip beneath the veranda sign and eaves as the player approaches.
-		if ( !inside && pose.y >= 220 && pose.y <= 231 && !(pose.regionId & 0x8000) ) {
+		if ( !inside && pose.y >= 220 && pose.y <= 231 && planeKindOf( pose.regionId ) === "outdoor" ) {
 			const { x, z } = innLocal( pose );
 			if ( x <= -55 && x >= -85 && Math.abs( z + 17 ) <= 7 ) {
 				// Don't back through the solid west facade when leaving the hall.

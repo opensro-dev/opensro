@@ -15,7 +15,15 @@ test("Ten berths meet their own plank, tavern and each other", () => {
 	assert.equal( berths.length, 10 );
 	for ( const [i, ship] of berths.entries() ) {
 		assert.equal( berthIndex( ship ), i );
-		const edge = captainPose( ship, { yaw: Math.PI / 4, x: 51, z: 0, facing: 0 }, 0 );
+		const edge = captainPose( ship, {
+			mode: "walk",
+			wheel: 0,
+			walking: false,
+			yaw: Math.PI / 4,
+			x: 51,
+			z: 0,
+			facing: 0
+		}, 0 );
 		const plank = landingAt( ship );
 		assert.ok( Math.hypot( ...worldDelta( edge, plank ), edge.y - plank.y ) < 1 );
 		for ( const [id, dest] of [ ...berths, undefined ].entries() ) {
@@ -59,10 +67,10 @@ test("A canceled reservation cannot steer the captain later", () => {
 	assert.equal( req[4], 0xe2 );
 	const reply = Uint8Array.of( ...req.slice( 5 ), 7 );
 	game.receive( { opcode: 0x3feb, payload: reply }, 15 );
-	assert.equal( game.take().berth, 7 );
+	assert.equal( game.take()?.berth, 7 );
 	game.command( { kind: "boat-helm" }, 20, undefined, local );
 	game.receive( { opcode: 0x3feb, payload: reply }, 30 );
-	assert.equal( game.take().berth, undefined );
+	assert.equal( game.take()?.berth, undefined );
 });
 
 test("Only canvas between the quay camera and the player obstructs the view", async () => {

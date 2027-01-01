@@ -1,3 +1,4 @@
+import { defined } from "../helpers/defined.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,8 +17,8 @@ test("Kali's seated loop keys both arms, legs and ten digits and triggers one so
 	const { nodes } = JSON.parse( bytes.subarray( 20, 20 + bytes.readUInt32LE( 12 ) ).toString() );
 	pipa.loadPipa( take );
 	const start = performance.now();
-	validateGeometry( pipa.pipaMesh );
-	const model = pipa.withPipa( { nodes, clips: [] } );
+	validateGeometry( defined( pipa.pipaMesh ) );
+	const model = pipa.withPipa( { nodes, clips: [], images: [], primitives: [] } );
 	const clip = model.clips[0];
 	assert.equal( clip.name, "kali-pipa" );
 	assert.equal( clip.duration, 12 );
@@ -28,7 +29,7 @@ test("Kali's seated loop keys both arms, legs and ten digits and triggers one so
 	}
 	for ( const part of [ 2, 3 ] ) {
 		for ( let d = 1; d <= 5; d++ ) {
-			const values = Array.from( { length: 288 }, ( _, i ) => pipa.pipaCurl( i / 24, part, d ) );
+			const values = Array.from( { length: 288 }, ( _, i ) => defined( pipa.pipaCurl( i / 24, part, d ) ) );
 			assert.ok( Math.max( ...values ) - Math.min( ...values ) > .02 );
 		}
 	}

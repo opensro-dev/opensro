@@ -11,7 +11,7 @@ import { ticketFor, menu, createService } from "@/engine/foundation/gameplay/tab
 
 export function screenPoint(
 	p: Pick<Pose, "regionId" | "x" | "y" | "z">,
-	view: WorldViewSnapshot,
+	view: Pick<WorldViewSnapshot, "matrix" | "originRegion">,
 	w: number,
 	h: number
 ) {
@@ -24,7 +24,9 @@ export function screenPoint(
 	if ( left < 12 || top < 12 || left > w - 12 || top > h - 12 ) return;
 	return [ left, top ] as const;
 }
-export function boardable( game: GameplayState ) {
+export function boardable(
+	game: Pick<GameplayState, "pose" | "boat" | "localGid" | "ships" | "darts" | "waitress" | "inventory">
+) {
 	const p = game.pose;
 	if ( !p || game.boat !== 1 || roomAt( p ) ) return [];
 	return (game.ships ?? []).flatMap( s => {
@@ -47,9 +49,9 @@ export function boardable( game: GameplayState ) {
 }
 
 export function innMarkers(
-	game: GameplayState,
+	game: Pick<GameplayState, "pose" | "boat" | "localGid" | "ships" | "darts" | "waitress" | "inventory">,
 	entities: readonly EntityState[],
-	view: WorldViewSnapshot,
+	view: Pick<WorldViewSnapshot, "matrix" | "originRegion">,
 	w: number,
 	h: number,
 	invited: boolean,
@@ -191,7 +193,11 @@ export function innMarkers(
 	return markers;
 }
 
-export function diningPage( game: GameplayState, seated: boolean, now: number ) {
+export function diningPage(
+	game: Pick<GameplayState, "pose" | "boat" | "localGid" | "ships" | "darts" | "waitress" | "inventory">,
+	seated: boolean,
+	now: number
+) {
 	const t = ticketFor( game.waitress, game.localGid, now ), stage = t?.stage;
 	const rows: { id: string; label: string; }[] = [];
 	if ( !seated ) return { prompt: "Take a free bench, traveller. Ring the bell when you're ready.", rows };

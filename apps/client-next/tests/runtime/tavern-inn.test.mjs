@@ -1,3 +1,4 @@
+import { defined } from "../helpers/defined.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -26,7 +27,7 @@ test("two dining parties in the hall and one each upstairs and outside", () => {
 			const { x, z } = innLocal( a.pose );
 			const times = Array.from(
 				{ length: 32 },
-				( _, t ) => tavernCrowd( room, t ).find( row => row.gid === a.gid ).time
+				( _, t ) => defined( tavernCrowd( room, t ).find( row => row.gid === a.gid ) ).time
 			);
 			assert.ok( times.some( t => t === 2 ) && times.some( t => t === 5 ) );
 			assert.ok( times.some( ( _, t ) => chatter( room, t, x, z ).some( ( [gid] ) => gid === a.gid ) ) );
@@ -56,7 +57,7 @@ test("native guest and waitress skeletons accept full dining and service motion"
 		const doc = JSON.parse( b.subarray( 20, 20 + b.readUInt32LE( 12 ) ).toString() );
 		const nodes = doc.nodes.map( n => ({ translation: [ 0, 0, 0 ], rotation: [ 0, 0, 0, 1 ], ...n, parent: -1 }) );
 		nodes.forEach( ( n, i ) => n.children?.forEach( j => nodes[j].parent = i ) );
-		const clip = anim.withDining( { nodes, clips: [] }, a.clip ).clips[0];
+		const clip = anim.withDining( { nodes, clips: [], images: [], primitives: [] }, a.clip ).clips[0];
 		assert.ok( clip && clip.channels.length >= 14, a.model );
 		for ( const c of clip.channels ) assert.ok( c.values.every( Number.isFinite ), a.model );
 	}

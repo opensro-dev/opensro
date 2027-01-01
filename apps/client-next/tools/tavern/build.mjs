@@ -4,17 +4,19 @@ build.mjs - author and check the riverside tavern.
 ===========================================================================
 */
 import "./inn-badges.mjs";
+import { publishHarbourArt } from "../../../../scripts/build/shared/harbourArt.mjs";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { readPublishedAssetBytesSync } from "../../../../scripts/lib/publishedAsset.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strict as assert } from "node:assert";
-import { GENERATED_ROOT, CLIENT_PUBLIC_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
+import { GENERATED_ROOT } from "../../../../scripts/lib/generatedRoot.mjs";
 import "../../tests/helpers/native-source-loader.mjs";
 
 const source = dirname( fileURLToPath( import.meta.url ) );
 const out = join( GENERATED_ROOT, "intermediate", "black-gull" );
-const asset = join( CLIENT_PUBLIC_ROOT, "assets", "black-gull.bin" );
+const asset = join( out, "black-gull.bin" );
 const godot = process.env.GODOT || "godot";
 const blender = process.env.BLENDER || "blender";
 const options = { stdio: /** @type {const} */ ("inherit"), windowsHide: true };
@@ -31,6 +33,8 @@ execFileSync( blender, [
 	out,
 	asset
 ], options );
+const resident = join( out, "resident.glb" );
+writeFileSync( resident, readPublishedAssetBytesSync( "/assets/npc/npc/npc/rocmountainquest_youngwoman1.glb" ) );
 execFileSync( blender, [
 	"-b",
 	"--factory-startup",
@@ -39,7 +43,7 @@ execFileSync( blender, [
 	"-P",
 	join( source, "kali.py" ),
 	"--",
-	join( CLIENT_PUBLIC_ROOT, "assets/npc/npc/npc/rocmountainquest_youngwoman1.glb" ),
+	resident,
 	join( dirname( asset ), "black-gull-kali-v3.bin" ),
 	join( out, "Kali.blend" )
 ], options );
@@ -84,3 +88,15 @@ for ( const suffix of [ "", "-taproom", "-loft" ] ) {
 	assert.ok( mesh.positions.length > 10000 );
 	console.log( "Verified", path );
 }
+
+for (
+	const name of [
+		"black-gull.bin",
+		"black-gull-taproom.bin",
+		"black-gull-loft.bin",
+		"black-gull-surfaces.png",
+		"black-gull-kali-v3.bin",
+		"black-gull-pipa.bin",
+		"black-gull-dining.bin"
+	]
+) publishHarbourArt( name, readFileSync( join( out, name ) ) );

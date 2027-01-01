@@ -6,6 +6,7 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
 	"testing"
+	"time"
 )
 
 // Eleven simultaneous requests must reserve ten different berths. Once
@@ -154,6 +155,70 @@ func TestMarinaMixedTraffic(t *testing.T) {
 			if len(result.Frames) != 1 || int(result.Frames[0].Payload[4]) != slot {
 				t.Fatalf("arrival %d expected berth %d, got %v", i-4, slot, result.Frames)
 			}
+		}
+	}
+}
+
+func TestMarinaLeaseCannotBeExtended(t *testing.T) {
+	c := rebirthTestCharacter(20, 100)
+	rt, clock := newTestRuntime(c, testItems())
+	p := simulation.MarinaPoint(0, false)
+	p.X += 120
+	c.World.BoatDock = c.World.Spawn
+	c.World.BoatVoyage = clock.now.UnixMilli()
+	c.World.Spawn = worldSpawnFromMission(p)
+	f := rt.fleet(testDivision)
+	f.captains = map[uint32]*enterworld.Character{enterworld.ObjectIDForCharacter(c): c}
+	ask := func() byte {
+		f.updated = clock.now.UnixMilli()
+		res := rt.requestBerth(testDivision, c, 1)
+		if len(res.Frames) != 1 {
+			t.Fatal("missing berth reply")
+		}
+		return res.Frames[0].Payload[4]
+	}
+	slot := ask()
+	clock.now = clock.now.Add(80 * time.Second)
+	if slot == 0 || ask() != slot {
+		t.Fatal("lost original claim")
+	}
+	clock.now = clock.now.Add(11 * time.Second)
+	if ask() != 0 {
+		t.Fatal("repeat extended lease")
+	}
+	clock.now = clock.now.Add(30 * time.Second)
+	if ask() == 0 {
+		t.Fatal("claim still blocked after cooldown")
+	}
+}
+
+func TestBoatResumeAfterDisconnect(t *testing.T) {
+	for _, wet := range []bool{true, false} {
+		c := rebirthTestCharacter(20, 100)
+		c.ID = 1
+		rt, clock := newTestRuntime(c, testItems())
+		rt.BoatSurface = func(simulation.Spawn) (float64, bool) { return 50, wet }
+		c.World.BoatDock = c.World.Spawn
+		c.World.BoatOwned = true
+		c.World.BoatVoyage = clock.now.UnixMilli()
+		pos := simulation.MarinaPoint(0, false)
+		c.World.Spawn = worldSpawnFromMission(pos)
+		if wet {
+			rt.holdSavedBerth(testDivision, c, clock.now.UnixMilli())
+			f := rt.fleet(testDivision)
+			if !rt.occupiedBerths(testDivision, f, 0, clock.now.UnixMilli())[0] {
+				t.Fatal("disconnected hull lost berth immediately")
+			}
+			clock.now = clock.now.Add(46 * time.Second)
+			if rt.occupiedBerths(testDivision, f, 0, clock.now.UnixMilli())[0] {
+				t.Fatal("stale disconnect hold")
+			}
+			f.reservations[0] = reservation{captain: 12345, launch: true, until: clock.now.UnixMilli() + 1000}
+			pos = simulation.MarinaPoint(0, true)
+		}
+		rt.resumeVoyage(testDivision, c)
+		if c.World.BoatDock != nil || !c.World.BoatOwned || simulation.WorldDistance2D(missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}), pos) > .01 {
+			t.Fatalf("invalid resume (wet=%v)", wet)
 		}
 	}
 }

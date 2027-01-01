@@ -1,3 +1,4 @@
+import { defined } from "../helpers/defined.mjs";
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -36,8 +37,8 @@ test("Black Gull coordinates match the minimap", () => {
 	assert.throws( () => decodeTavern( new ArrayBuffer( 12 ) ) );
 });
 test("only the two Black Gull residents get the local names and lines", () => {
-	assert.equal( tavernResident( 289601 ).name, "Barman Bram" );
-	assert.equal( tavernResident( 289602 ).name, "Courtesan Kali" );
+	assert.equal( defined( tavernResident( 289601 ) ).name, "Barman Bram" );
+	assert.equal( defined( tavernResident( 289602 ) ).name, "Courtesan Kali" );
 	assert.ok( tavernLine( "SN_TAVERN_KALI" ) );
 	assert.ok( tavernLine( "SN_TAVERN_BRAM" ) );
 	assert.equal( tavernResident( 200001 ), undefined );
@@ -65,6 +66,7 @@ test("west entry, clear aisle, kitchen and stage match the new hall", () => {
 	) {
 		const goal = innPoint( u, v, 0 );
 		const end = innClip( innPoint( x, z, 230 ), goal );
+		assert.ok( end );
 		assert.equal( end.x, goal.x );
 		assert.equal( end.z, goal.z );
 		assert.equal( end.y, height );
@@ -79,7 +81,7 @@ test("west entry, clear aisle, kitchen and stage match the new hall", () => {
 		] ]
 	) {
 		const goal = innPoint( u, v, h );
-		assert.notEqual( innClip( innPoint( x, z, h ), goal ).x, goal.x );
+		assert.notEqual( defined( innClip( innPoint( x, z, h ), goal ) ).x, goal.x );
 	}
 });
 test("Black Gull can be entered, climbed, descended and left across sector boundaries", () => {
@@ -125,7 +127,7 @@ test("both doorways connect the furnished rooms to stairs and the front door", (
 			assert.ok( path.length, JSON.stringify( { x, z, h, exit } ) );
 			for ( const goal of path ) {
 				const wire = { ...goal, x: Math.trunc( goal.x ), z: Math.trunc( goal.z ) };
-				p = innClip( p, wire );
+				p = defined( innClip( p, wire ) );
 				assert.ok( p && p.x === wire.x && p.z === wire.z, JSON.stringify( { x, z, h, exit, goal, p } ) );
 			}
 			assert.equal( roomAt( p ), exit ? 0 : h >= 262.5 ? 1 : 2 );
@@ -139,12 +141,17 @@ test("walls, stair rails and furniture stop through-clicks", () => {
 			[ -5, -15, 230 ]
 		], [ [ 0, -10, 230 ], [ -49, -10, 230 ] ] ]
 	) {
-		const blocked = innClip( innPoint( ...a ), innPoint( ...b ) );
+		const blocked = innClip( innPoint( a[0], a[1], a[2] ), innPoint( b[0], b[1], b[2] ) );
 		assert.ok( blocked );
 		assert.ok( Math.abs( innLocal( blocked ).z - b[1] ) > 1 || Math.abs( innLocal( blocked ).x - b[0] ) > 1 );
 	}
 	const p = innPoint( 4, -16, 230 );
-	const q = roomPick( p, { originRegion: p.regionId, ray: { start: [ p.x, 310, p.z ], delta: [ 0, -180, 0 ] } } );
+	const q = roomPick( p, {
+		terrainDepth: null,
+		originRegion: p.regionId,
+		ray: { start: [ p.x, 310, p.z ], delta: [ 0, -180, 0 ] }
+	} );
+	assert.ok( q );
 	assert.equal( q.y, 230 );
 });
 
@@ -152,17 +159,25 @@ test("berth and starboard walkway meet without a warp", async () => {
 	const { pierRoute, berths, landingAt, dockingCourse, parked } = await import(
 		"../../src/engine/foundation/gameplay/tavern-walk.ts"
 	);
-	const berth = berths()[0], plank = landingAt( berth );
+	const berth = berths()[0], plank = defined( landingAt( berth ) );
 	const { captainPose } = await import( "../../src/engine/foundation/gameplay/ship-deck.ts" );
-	const edge = captainPose( berth, { yaw: Math.PI / 4, x: 51, z: 0, facing: 0 }, 0 );
+	const edge = captainPose( berth, {
+		mode: "walk",
+		wheel: 0,
+		walking: false,
+		yaw: Math.PI / 4,
+		x: 51,
+		z: 0,
+		facing: 0
+	}, 0 );
 	assert.ok( Math.hypot( edge.x - plank.x, edge.z - plank.z, edge.y - plank.y ) < 1 );
 	const approach = dockingCourse( innPoint( 36, 82, 50 ) );
 	assert.ok( approach.length >= 3 );
-	assert.ok( parked( approach.at( -1 ) ) );
+	assert.ok( parked( defined( approach.at( -1 ) ) ) );
 	for ( const start of [ innPoint( -81, -17, 230 ), innPoint( -40, 26, 230 ), innPoint( 42, 12, 230 ) ] ) {
 		let at = start;
 		for ( const goal of pierRoute( start, true ) ) {
-			at = innClip( at, goal );
+			at = defined( innClip( at, goal ) );
 			assert.equal( at.x, goal.x );
 			assert.equal( at.z, goal.z );
 		}
@@ -171,13 +186,13 @@ test("berth and starboard walkway meet without a warp", async () => {
 	let p = plank;
 	for ( const out of [ false, true ] ) {
 		for ( const goal of pierRoute( p, out ) ) {
-			p = innClip( p, goal );
+			p = defined( innClip( p, goal ) );
 			assert.ok( p && Math.abs( goal.y - p.y ) < .01 );
 		}
 	}
 	assert.ok( Math.abs( innLocal( p ).z - 139.8 ) < .01 );
 	const stop = innClip( innPoint( 14, 79, 140 ), innPoint( 48, 75, 0 ) );
-	assert.ok( innLocal( stop ).x <= 21.01 );
+	assert.ok( innLocal( defined( stop ) ).x <= 21.01 );
 });
 
 test("Kali requires exactly 69 in three valid darts and a double finish", async () => {
@@ -198,7 +213,7 @@ const scene = await import( "../../src/engine/runtime/dart-scene.ts" );
 const { viewProjection } = await import( "../../src/engine/foundation/rendering/world-math.ts" );
 test("both physical boards line up with the pointer at landscape and portrait aspects", () => {
 	for ( const room of [ 0, 1 ] ) {
-		const stage = scene.beginDarts( 1, room, { close() {} }, () => {} );
+		const stage = scene.beginDarts( 1, room, { width: 1000, height: 1000, close() {} }, () => {} );
 		const region = stage.board.regionId;
 		for ( const [width, height] of [ [ 1520, 840 ], [ 410, 750 ], [ 900, 900 ] ] ) {
 			const matrix = viewProjection( scene.dartCamera( stage, region ), width / height );
@@ -217,12 +232,13 @@ test("both physical boards line up with the pointer at landscape and portrait as
 	}
 });
 test("flight starts at the grip, arcs to the scoring point and lands exactly once", () => {
+	/** @type {[number,number,number]} */
 	const start = [ -7, -6, 25 ], hit = { x: .25, y: -.5 };
 	assert.deepEqual( scene.trajectory( start, hit, 0 ), start );
 	const end = scene.trajectory( start, hit, 1 );
 	assert.deepEqual( end, [ scene.scoringRadius / 4, scene.scoringRadius / 2, -.2 ] );
 	assert.ok( scene.trajectory( start, hit, .5 )[1] > (start[1] + end[1]) / 2 );
-	const stage = scene.beginDarts( 1, 1, { close() {} }, () => {} );
+	const stage = scene.beginDarts( 1, 1, { width: 1000, height: 1000, close() {} }, () => {} );
 	let count = 0;
 	stage.shot = {
 		hit,
@@ -243,12 +259,14 @@ test("the biped extends the elbow and returns to the ready pose", async () => {
 	const nodes = [ "UpperArm", "Forearm", "Hand" ].map( ( bone, i ) => ({
 		name: "Bip01 R " + bone,
 		parent: i - 1,
+		scale: [ 1, 1, 1 ],
 		rotation: [ 0, 0, 0, 1 ],
 		translation: [ 1, 0, 0 ]
 	}) );
-	const model = withDartThrow( { nodes, clips: [] } );
+	const model = withDartThrow( { nodes, clips: [], images: [], primitives: [] } );
 	assert.equal( withDartThrow( model ), model );
 	const arm = model.clips[0].channels.find( c => c.node === 1 && c.path === "rotation" );
+	assert.ok( arm );
 	assert.ok( arm.values.every( Number.isFinite ) );
 	assert.deepEqual( arm.values.slice( 0, 4 ), arm.values.slice( -4 ) );
 	assert.notDeepEqual( arm.values.slice( 8, 12 ), arm.values.slice( 16, 20 ) );
@@ -279,13 +297,14 @@ test("Kali animates the resident's rig and garment without changing the source",
 	const glb = JSON.parse( bytes.subarray( 20, end ).toString() );
 	const nodes = glb.nodes.map( n => ({ translation: [ 0, 0, 0 ], rotation: [ 0, 0, 0, 1 ], ...n, parent: -1 }) );
 	nodes.forEach( ( n, i ) => n.children?.forEach( j => nodes[j].parent = i ) );
-	const model = { nodes, clips: [] }, result = withSilkMotion( model );
+	const model = { nodes, clips: [], images: [], primitives: [] }, result = withSilkMotion( model );
 	assert.equal( result.nodes, nodes );
 	assert.equal( model.clips.length, 0 );
-	const clip = result.clips.at( -1 );
+	const clip = defined( result.clips.at( -1 ) );
 	for ( const c of clip.channels ) assert.ok( c.values.every( Number.isFinite ) );
 	for ( const bone of [ "Bip01 L Hand", "Bip01 R Hand", "Bip01 Head" ] ) {
 		const c = clip.channels.find( c => c.path === "rotation" && nodes[c.node].name === bone );
+		assert.ok( c );
 		assert.notDeepEqual( c.values.slice( 0, 4 ), c.values.slice( 96, 100 ) );
 	}
 	function read( i ) {
@@ -301,6 +320,7 @@ test("Kali animates the resident's rig and garment without changing the source",
 	function geometry( part ) {
 		const prim = glb.meshes[part].primitives[0], att = prim.attributes;
 		return {
+			transform: new Float32Array( 16 ),
 			positions: read( att.POSITION ),
 			uvs: read( att.TEXCOORD_0 ),
 			joints: read( att.JOINTS_0 ),
@@ -335,6 +355,7 @@ test("Kali animates the resident's rig and garment without changing the source",
 			for ( const key of [ "positions", "uvs" ] ) {
 				assert.deepEqual( hd[key].slice( 0, base[key].length ), base[key] );
 			}
+			assert.ok( hd.normals && hd.weights );
 			assert.ok( hd.normals.every( Number.isFinite ) );
 			assert.ok( hd.indices.every( i => i < hd.positions.length / 3 ) );
 			for ( let i = base.weights.length; i < hd.weights.length; i += 4 ) {
@@ -351,7 +372,9 @@ test("Kali animates the resident's rig and garment without changing the source",
 					mirroredHand.mesh.indices.slice( -5400 ),
 					reverse( outfit.mesh.indices.slice( -5400 ) )
 				);
-				const open = outfit.step( 1.6 + (part === 2 ? .18 : 0) ).slice(), closed = outfit.step( 3 ).slice();
+				const handStep = defined( outfit.step );
+				assert.ok( outfit.mesh.joints );
+				const open = handStep( 1.6 + (part === 2 ? .18 : 0) ).slice(), closed = handStep( 3 ).slice();
 				const joint = outfit.mesh.joints[4 * start];
 				assert.equal( nodes[glb.skins[0].joints[joint]].name, "Bip01 " + (sign === 1 ? "L" : "R") + " Hand" );
 				const a = glb.accessors[glb.skins[0].inverseBindMatrices], b = glb.bufferViews[a.bufferView];
@@ -374,7 +397,7 @@ test("Kali animates the resident's rig and garment without changing the source",
 					if ( digit < 2 ) assert.ok( gap < .012, "thumb and index should touch the seam" );
 					assert.notDeepEqual( open.slice( tip, tip + 3 ), closed.slice( tip, tip + 3 ) );
 					for ( let k = 170; k < 215; k++ ) {
-						const pose = outfit.step( k / 100 + (part === 2 ? .18 : 0) );
+						const pose = handStep( k / 100 + (part === 2 ? .18 : 0) );
 						if ( Math.hypot( ...[ 0, 1, 2 ].map( i => pose[tip + i] - open[tip + i] ) ) > .001 ) {
 							starts.push( k );
 							break;
@@ -386,6 +409,7 @@ test("Kali animates the resident's rig and garment without changing the source",
 			if ( part === 1 || part === 3 ) {
 				const idle = kaliGarment( base, part, data, false );
 				if ( part === 1 ) assert.deepEqual( idle.mesh.indices, hd.indices );
+				assert.ok( idle.step );
 				assert.notDeepEqual( idle.step( 7 ).slice(), idle.step( 8 ) );
 			}
 			if ( outfit.step ) {
@@ -393,9 +417,11 @@ test("Kali animates the resident's rig and garment without changing the source",
 				for ( const time of [ 0, 2.1, 3.8, 5, 6.5 ] ) assert.ok( outfit.step( time ).every( Number.isFinite ) );
 			}
 			if ( part === 2 ) {
-				const basePose = outfit.step( 8 ).slice();
+				assert.ok( outfit.mesh.normals );
+				const bodyStep = defined( outfit.step );
+				const basePose = bodyStep( 8 ).slice();
 				for ( const side of [ 0, 1 ] ) {
-					const moved = outfit.step( 8, side ? [ 0, -.16 ] : [ -.16, 0 ] );
+					const moved = bodyStep( 8, side ? [ 0, -.16 ] : [ -.16, 0 ] );
 					let peak = 0;
 					for ( let i = 0; i < hd.positions.length; i += 3 ) {
 						const delta = moved[i + 1] - basePose[i + 1];
@@ -407,9 +433,9 @@ test("Kali animates the resident's rig and garment without changing the source",
 						peak = Math.max( peak, Math.abs( delta ) );
 					}
 					assert.ok( peak > .15 && peak < .161 );
-					assert.deepEqual( outfit.step( 8 ), basePose );
+					assert.deepEqual( bodyStep( 8 ), basePose );
 				}
-				const fitted = outfit.step( 0 ).slice( 0, hd.positions.length );
+				const fitted = bodyStep( 0 ).slice( 0, hd.positions.length );
 				assert.ok( fitted[285 * 3 + 2] < hd.positions[285 * 3 + 2] - .2 );
 				assert.ok( outfit.mesh.normals.every( Number.isFinite ) );
 				for ( let i = 0; i < fitted.length; i += 3 ) {
@@ -431,7 +457,7 @@ test("Kali animates the resident's rig and garment without changing the source",
 					assert.equal( idleBody[k], hd.positions[k] );
 					assert.equal( fitted[k], hd.positions[k] );
 				}
-				const left = outfit.step( 7 ).slice(), right = outfit.step( 9 ).slice();
+				const left = bodyStep( 7 ).slice(), right = bodyStep( 9 ).slice();
 				for ( const vertex of [ 68, 136, 226, 227 ] ) {
 					const k = vertex * 3;
 					assert.ok( right[k] - left[k] > .04 && right[k] - left[k] < .1 );
@@ -454,7 +480,7 @@ test("Kali animates the resident's rig and garment without changing the source",
 					assert.ok( best < .14 );
 					const heights = Array.from(
 						{ length: 211 },
-						( _, i ) => outfit.step( i / 30 )[index] - fitted[index]
+						( _, i ) => bodyStep( i / 30 )[index] - fitted[index]
 					);
 					const low = Math.min( ...heights );
 					troughs.push( heights.indexOf( low ) );
@@ -466,7 +492,7 @@ test("Kali animates the resident's rig and garment without changing the source",
 				assert.ok( troughs[1] >= 126 && troughs[1] <= 131 );
 				assert.ok( troughs[0] - troughs[1] >= 4 && troughs[0] - troughs[1] <= 7 );
 				for ( const time of [ 0, 1.3, 3.8, 4.2, 4.3, 4.47, 5.1, 7, 10 ] ) {
-					const pose = outfit.step( time );
+					const pose = bodyStep( time );
 					for ( let j = 0; j < fitted.length; j += 3 ) {
 						assert.equal( pose[j + 2], fitted[j + 2] );
 						assert.ok( Math.abs( pose[j + 1] - fitted[j + 1] ) < .15 );
@@ -480,6 +506,7 @@ test("Kali animates the resident's rig and garment without changing the source",
 		}
 	}
 	const original = g.positions.slice(), { mesh, step } = kaliGarment( g, 2 );
+	assert.ok( step && mesh.joints );
 	const first = step( 0 ).slice();
 	// Check contact in posed model space, independent of the grip target formula.
 	const { product, inverse } = await import( "../../src/engine/foundation/animation/biped-aim.ts" );

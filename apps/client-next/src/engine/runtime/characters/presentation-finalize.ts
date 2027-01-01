@@ -1,3 +1,4 @@
+import { planeKindOf } from "@/engine/foundation/world/plane";
 import { createHarbour } from "@/engine/foundation/gameplay/harbour";
 import { atOche } from "@/engine/foundation/gameplay/dart-geometry";
 /*
@@ -681,7 +682,7 @@ export function publishCharacters(
 	}
 	syncService( gameplay?.waitress );
 	const visitor = gameplay?.boat && gameplay.pose;
-	const inn = visitor && !(visitor.regionId & 0x8000) ? innLocal( visitor ) : null;
+	const inn = visitor && planeKindOf( visitor.regionId ) === "outdoor" ? innLocal( visitor ) : null;
 	renderer.setBoat?.( fleet, inn && visitor && Math.hypot( inn.x, inn.z ) < 2800 ? roomAt( visitor ) : -1 );
 	const presentedActors: CharacterActor[] = [], wanted: string[] = [];
 	const companionsBlind = blindHeld && renderer.vHidesCompanions?.() === true;

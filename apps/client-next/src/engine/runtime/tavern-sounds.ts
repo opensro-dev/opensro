@@ -1,3 +1,4 @@
+import { planeKindOf } from "@/engine/foundation/world/plane";
 import { harbour } from "./harbour";
 // Port-only, custom. Share the game's effects and environment mixer, including mute and capture.
 import type { SoundEvent } from "@/engine/contracts/audio";
@@ -15,11 +16,11 @@ export function createTavernSounds() {
 	return function step(
 		now: number,
 		pose: Pose | null | undefined,
-		scene: DartsScene | undefined,
+		scene: Pick<DartsScene, "shot"> | undefined,
 		performanceStart: number,
 		play: ( event: SoundEvent ) => void
 	) {
-		if ( !pose || pose.regionId & 0x8000 ) {
+		if ( !pose || planeKindOf( pose.regionId ) === "cave" ) {
 			last = undefined;
 			nextWater = nextTable = nextGull = 0;
 			return;
