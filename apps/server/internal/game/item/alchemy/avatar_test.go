@@ -210,12 +210,13 @@ func TestLoadCatalogLoadsV188AvatarOptions(t *testing.T) {
 			t.Fatal(err)
 		}
 		if entry.Name() == "magicoption.txt" {
-			dup := "\n" + strings.Join([]string{
+			// The shipped tables end a row with CR LF.
+			dup := "\r\n" + strings.Join([]string{
 				"1", "373", "MATTR_AVATAR_LUCK", "+", "1", "1.0", "0", "1819632481",
 				"1", "1", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1819632481",
 				"0", "0", "0", "0", "0", "avatar_mail", "1", "xxx", "0", "xxx", "0", "xxx", "0", "xxx", "0",
 				"xxx", "0", "xxx", "0", "xxx", "0", "xxx", "0", "xxx", "0",
-			}, "\t") + "\n"
+			}, "\t") + "\r\n"
 			if len(data) >= 2 && data[0] == 0xff && data[1] == 0xfe {
 				for _, r := range dup {
 					data = append(data, byte(r), byte(r>>8))
