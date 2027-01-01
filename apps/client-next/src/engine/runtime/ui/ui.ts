@@ -357,7 +357,8 @@ import { styriaConversationChoices } from "@/engine/foundation/ui/styria";
 import { EVENT_CALENDAR_HEIGHT, EVENT_CALENDAR_WIDTH, eventCalendarView } from "./hud/event-calendar-view";
 import { createNoteList, drawChangelog } from "./hud/changelog-view";
 import { experimentalListItems, experimentalListRange } from "@/engine/foundation/ui/experimental-list";
-import { browserDisplayClass } from "@/engine/foundation/ui/experimental-options";
+import { browserDisplayClass, phoneDisplay } from "@/engine/foundation/ui/experimental-options";
+import { createWarmArt } from "@/engine/foundation/ui/warm-art";
 import {
 	PET_TRAINING_OP,
 	petStateAsk,
@@ -1654,11 +1655,11 @@ export function createUi( ports: UiPorts ) {
 	let academyName = "", academyGrade = 5, academyKind = 2, academyCombo = 0;
 	let academyFilter = { name: "", grade: 5, kind: 2 };
 	const compactHud = createCompactHud();
-	// Read once, as the renderer does for the phone display class: the primary
-	// pointer's coarseness does not change while the interface lives. The
-	// compact HUD is the touch layout; a fine pointer keeps the native HUD at
-	// any window size (the underbar is scaled to fit instead).
-	const displayClass = browserDisplayClass();
+	// Read once: the primary pointer's coarseness does not change while the
+	// interface lives. The compact HUD is the touch layout; a fine pointer
+	// keeps the native HUD at any window size (its underbar scales to fit).
+	const displayClass = browserDisplayClass(), onPhone = phoneDisplay( displayClass );
+	const warmArt = createWarmArt( onPhone );
 	const chatScroll = createMessageScroll( "chat-scroll" );
 	const stallChatScroll = createMessageScroll( "stall-chat-scroll" ),
 		stallMemberScroll = createMessageScroll( "stall-member-scroll", "head" );
@@ -1931,11 +1932,9 @@ export function createUi( ports: UiPorts ) {
 
 	The texture demand finalize appends after the minimap tiles: the
 	prewarm catalogues, the window warm-up set, the world map's art and
-	every held item's icon. It is a function of a few identities and
-	flags, and resources.step never re-reads an unchanged frozen demand,
-	so the tail is built once and handed back frozen until an input
-	moves; before, every assembly rebuilt the icon paths of every held
-	item to learn nothing had changed. The inventories are gameplay
+	every held item's icon. resources.step never re-reads an unchanged
+	frozen demand, so the tail is built once and handed back frozen until
+	an input moves. The inventories are gameplay
 	records the presentation keeps identical while their contents stand
 	(keepUnchanged), so identity is the content test. The stamp is the
 	contract: an input read here without a stamp field would serve
@@ -1995,7 +1994,7 @@ export function createUi( ports: UiPorts ) {
 				if ( path ) tail.push( path );
 			}
 		}
-		Object.freeze( tail );
+		const warm = Object.freeze( warmArt( tail ) );
 		demandStamp = {
 			phase,
 			panel,
@@ -2011,8 +2010,8 @@ export function createUi( ports: UiPorts ) {
 			storageItems: game?.storage?.items,
 			cosRecords: game?.cosRecords
 		};
-		demandCache = tail;
-		return tail;
+		demandCache = warm;
+		return warm;
 	}
 	let servers: readonly ServerRecord[] = [],
 		roster: readonly CharacterRecord[] = [],
@@ -7338,8 +7337,8 @@ export function createUi( ports: UiPorts ) {
 		*/
 		entryReady() {
 			const main = hud.data(), guide = guideResources.data();
-			return !!main && !!guide && resources.residentAll( main.warmPaths ) &&
-				resources.residentAll( guide.warmPaths ) && !!minimapEntry && resources.residentAll( minimapEntry );
+			const lists = main && guide && minimapEntry && [ main.warmPaths, guide.warmPaths, minimapEntry ];
+			return !!lists && lists.every( paths => resources.residentAll( warmArt( paths ) ) );
 		},
 		/*
 		================
@@ -15815,6 +15814,7 @@ Only the original modal policy retires controls outside the question.
 				inWorld: phase === "world",
 				dead: !!game?.vitals.find( v => v.gid === game.localGid )?.deathState,
 				leaving: leaveRequested,
+				phone: onPhone,
 				nextVariant: experimental.state().saved.safeLoadingScreen ? 1 : nextLoadingVariant
 			} ) );
 			// The minimap shows with the world (native draws the region's minimap on
