@@ -543,6 +543,25 @@ func (r *Registry) Snapshot(divisionID, characterName string) []Effect {
 
 /*
 ================
+VisitRows
+
+Hands read the owner's rows as they stand, without a copy, for a caller that
+compares them against what it already holds. The rows are the registry's own
+and the registry is locked while read runs: read changes nothing, keeps
+nothing and calls no registry method.
+================
+*/
+func (r *Registry) VisitRows(divisionID, characterName string, read func(rows []Effect)) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	read(r.byOwner[r.foldedKeyLocked(divisionID, characterName)])
+}
+
+/*
+================
 InstanceRunning
 
 Whether one application of a skill is still on the owner and not asked to

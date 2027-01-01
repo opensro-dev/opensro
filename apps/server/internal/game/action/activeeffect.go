@@ -679,22 +679,16 @@ func (rt *Runtime) spawnEntrySkillsAt(divisionID, characterName string, nowMs in
 	if rt == nil || rt.deps == nil || rt.effects == nil || rt.deps.SkillData() == nil {
 		return nil
 	}
+	key := entrySpawnOwner{divisionID: divisionID, characterName: characterName}
+	rt.entrySpawnMu.Lock()
+	defer rt.entrySpawnMu.Unlock()
+	if cached := rt.entrySpawnCache[key]; cached != nil && rt.entrySpawnStands(key, cached, nowMs) {
+		return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, cached.out)
+	}
 	rows := rt.effects.Snapshot(divisionID, characterName)
 	if len(rows) == 0 {
 		out, _, _ := rt.projectEntrySkills(rows, nowMs)
 		return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, out)
-	}
-	key := entrySpawnOwner{divisionID: divisionID, characterName: characterName}
-	rt.entrySpawnMu.Lock()
-	defer rt.entrySpawnMu.Unlock()
-	if cached, ok := rt.entrySpawnCache[key]; ok && cached != nil && nowMs >= cached.builtAtMs &&
-		entrySpawnSourceUnchanged(rows, cached, nowMs) {
-		for i, row := range cached.out {
-			if row.Remaining != nil {
-				*row.Remaining = rows[cached.sourceIndex[i]].RemainingMs(nowMs)
-			}
-		}
-		return rt.withPetrifySpawnSkill(divisionID, characterName, nowMs, cached.out)
 	}
 	out, sourceIndex, live := rt.projectEntrySkills(rows, nowMs)
 	if rt.entrySpawnCache == nil {
@@ -718,6 +712,36 @@ func (rt *Runtime) spawnEntrySkillsAt(divisionID, characterName string, nowMs in
 
 /*
 ================
+entrySpawnStands
+
+Whether the owner's cached projection still holds; its remaining times are
+brought to the new instant. The registry's rows are read in place: an aura
+writes every member's rows each tick, which retires their view, so asking
+Snapshot here copied all of them to find that nothing the projection reads
+had changed (3.4% of all the live GameWorld allocated, 2027-01-01).
+================
+*/
+func (rt *Runtime) entrySpawnStands(key entrySpawnOwner, cached *entrySpawnProjection, nowMs int64) bool {
+	if nowMs < cached.builtAtMs {
+		return false
+	}
+	stands := false
+	rt.effects.VisitRows(key.divisionID, key.characterName, func(rows []statuseffect.Effect) {
+		stands = entrySpawnSourceUnchanged(rows, cached, nowMs)
+		if !stands {
+			return
+		}
+		for i := range cached.out {
+			if remaining := cached.out[i].Remaining; remaining != nil {
+				*remaining = rows[cached.sourceIndex[i]].RemainingMs(nowMs)
+			}
+		}
+	})
+	return stands
+}
+
+/*
+================
 entrySpawnSourceUnchanged
 
 Whether a registry view still projects exactly what the cached
@@ -730,8 +754,8 @@ func entrySpawnSourceUnchanged(rows []statuseffect.Effect, cached *entrySpawnPro
 	if len(rows) != len(cached.source) {
 		return false
 	}
-	for i, row := range rows {
-		was := cached.source[i]
+	for i := range rows {
+		row, was := &rows[i], &cached.source[i]
 		if row.SkillID != was.SkillID || row.Phase != was.Phase || row.StopRequested != was.StopRequested ||
 			row.LinkToken != was.LinkToken || row.SourceTargetGID != was.SourceTargetGID ||
 			row.InstanceToken != was.InstanceToken || row.Expired(nowMs) == cached.live[i] {
