@@ -268,18 +268,18 @@ test("a stored notify list reads back sanitized", () => {
 	assert.deepEqual( uniqueNotifySettings( null ), emptyUniqueNotify() );
 	assert.deepEqual( uniqueNotifySettings( "junk" ), emptyUniqueNotify() );
 	assert.deepEqual(
-		uniqueNotifySettings( { refs: [ 3, 1.9, 3, -2, "4", 2 ], deathsToo: true, browser: 1 } ),
-		{ refs: [ 1, 2, 3 ], spawns: true, deathsToo: true, browser: false }
+		uniqueNotifySettings( { refs: [ 3, 1.9, 3, -2, "4", 2 ], deathsToo: true, sound: false, browser: 1 } ),
+		{ refs: [ 1, 2, 3 ], spawns: true, deathsToo: true, sound: false, browser: false }
 	);
 	assert.deepEqual(
 		uniqueNotifyBook( {
-			Ann: { refs: [ 5 ], spawns: true, deathsToo: true, browser: true },
+			Ann: { refs: [ 5 ], spawns: true, deathsToo: true, sound: false, browser: true },
 			"": { refs: [ 1 ] },
 			Bo: null
 		} ),
 		{
-			Ann: { refs: [ 5 ], spawns: true, deathsToo: true, browser: true },
-			Bo: { refs: [], spawns: true, deathsToo: false, browser: false }
+			Ann: { refs: [ 5 ], spawns: true, deathsToo: true, sound: false, browser: true },
+			Bo: { refs: [], spawns: true, deathsToo: false, sound: false, browser: false }
 		}
 	);
 	assert.deepEqual( uniqueNotifyBook( [] ), {} );
@@ -298,52 +298,70 @@ test("two tabs saving notify lists keep each other's characters", () => {
 		stored = JSON.stringify( uniqueNotifySavedBook( JSON.parse( stored ), character, value ) );
 	};
 	// The game tab loaded an empty book; the website saves Bo first.
-	save( "Bo", { refs: [ 7 ], spawns: true, deathsToo: true, browser: true } );
+	save( "Bo", { refs: [ 7 ], spawns: true, deathsToo: true, sound: false, browser: true } );
 	// The game now saves Ann from its stale load: Bo's entry survives.
-	save( "Ann", { refs: [ TIGER_GIRL ], spawns: true, deathsToo: false, browser: false } );
+	save( "Ann", { refs: [ TIGER_GIRL ], spawns: true, deathsToo: false, sound: false, browser: false } );
 	// The website re-saving Bo keeps Ann, and its newer list lands.
-	save( "Bo", { refs: [ 7, 9 ], spawns: true, deathsToo: true, browser: true } );
+	save( "Bo", { refs: [ 7, 9 ], spawns: true, deathsToo: true, sound: false, browser: true } );
 	// The book the game re-reads (a storage event, a save) shows both.
 	assert.deepEqual( uniqueNotifyBook( JSON.parse( stored ) ), {
-		Ann: { refs: [ TIGER_GIRL ], spawns: true, deathsToo: false, browser: false },
-		Bo: { refs: [ 7, 9 ], spawns: true, deathsToo: true, browser: true }
+		Ann: { refs: [ TIGER_GIRL ], spawns: true, deathsToo: false, sound: false, browser: false },
+		Bo: { refs: [ 7, 9 ], spawns: true, deathsToo: true, sound: false, browser: true }
 	} );
 });
 
 test("a save against a corrupt or nameless store keeps what is readable", () => {
 	assert.deepEqual(
-		uniqueNotifySavedBook( "junk", "Ann", { refs: [ 1 ], spawns: true, deathsToo: false, browser: false } ),
-		{ Ann: { refs: [ 1 ], spawns: true, deathsToo: false, browser: false } }
-	);
-	assert.deepEqual(
-		uniqueNotifySavedBook( { Bo: { refs: [ 7 ], spawns: true, deathsToo: true, browser: true } }, "", {
+		uniqueNotifySavedBook( "junk", "Ann", {
 			refs: [ 1 ],
 			spawns: true,
 			deathsToo: false,
+			sound: false,
 			browser: false
 		} ),
-		{ Bo: { refs: [ 7 ], spawns: true, deathsToo: true, browser: true } }
+		{ Ann: { refs: [ 1 ], spawns: true, deathsToo: false, sound: false, browser: false } }
+	);
+	assert.deepEqual(
+		uniqueNotifySavedBook(
+			{ Bo: { refs: [ 7 ], spawns: true, deathsToo: true, sound: false, browser: true } },
+			"",
+			{
+				refs: [ 1 ],
+				spawns: true,
+				deathsToo: false,
+				sound: false,
+				browser: false
+			}
+		),
+		{ Bo: { refs: [ 7 ], spawns: true, deathsToo: true, sound: false, browser: true } }
 	);
 });
 
 test("the window edits a draft and saves it once", () => {
 	const hud = createUniqueStatusHud( {
-		Ann: { refs: [ TIGER_GIRL ], spawns: true, deathsToo: false, browser: false }
+		Ann: { refs: [ TIGER_GIRL ], spawns: true, deathsToo: false, sound: false, browser: false }
 	} );
 	hud.attach( "Ann" );
-	assert.deepEqual( hud.draft(), { refs: [ TIGER_GIRL ], spawns: true, deathsToo: false, browser: false } );
+	assert.deepEqual( hud.draft(), {
+		refs: [ TIGER_GIRL ],
+		spawns: true,
+		deathsToo: false,
+		sound: false,
+		browser: false
+	} );
 	assert.equal( hud.dirty(), false );
-	assert.deepEqual( hud.click( "unique-status-save" ), { save: null, askPermission: false } );
+	assert.deepEqual( hud.click( "unique-status-save" ), { save: null, playSound: false, askPermission: false } );
 
 	hud.click( `unique-status-mark:${URUCHI}` );
 	hud.click( "unique-status-deaths" );
 	assert.equal( hud.dirty(), true );
 	assert.deepEqual( hud.click( "unique-status-save" ), {
-		save: { refs: [ TIGER_GIRL, URUCHI ], spawns: true, deathsToo: true, browser: false },
+		save: { refs: [ TIGER_GIRL, URUCHI ], spawns: true, deathsToo: true, sound: false, browser: false },
+		playSound: false,
 		askPermission: false
 	} );
 	assert.equal( hud.dirty(), false );
-	assert.deepEqual( hud.click( "unique-status-save" ), { save: null, askPermission: false } );
+	assert.deepEqual( hud.click( "unique-status-save" ), { save: null, playSound: false, askPermission: false } );
 
 	// A different character re-reads the book and drops unsaved edits.
 	hud.click( `unique-status-mark:${ISYUTARU}` );
@@ -366,10 +384,10 @@ test("a book getter is read when a character attaches, not when the window is bu
 		return book;
 	} );
 	assert.equal( reads, 0 );
-	book = { Ann: { refs: [ URUCHI ], spawns: true, deathsToo: true, browser: false } };
+	book = { Ann: { refs: [ URUCHI ], spawns: true, deathsToo: true, sound: false, browser: false } };
 	hud.attach( "Ann" );
 	assert.equal( reads, 1 );
-	assert.deepEqual( hud.draft(), { refs: [ URUCHI ], spawns: true, deathsToo: true, browser: false } );
+	assert.deepEqual( hud.draft(), { refs: [ URUCHI ], spawns: true, deathsToo: true, sound: false, browser: false } );
 });
 
 test("clicks route to the window's own ids and nothing else's", () => {
@@ -377,12 +395,13 @@ test("clicks route to the window's own ids and nothing else's", () => {
 	hud.attach( "Ann" );
 	assert.equal( hud.click( "unique-rank-close" ), null );
 	assert.equal( hud.click( "unique-status" ), null );
-	assert.deepEqual( hud.click( "unique-status-tab:dead" ), { save: null, askPermission: false } );
+	assert.deepEqual( hud.click( "unique-status-tab:dead" ), { save: null, playSound: false, askPermission: false } );
 	assert.equal( hud.state().tab, "dead" );
 	// Browser notifications ask permission only on Save, and only then.
 	hud.click( "unique-status-browser" );
 	assert.deepEqual( hud.click( "unique-status-save" ), {
-		save: { refs: [], spawns: true, deathsToo: false, browser: true },
+		save: { refs: [], spawns: true, deathsToo: false, sound: false, browser: true },
+		playSound: false,
 		askPermission: true
 	} );
 });
@@ -464,7 +483,8 @@ test("appearances off silences spawns but not deaths (#3923)", () => {
 	hud.click( "unique-status-deaths" );
 	hud.click( "unique-status-spawns" );
 	assert.deepEqual( hud.click( "unique-status-save" ), {
-		save: { refs: [ TIGER_GIRL ], spawns: false, deathsToo: true, browser: false },
+		save: { refs: [ TIGER_GIRL ], spawns: false, deathsToo: true, sound: false, browser: false },
+		playSound: false,
 		askPermission: false
 	} );
 	const base = { serverNowMs: 1, rows: [ DEAD_A ], revision: 1 };
@@ -542,12 +562,12 @@ test("Save asks again until the browser has allowed the alerts", () => {
 		hud.click( "unique-status-browser" );
 		assert.equal( defined( hud.click( "unique-status-save" ) ).askPermission, true );
 		// The player closed the question: the same list saved again asks again.
-		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, askPermission: true } );
+		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, playSound: false, askPermission: true } );
 		// Blocked or allowed is an answer; an unchanged list asks nothing.
 		FakeNotification.permission = "denied";
-		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, askPermission: false } );
+		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, playSound: false, askPermission: false } );
 		FakeNotification.permission = "granted";
-		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, askPermission: false } );
+		assert.deepEqual( hud.click( "unique-status-save" ), { save: null, playSound: false, askPermission: false } );
 		// A later edit of an allowed list is no new question.
 		hud.click( `unique-status-mark:${URUCHI}` );
 		assert.equal( defined( hud.click( "unique-status-save" ) ).askPermission, false );
@@ -576,7 +596,7 @@ const VIEW_BASE = {
 	feed: { serverNowMs: 1_700_000_300_000, rows: [ ALIVE_A, DEAD_C ], revision: 1 },
 	tab: "all",
 	firstRow: 0,
-	draft: { refs: [], spawns: true, deathsToo: false, browser: false },
+	draft: { refs: [], spawns: true, deathsToo: false, sound: false, browser: false },
 	dirty: false,
 	notice: "granted",
 	hover: null,
@@ -657,16 +677,16 @@ test("the view shapes the four tabs and both row states", () => {
 	const notify = uniqueStatusView( {
 		...VIEW_BASE,
 		tab: "notify",
-		draft: { refs: [ ISYUTARU ], spawns: true, deathsToo: false, browser: false }
+		draft: { refs: [ ISYUTARU ], spawns: true, deathsToo: false, sound: false, browser: false }
 	}, statusCopy );
 	assert.ok( viewTexts( notify ).includes( "Isyutaru" ) );
 	assert.ok( !viewTexts( notify ).includes( "Tiger Girl" ) );
 
 	// The marks are checkboxes: on for the marked, off for the rest, and
-	// the two toggles ride along; Save waits for an unsaved change.
+	// the toggles ride along; Save waits for an unsaved change.
 	const marked = uniqueStatusView( {
 		...VIEW_BASE,
-		draft: { refs: [ ISYUTARU ], spawns: true, deathsToo: true, browser: false },
+		draft: { refs: [ ISYUTARU ], spawns: true, deathsToo: true, sound: false, browser: false },
 		dirty: true
 	}, statusCopy );
 	assert.deepEqual(
@@ -676,6 +696,7 @@ test("the view shapes the four tabs and both row states", () => {
 			[ "unique-status-mark:2002", true ],
 			[ "unique-status-spawns", true ],
 			[ "unique-status-deaths", true ],
+			[ "unique-status-sound", false ],
 			[ "unique-status-browser", false ]
 		]
 	);
@@ -689,7 +710,7 @@ test("the view shapes the four tabs and both row states", () => {
 });
 
 test("the browser toggle says why no notice can arrive", () => {
-	const draft = { refs: [], spawns: true, deathsToo: false, browser: true };
+	const draft = { refs: [], spawns: true, deathsToo: false, sound: false, browser: true };
 	const shown = ( extra ) => {
 		const view = uniqueStatusView( { ...VIEW_BASE, draft, ...extra }, statusCopy );
 		const label = viewTexts( view ).find( text => text.startsWith( "Browser notifications" ) );
@@ -790,7 +811,13 @@ test("the production UI draws the window, edits and saves the notify list", t =>
 	assert.deepEqual( saved, [] );
 	f.ui.event( { kind: "activate", id: "unique-status-save" } );
 	settle( 1 );
-	assert.deepEqual( saved, [ [ "Player", { refs: [ 2002 ], spawns: true, deathsToo: false, browser: false } ] ] );
+	assert.deepEqual( saved, [ [ "Player", {
+		refs: [ 2002 ],
+		spawns: true,
+		deathsToo: false,
+		sound: false,
+		browser: false
+	} ] ] );
 
 	f.ui.event( { kind: "activate", id: "close-window:Unique Status" } );
 	settle( 2 );
@@ -804,6 +831,44 @@ test("the production UI draws the window, edits and saves the notify list", t =>
 	f.ui.event( { kind: "key", code: "Escape" } );
 	settle( 2 );
 	assert.ok( !f.hasText( "Tiger Girl" ) );
+});
+
+test("the alert sound is off by default and heard on Save and on a marked flip", t => {
+	const { f } = statusFixture( true );
+	t.after( () => f.dispose() );
+	let now = 0;
+	// The sounds the next steps played.
+	const heard = ( steps = 2 ) => {
+		const before = f.sounds.length;
+		for ( let i = 0; i < steps; i++ ) f.ui.step( f.state, now += 100 );
+		return f.sounds.slice( before );
+	};
+	const feed = ( rows, revision ) =>
+		Object.assign( f.state.gameplay, { uniqueStatus: { serverNowMs: 1_700_000_300_000, rows, revision } } );
+	const press = ( id ) => f.ui.event( { kind: "activate", id } );
+	heard( 12 );
+	feed( [ DEAD_A, DEAD_B ], 1 );
+	heard();
+	press( `unique-status-mark:${TIGER_GIRL}` );
+	press( "unique-status-save" );
+	feed( [ ALIVE_A, DEAD_B ], 2 );
+	assert.deepEqual( heard(), [] );
+
+	// Save plays it once, so the player knows what to listen for.
+	feed( [ DEAD_A, DEAD_B ], 3 );
+	heard();
+	const before = f.sounds.length;
+	press( "unique-status-sound" );
+	assert.equal( f.sounds.length, before );
+	press( "unique-status-save" );
+	press( "unique-status-save" );
+	assert.deepEqual( f.sounds.slice( before ), [ "quest" ] );
+
+	// Only a marked unique is heard, and once per appearance.
+	feed( [ DEAD_A, ALIVE_B ], 4 );
+	assert.deepEqual( heard(), [] );
+	feed( [ ALIVE_A, ALIVE_B ], 5 );
+	assert.deepEqual( heard( 5 ), [ "quest" ] );
 });
 
 test("the production UI draws no window while the Experimental row is off", t => {

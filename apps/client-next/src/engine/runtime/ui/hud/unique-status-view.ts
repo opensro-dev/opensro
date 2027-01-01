@@ -9,7 +9,7 @@ notify draft - into a flat list of draw operations; the renderer
 (ui.ts) paints them with its ordinary primitives between beginWindow
 and endWindow and owns nothing else of the window. The window is the
 "Unique Status" panel; every other action id is one ui.ts already
-dispatches (unique-status-tab:/-mark:/-spawns/-deaths/-browser/-save/-scroll).
+dispatches (unique-status-tab:/-mark:/-spawns/-deaths/-sound/-browser/-save/-scroll).
 
 Row text is shaped here from the server's clock, run forward by the
 caller: the Died column reads "HH:MM (x min ago)" beside the killer,
@@ -48,8 +48,8 @@ const HEAD_TOP = 78;
 const LIST_TOP = 98;
 const LIST_HEIGHT = UNIQUE_STATUS_PAGE_ROWS * ROW_PITCH;
 const TOGGLES_TOP = LIST_TOP + LIST_HEIGHT + 12;
-// Three toggle rows under the list, each a pitch apart.
-const TOGGLE_ROWS = 3;
+// Four toggle rows under the list, each a pitch apart.
+const TOGGLE_ROWS = 4;
 const TOGGLE_PITCH = 22;
 // Room for the browser toggle's longest line.
 const TOGGLE_TEXT_WIDTH = UNIQUE_STATUS_WIDTH - 54;
@@ -278,6 +278,7 @@ export function uniqueStatusView(
 	const toggles = [
 		[ "unique-status-spawns", "UIIT_PORT_UNIQUE_STATUS_SPAWNS", input.draft.spawns ],
 		[ "unique-status-deaths", "UIIT_PORT_UNIQUE_STATUS_DEATHS", input.draft.deathsToo ],
+		[ "unique-status-sound", "UIIT_PORT_UNIQUE_STATUS_SOUND", input.draft.sound ],
 		[ "unique-status-browser", browserKey, input.draft.browser ]
 	] as const;
 	toggles.forEach( ( [id, key, on], i ) => {
