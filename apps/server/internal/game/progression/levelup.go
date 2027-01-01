@@ -621,12 +621,15 @@ func (rt *Runtime) commitExperience(
 	}
 	spMinted := int64(0)
 	heldSP := coercePoints(character.SkillPoints)
-	next := character.Snapshot()
 	expDelta = clampExpDelta(expDelta)
 	skillExpDelta = clampSkillExpDelta(skillExpDelta)
 	if expDelta == 0 && skillExpDelta == 0 {
 		return nil, false, 0
 	}
+	// The candidate's stats read worn and avatar items and the summoned pets,
+	// whose records sit in the bag row of their scroll. The plain bag rows
+	// stay out of the copy: every kill comes through here.
+	next := character.SnapshotCast()
 
 	// The curve is authority DATA (leveldata column 1); no table means
 	// no grant, never "level free" (the leveldata.go posture).
