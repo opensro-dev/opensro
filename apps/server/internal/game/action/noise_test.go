@@ -34,6 +34,8 @@ const (
 	// everyEffectEvent raises every event bit an action can retire
 	// effects on, the casts of the Bard's own attacks included.
 	everyEffectEvent = 0xff
+	// absentSkill is a skill id no fixture player holds.
+	absentSkill = 1
 )
 
 /*
@@ -285,5 +287,38 @@ func TestNoiseDoesNotBlockMonsterAreaSplash(t *testing.T) {
 	}
 	if f.c.ActiveCOS.CurrentHP >= petBefore {
 		t.Fatalf("Noise-protected companion HP %d, want below %d", f.c.ActiveCOS.CurrentHP, petBefore)
+	}
+}
+
+/*
+================
+TestNoiseGuardReadsWithoutACopy
+
+An aura's write each tick retires the player's published view. The guard
+still answers Noise's grade and level, and allocates nothing for it.
+================
+*/
+func TestNoiseGuardReadsWithoutACopy(t *testing.T) {
+	f := newNoiseField(t)
+	skill := f.castNoise(t)
+	gid := enterworld.ObjectIDForCharacter(f.c)
+	now := f.clock.NowMs()
+	var guard monster.FirstAttackGuard
+	// The fixture's own character lookup builds a list; only that may remain.
+	lookup := testing.AllocsPerRun(20, func() { f.rt.findCharacterByGid(testDivision, gid) })
+	allocs := testing.AllocsPerRun(20, func() {
+		// Asking an absent skill to stop retires the view, as any write does.
+		f.rt.effects.RequestVoluntaryStop(testDivision, f.c.Name, absentSkill, 0)
+		guard = f.rt.FirstAttackGuard(testDivision, gid, now)
+	})
+	if want := skill.TimedEffect.Preemptive; guard.Mask != want.Mask || guard.Level != want.Level {
+		t.Fatalf("guard = %+v, want %+v", guard, want)
+	}
+	if allocs != lookup {
+		t.Fatalf("reading the guard allocated %v times, its lookup alone %v", allocs, lookup)
+	}
+	after := now + int64(noiseDuration/time.Millisecond)
+	if guard = f.rt.FirstAttackGuard(testDivision, gid, after); guard != (monster.FirstAttackGuard{}) {
+		t.Fatalf("guard past Noise's end = %+v, want none", guard)
 	}
 }

@@ -451,24 +451,25 @@ func (s *MonsterState) WorldStructures(divisionID string, world instance.ID) []m
 
 /*
 ================
-WorldSiegeFlags
+AppendWorldStructurals
 
-Every fortress flag (monster.SiegeFlag) of a world's population,
-standing or fallen.
+Every structure and every fortress flag (monster.SiegeFlag) of a world's
+population, standing or fallen, each once and in gid order, appended to
+dst: a lane that asks each tick passes the same list again.
 ================
 */
-func (s *MonsterState) WorldSiegeFlags(divisionID string, world instance.ID) []monster.Instance {
+func (s *MonsterState) AppendWorldStructurals(dst []monster.Instance, divisionID string, world instance.ID) []monster.Instance {
 	lease, ok := s.PopulationLease(divisionID, world)
 	if !ok {
-		return nil
+		return dst
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := s.populationForLease(divisionID, lease)
 	if state == nil {
-		return nil
+		return dst
 	}
-	return state.instances.structuralRows(monster.SiegeFlag)
+	return state.instances.appendStructuralRows(dst, structuralRef)
 }
 
 /*

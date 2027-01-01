@@ -44,6 +44,7 @@ import (
 	"opensro.online/server/internal/game/social/union"
 	"opensro.online/server/internal/game/staff"
 	"opensro.online/server/internal/game/world/fortress"
+	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/optionalteleport"
 	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
@@ -652,6 +653,8 @@ type Runtime struct {
 	// holder-side auras, by division and structure
 	// (fortress_structure_aura.go). Tick-owned.
 	structureAuras map[string]map[uint32]*structureAuraHold
+	// auraRows is the list auraStructures fills. Tick-owned.
+	auraRows []monster.Instance
 
 	// UnlimitedItems names the item codenames whose use is never spent (the
 	// operator's beta starter kit, SRO_BETA_STARTER_KIT). Set once at wiring.

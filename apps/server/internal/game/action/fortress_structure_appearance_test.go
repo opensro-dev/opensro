@@ -77,3 +77,31 @@ func TestFortressStructuresShowTheirStandingSkills(t *testing.T) {
 		t.Fatal("the standing stone lost its skill")
 	}
 }
+
+/*
+================
+TestAuraStructuresFillsOneListAgain
+
+The siege lanes ask for the same rows each tick: a second read answers
+every structure as the first did, into the same memory, and another
+world's read leaves nothing of it behind.
+================
+*/
+func TestAuraStructuresFillsOneListAgain(t *testing.T) {
+	rt, _, _ := pulseFixture(t)
+	world := instance.Pack(2, 1)
+	want := rt.Monsters.WorldStructures(testDivision, world)
+	first := rt.auraStructures(testDivision, world)
+	second := rt.auraStructures(testDivision, world)
+	if len(want) == 0 || len(second) != len(want) || &first[0] != &second[0] {
+		t.Fatalf("%d then %d rows, want the same list of %d", len(first), len(second), len(want))
+	}
+	for i := range want {
+		if second[i].Gid != want[i].Gid || second[i].CurrentHP != want[i].CurrentHP {
+			t.Fatalf("row %d = %d, want %d", i, second[i].Gid, want[i].Gid)
+		}
+	}
+	if other := rt.auraStructures(testDivision, instance.Pack(3, 1)); len(other) != 0 {
+		t.Fatalf("a world without structures answered %d rows", len(other))
+	}
+}

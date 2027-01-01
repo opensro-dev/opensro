@@ -372,7 +372,7 @@ func checkCaravanShippedActors(t *testing.T, level int64) {
 	}
 	// The Trader picks its own dropped goods back up into its transport.
 	everywhere := func(grounditem.Point) bool { return true }
-	goods := game.items.ServerActorLootNear(game.divisionID, trader.Name, true, game.items.GroundItems(game.divisionID), everywhere)
+	goods := game.items.ServerActorLootNear(game.divisionID, trader.Name, true, game.items.GroundItems(nil, game.divisionID), everywhere)
 	if len(goods) != 3 {
 		t.Fatalf("the Trader sees %d of its 3 dropped goods", len(goods))
 	}
@@ -380,7 +380,7 @@ func checkCaravanShippedActors(t *testing.T, level int64) {
 		t.Fatalf("the Trader did not recover its goods: %q rows=%d", picked.DiagnosticRefusal, len(trader.ActiveCOS.Container.Rows))
 	}
 	// A Thief takes another caravan's goods and loose items.
-	if len(game.items.ServerActorLootNear(game.divisionID, thief.Name, true, game.items.GroundItems(game.divisionID), everywhere)) != 2 {
+	if len(game.items.ServerActorLootNear(game.divisionID, thief.Name, true, game.items.GroundItems(nil, game.divisionID), everywhere)) != 2 {
 		t.Fatal("the Thief does not see the Trader's goods")
 	}
 	if took := game.items.ServerActorPickup(game.divisionID, thief.Name, goods[1].Gid); len(took.Broadcast) == 0 {
