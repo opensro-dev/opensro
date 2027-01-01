@@ -48,7 +48,7 @@ func (rt *Runtime) armApproach(divisionID, worldKey, pendingKey string, characte
 		rt.Pending.Clear(pendingKey)
 		return OpResult{}
 	}
-	if untilMs := rt.playerDownUntil(divisionID, character.Name, now.UnixMilli()); untilMs != 0 {
+	if untilMs := rt.walkHeldUntil(divisionID, character.Name, now.UnixMilli()); untilMs != 0 {
 		return rt.holdApproach(grounditem.Pending{
 			Key: pendingKey, DivisionID: divisionID, CharacterName: character.Name,
 			ItemGid: groundItem.Gid, ArrivesAt: time.UnixMilli(untilMs),
@@ -131,10 +131,10 @@ func (rt *Runtime) armApproach(divisionID, worldKey, pendingKey string, characte
 ================
 holdApproach
 
-A knocked-down player's pickup of an item out of reach. The reference server
-keeps the command: its pursuit asks for the walk every 100 ms and the move
-command drops each request in motion 8, so the walk starts once the player
-stands. The pending matures when the hold ends and arms the walk then.
+A held player's pickup of an item out of reach (playerhold.go). The reference
+server keeps the command: its pursuit asks for the walk every 100 ms and the
+move command drops each request, so the walk starts once the player is free.
+The pending matures when the hold may have ended and arms the walk then.
 
 It has no walk yet, so it carries a revision of its own: the player's last
 walk may be this pickup's by number only, and one who never walked has none.
@@ -153,8 +153,8 @@ func (rt *Runtime) holdApproach(pending grounditem.Pending, now time.Time) OpRes
 ================
 retirePickupApproach
 
-A knockdown or knockback ends the victim's object command, a pickup on its way
-included (the reference server's hit outcome stops the target's actions). The
+A knockdown, a knockback, or a status that stops the player's actions ends its
+object command, a pickup on its way included (the reference server's hit outcome stops the target's actions). The
 action tick drops the pending and releases the client's command count.
 ================
 */
@@ -180,6 +180,10 @@ func (rt *Runtime) grantPickup(
 	groundItem grounditem.Item,
 	doors characterDoors,
 ) OpResult {
+	// The pickup's own item command meets the inbound filter.
+	if rt.itemCommandsHeld(divisionID, character.Name) {
+		return pickupRefusal(wire.ErrCodeItemCommandHeld)
+	}
 	// Port-only (forge.go, issue #1980): a bound forged drop belongs to
 	// the character that forged it, for good - the native owner
 	// reservation expires, this one does not. Anyone else's pickup,

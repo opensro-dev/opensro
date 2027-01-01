@@ -539,6 +539,9 @@ func (rt *Runtime) completePendingPickup(pending grounditem.Pending, now time.Ti
 		return simulation.SeedWorldState(snapshot)
 	})
 	approach := grounditem.PlanApproach(from, groundItem.Position, worldSnapshot.MovementMode)
+	if !approach.InRange && rt.keepHeldApproach(pending, character, now) {
+		return OpResult{}, character
+	}
 	if !approach.InRange {
 		return rt.armApproach(
 			pending.DivisionID,
