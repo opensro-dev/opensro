@@ -17,9 +17,12 @@ import type { Geometry } from "@/engine/contracts/geometry";
 import { finiteGeometryValues, finiteNumbers, geometryIndicesInRange, numbersWithin } from "./geometry-validation";
 import { PICK_BLOCK_INDICES } from "./picking";
 import { packGeometryVertices } from "./geometry-vertices";
+import { cornerUvOf, encodeTerrain } from "./terrain-vertices";
 import { EFFECT_PROGRAM_PREFIX } from "@/engine/foundation/assets/effect-programs";
 // Frontend stage manifests intentionally retain the complete scripted route.
 // Constantinople reference measurement: 406 MiB scene, 731 MiB decode scratch.
+// A packed vertex's bytes (packGeometryVertices: 14 floats).
+const VERTEX_BYTES = 56;
 export const FRONTEND_SCENE_BYTES = 536870912;
 export const FRONTEND_RESIDENCY_BYTES = 1073741824;
 export const FRONTEND_DECODE_BYTES = 1073741824;
@@ -440,6 +443,22 @@ export function copyWorldScene( scene: WorldScene ): WorldScene {
 
 /*
 ================
+regionCorners
+
+The corner stream of a region's terrain association, or undefined for any
+other group.
+================
+*/
+function regionCorners( scene: WorldScene, group: WorldScene["groups"][number] ) {
+	const order = group.material.order;
+	if ( !group.ranges || !group.material.terrain || group.terrainSector === undefined || order === undefined ) {
+		return undefined;
+	}
+	return encodeTerrain( group.geometry, cornerUvOf( scene.originRegion, group.terrainSector, order ) );
+}
+
+/*
+================
 prepareWorldScene
 
 Decoder output is exclusively worker-owned. Validate the same render contract
@@ -497,16 +516,23 @@ export function prepareWorldScene( scene: WorldScene ): PreparedWorldScene {
 			weather: undefined,
 			// World cloth keeps its CPU vertex stream (renderer/world/world.ts).
 			clothStream: undefined,
-			vertices: undefined as Float32Array | undefined
+			vertices: undefined as Float32Array | undefined,
+			corners: undefined as Uint8Array | undefined,
+			cornerUv: undefined as Geometry["cornerUv"]
 		} satisfies Record<keyof Geometry, unknown>;
-		// Terrain is most of a scene's upload; packing it here keeps the
-		// interleave off the main thread, which keeps it as the seam mirror.
-		if ( geometry.dynamicVertices ) geometry.vertices = packGeometryVertices( geometry );
-		// The interleave already carries every attribute but positions, which
-		// seam stitching, collision and shadows read split: the split copies
-		// of the rest stay here. Picking reads its uv and colour alpha from
-		// the packed stream (picking.ts).
-		if ( geometry.vertices ) {
+		// A region's terrain keeps a byte a vertex beside its positions
+		// (terrain-vertices.ts). Other terrain is packed here, off the main
+		// thread, which keeps the stream as the seam mirror.
+		const corners = regionCorners( scene, group );
+		if ( corners ) {
+			Object.assign( geometry, corners );
+			dropped += corners.corners.length * (VERTEX_BYTES - 1);
+		} else if ( geometry.dynamicVertices ) geometry.vertices = packGeometryVertices( geometry );
+		// Either carries every attribute but positions, which seam stitching,
+		// collision and shadows read split: the split copies of the rest stay
+		// here. Picking reads a terrain's uv and alpha through
+		// terrain-vertices.ts.
+		if ( geometry.dynamicVertices ) {
 			dropped += [ geometry.normals, geometry.uvs, geometry.colors, geometry.maskUVs ].reduce(
 				( sum, stream ) => sum + (stream?.byteLength ?? 0),
 				0

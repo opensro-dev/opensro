@@ -714,7 +714,7 @@ noteMaterial
 					] as const;
 					for ( let lod = 0; lod < levels; lod++ ) {
 						const step = 1 << lod;
-						const builders = terrainTiles( block, cx, cz, step, fixed, reserve );
+						const builders = terrainTiles( block, cx, cz, step, reserve );
 						if ( sector.lightmapPublicPath ) {
 							const positions: number[] = [],
 								normals: number[] = [],
