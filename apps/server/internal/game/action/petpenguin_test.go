@@ -253,6 +253,87 @@ func TestPenguinOwnerPoolsExpiryAndFlagOff(t *testing.T) {
 
 /*
 ================
+TestPenguinMagicOutlastsAChainedSpell
+
+The later hits of a chained spell hold the owner's standing stacks and add
+none; a miss, another attack or a stack already gone changes nothing.
+================
+*/
+func TestPenguinMagicOutlastsAChainedSpell(t *testing.T) {
+	rt, clock, c, mob := penguinFixture(t)
+	learnPetBook(t, c, 41)
+	step, _ := rt.penguinCompanion(testDivision, c, clock.NowMs())
+	magic := enterworld.SkillRow{Attack: enterworld.SkillAttack{Flags: 8}}
+	hit := []combat.Result{{Damage: 1}}
+	rt.penguinOwnerHit(testDivision, c, magic, []monster.Instance{mob}, hit, clock.NowMs())
+	after := func(wait time.Duration) uint8 {
+		clock.now = clock.now.Add(wait)
+		rt.advancePenguin(step.key, clock.NowMs())
+		return step.state.penguin.stacks[1]
+	}
+	after(7 * time.Second)
+	rt.penguinOwnerFollowUp(testDivision, c, magic, hit, clock.NowMs())
+	if got := after(7 * time.Second); got != 1 || len(rt.penguinMagicWrites(testDivision, c)) == 0 {
+		t.Fatalf("%d stacks stand 7 s after the last hit of the spell, want 1", got)
+	}
+	rt.penguinOwnerFollowUp(testDivision, c, magic, []combat.Result{{Blocked: true}}, clock.NowMs())
+	rt.penguinOwnerFollowUp(testDivision, c, enterworld.SkillRow{}, hit, clock.NowMs())
+	if got := after(2 * time.Second); got != 0 {
+		t.Fatalf("a blocked or physical hit held %d stacks", got)
+	}
+	rt.penguinOwnerFollowUp(testDivision, c, magic, hit, clock.NowMs())
+	if step.state.penguin.stacks[1] != 0 || len(rt.penguinMagicWrites(testDivision, c)) != 0 {
+		t.Fatal("a later hit brought the expired stacks back")
+	}
+}
+
+/*
+================
+TestPenguinMagicStandsAfterSalamanderBlow
+
+The shipped spell, cast for real: its seven hits run almost as long as the
+stacks stand, and the one stack of the cast is still there 6 s after its end.
+================
+*/
+func TestPenguinMagicStandsAfterSalamanderBlow(t *testing.T) {
+	source := shippedSkillSource(t)
+	root, ok := source.SkillByCodename("SKILL_EU_WIZARD_FIREA_SPRAY_B_06")
+	stages, linked := enterworld.OffensiveSequence(source, root.ID)
+	if !ok || !linked || len(stages) != 7 {
+		t.Fatalf("Salamander Blow has %d stages", len(stages))
+	}
+	rt, clock, c, mob := penguinFixture(t)
+	learnPetBook(t, c, 41)
+	skills := rt.deps.SkillData().(staticSkillSource)
+	length := int64(root.ActionCastingTimeMs)
+	for _, stage := range stages {
+		skills[stage.ID] = stage
+		length += int64(stage.ActionDurationMs)
+	}
+	c.Skills = append(c.Skills, root.ID)
+	c.Intellect, c.CurrentMP = testInt64(2000), testInt64(100000)
+	c.RaceIndex, c.ModelCodename = testInt64(enterworld.RaceEurope), "CHAR_EU_MAN_NOBLE"
+	staff := &enterworld.ItemRef{RefObjID: 72, Codename: "ITEM_EU_TEST_STAFF", TypeIDs: [4]int64{3, 1, 6, int64(root.RequiredWeaponKinds[0])},
+		Combat: &enterworld.ItemCombatRef{ActionRange: 6}}
+	rt.deps.ItemReferences().(cosTestItemSource).staticItemSource[staff.Codename] = staff
+	c.MissionInventory = append(c.MissionInventory[:0:0], enterworld.InventoryRow{Slot: 6, RefObjID: staff.RefObjID, Codename: staff.Codename,
+		TypeFlags: staff.TypeFlags(), VarianceBits: "0", Durability: 76, StackCount: 1})
+	out := rt.HandleTargetInteract(testDivision, c, wire.SkillAction{ActionId: root.ID, HasTarget: true, TargetGid: mob.Gid}.Encode())
+	if answer, cast := findFrame(out.Frames, wire.OpSkillCastResult); !cast || answer.Payload[0] != 1 {
+		t.Fatalf("Salamander Blow is refused: %+v (%s)", out.Frames, out.DiagnosticRefusal)
+	}
+	step, _ := rt.penguinCompanion(testDivision, c, clock.NowMs())
+	for end := clock.NowMs() + length + 6000; clock.NowMs() < end; {
+		clock.now = clock.now.Add(50 * time.Millisecond)
+		rt.TickHook()(clock.NowMs())
+	}
+	if got := step.state.penguin.stacks[1]; got != 1 {
+		t.Fatalf("%d stacks stand 6 s after a %d ms spell, want the cast's one", got, length)
+	}
+}
+
+/*
+================
 TestPenguinEchoIsOneExtraCastWithoutExtraCooldown
 ================
 */
