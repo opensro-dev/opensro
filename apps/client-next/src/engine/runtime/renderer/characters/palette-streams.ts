@@ -199,7 +199,7 @@ export function createPaletteStreams( model: CharacterModel, capacity: number ) 
 
 	Every distinct pose's revision, and with a GPU pass its sample and any
 	refusal. A pose with no sample and no refusal is its model's bind pose
-	(a model with no clips, animation-pose.ts gpuRefusal). True, for the
+	(a model with no clips or no stand, gpu-pose-layers.ts). True, for the
 	caller's once-an-update flag.
 	================
 	*/

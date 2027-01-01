@@ -168,16 +168,20 @@ export function createCharacterPose(
 
 	/*
 	================
-	gpuRefusal / gpuSample
+	gpuRefusal / gpuTakes / gpuSample
 
-	The GPU skeleton pass's view of this pose (gpu-pose-layers.ts).
+	The GPU skeleton pass's view of this pose (gpu-pose-layers.ts). A pose at
+	rest in its bind pose has neither a refusal nor a sample.
 	================
 	*/
 	function gpuRefusal(): string | null {
-		return gpuPoseRefusal( resolved, clips.refusals, clips.size() );
+		return gpuPoseRefusal( resolved, clips.refusals, !clips.get( MISSING_CLIP_FALLBACK ) );
+	}
+	function gpuTakes(): boolean {
+		return resolved.some( sampled ) && !gpuRefusal();
 	}
 	function gpuSample(): CharacterGpuSample | null {
-		if ( clips.size() === 0 || gpuRefusal() ) return null;
+		if ( !gpuTakes() ) return null;
 		sampleRequest.volume = volume;
 		sampleRequest.female = female;
 		sampleRequest.rotatedNode = rotator.node;
@@ -501,7 +505,7 @@ export function createCharacterPose(
 				return false;
 			}
 			pendingLayers.length = count;
-			if ( !lineChanged && defer !== false && clips.size() > 0 && !gpuRefusal() ) {
+			if ( !lineChanged && defer !== false && gpuTakes() ) {
 				advanceClocked();
 				return false;
 			}
@@ -654,7 +658,7 @@ export function createCharacterPose(
 		has clips and nothing refuses them (gpuRefusal). Builds nothing.
 		================
 		*/
-		gpuOwned: (): boolean => clips.size() > 0 && !gpuRefusal(),
+		gpuOwned: gpuTakes,
 		socket( name: string, compound = false ) {
 			const index = sockets.node( name );
 			if ( index === undefined ) return null;
