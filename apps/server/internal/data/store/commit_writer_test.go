@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/testsupport/wait"
 )
@@ -361,5 +362,56 @@ func TestLockTimingCarriesTheWriterOnlyWhenOn(t *testing.T) {
 	got := asyncStore.LockTiming().CommitWriter
 	if got == nil || got.QueueCap != maxQueuedCommits || got.Queued == 0 {
 		t.Fatalf("asynchronous store writer block = %+v, want the cap and the queued batches", got)
+	}
+}
+
+/*
+================
+TestRefusedCommitKeepsItsRecordsForTheRetry
+
+The disk refuses a batch's second row, so the writer tries the whole batch
+again until it goes. The records it kept are still its own then, whatever
+other commits took from the pool and gave back meanwhile.
+================
+*/
+func TestRefusedCommitKeepsItsRecordsForTheRetry(t *testing.T) {
+	t.Parallel()
+	const takenID, tries, otherCommits = 99, 2, 20
+	s := openTestSync(t, t.TempDir(), newTestClock())
+	w := startCommitWriter(s.db, time.Now)
+	t.Cleanup(w.stop)
+	if _, err := s.db.Exec(upsertCharacterSQL, testDivision, takenID, "second", "{}"); err != nil {
+		t.Fatal(err)
+	}
+
+	records := map[int64]string{1: strings.Repeat("é", 4000), 2: strings.Repeat("x", 12000)}
+	names := map[int64]string{1: "First", 2: "Second"}
+	batch := &commitBatch{}
+	rows := characterRowCommit{tx: batch}
+	for id := int64(1); id <= 2; id++ {
+		if err := rows.writeRow(testDivision, &domain.Character{ID: id, Name: names[id]}, []byte(records[id])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seq := w.enqueue(batch, nil)
+	wait.Eventually(t, asyncWriterParked, "the batch is refused", func() bool { return w.lastFailure().attempts >= tries })
+	for range otherCommits {
+		other := &commitBatch{}
+		other.keepRecord([]byte(strings.Repeat("z", 16000)))
+		other.release()
+	}
+
+	if _, err := s.db.Exec("DELETE FROM characters WHERE id = ?", takenID); err != nil {
+		t.Fatal(err)
+	}
+	wait.Eventually(t, asyncWriterParked, "the retry commits", func() bool { return w.stats().Applied == seq })
+	for id, want := range records {
+		var got string
+		if err := s.db.QueryRow("SELECT record FROM characters WHERE id = ?", id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("row %d holds another record than the one it was written from", id)
+		}
 	}
 }
