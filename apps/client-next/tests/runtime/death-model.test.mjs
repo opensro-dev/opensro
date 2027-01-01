@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
 const { createPresentationState } = await import(
 	pathToFileURL( "src/engine/runtime/characters/presentation-state.ts" ).href
 );
-const { clipFacts } = await import( pathToFileURL( "src/engine/runtime/characters/presentation-catalog.ts" ).href );
+const { clipFacts } = await import( pathToFileURL( "src/engine/runtime/characters/model-rows.ts" ).href );
 
 const MASK_CAST = 1 << 2, MASK_BASE = 1 << 3, MASK_SEATED = 1 << 6, MASK_MOVE = 1 << 9;
 

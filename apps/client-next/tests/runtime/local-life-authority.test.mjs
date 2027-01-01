@@ -20,7 +20,7 @@ const { createEntities } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/entities/entities.ts"
 );
 const { createPresentationState } = await import( "../../src/engine/runtime/characters/presentation-state.ts" );
-const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 
 const LOCAL_GID = 7;
 const MODEL = 1933;

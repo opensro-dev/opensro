@@ -10,9 +10,8 @@ character's identity, scale or sound profile, then restore after revival.
 import "../helpers/native-source-loader.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { createPresentationCatalog, clipFacts } = await import(
-	"../../src/engine/runtime/characters/presentation-catalog.ts"
-);
+const { createPresentationCatalog } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 const { createPresentationState } = await import( "../../src/engine/runtime/characters/presentation-state.ts" );
 const { createAppearanceLookup } = await import( "../../src/engine/runtime/characters/appearance-lookup.ts" );
 const { createActorMotion } = await import( "../../src/engine/runtime/characters/actor-motion.ts" );

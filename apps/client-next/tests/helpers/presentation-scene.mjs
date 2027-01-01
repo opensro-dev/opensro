@@ -42,7 +42,7 @@ const GLB_MAGIC = 0x46546c67, GLB_JSON = 0x4e4f534a, GLB_BINARY = 0x004e4942;
 const FLOAT = 5126, UNSIGNED_INT = 5125;
 // A player body's clips and their invented lengths in seconds: the
 // locomotion, posture, hit, death and idle fidget names the presentation
-// asks a body for (presentation-catalog.ts clipFacts, random-idle.ts).
+// asks a body for (model-rows.ts clipFacts, random-idle.ts).
 const PLAYER_CLIPS = {
 	stand: 2,
 	walk: 1.2,
