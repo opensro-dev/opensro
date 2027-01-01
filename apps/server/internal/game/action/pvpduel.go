@@ -67,8 +67,9 @@ const (
 	// this long, then everyone stands up healed for the next warmup.
 	pvpDuelResetMs = 5_000
 	// pvpDuelRoundMaxMs ends a round that runs this long: health or
-	// damage decides it (pvpDuelTimeoutWinner).
-	pvpDuelRoundMaxMs = 120_000
+	// damage decides it (pvpDuelTimeoutWinner). Longer than the two
+	// minutes a Snow Shield lasts, so no fighter can sit out a round in it.
+	pvpDuelRoundMaxMs = 180_000
 	// pvpDuelCloseHealth is how near, in percent of a fighter's health,
 	// both sides must stand at the timeout for damage to decide.
 	pvpDuelCloseHealth = 10
