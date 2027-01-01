@@ -264,6 +264,11 @@ export function createNavigationResources() {
 				rows.push( { ...row, dx: n.dx, dz: n.dz } );
 				sources.push( neighbour );
 			}
+			// Bordering sectors list the same object with slightly different
+			// rounding, and a walk keeps the first of two equal candidates:
+			// the server's order (action sectorObjectNavProbes), whichever
+			// sector the bundle belongs to.
+			rows.sort( ( a, b ) => a.dz - b.dz || a.dx - b.dx );
 			bundle.navmesh = { ...bundle.navmesh, regions: rows };
 			const placements = bundle.navmesh.regions.flatMap( r => {
 				const cells = terrainObjectCells( r );
