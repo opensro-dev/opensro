@@ -13,6 +13,9 @@ the walked one (.nvm). What stands on the moved land moves with it.
 The rest of the later land stays out: it reaches past the borders of the
 region and under houses and trees the port keeps from v1.150.
 
+No other import writes the ground of these regions, so taking it back means
+v1.150's heights for the whole region.
+
 Port-only, not native to v1.150, as the fortresses are.
 
 ===========================================================================

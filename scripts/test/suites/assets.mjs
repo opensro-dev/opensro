@@ -26,6 +26,7 @@ export default {
 		"scripts/test/assets/auditCodeClosure.test.mjs",
 		"scripts/test/assets/auditSharedRules.test.mjs",
 		"scripts/test/assets/portItemRows.test.mjs",
+		"scripts/test/assets/distinctTeleports.test.mjs",
 		"scripts/test/assets/meshCloth.test.mjs",
 		"scripts/test/assets/unboundCharacterVertices.test.mjs",
 		"scripts/test/assets/bsrParticleModifiers.test.mjs",

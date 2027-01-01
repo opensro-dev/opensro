@@ -876,9 +876,6 @@ type resolvedObjectNav struct {
 	// named "event"/"EVENT" then carries this zone; a cell named
 	// "<codename>_r<yaw>" carries its own.
 	gateZone string
-	// fortress says the placement's region holds a fortress building
-	// (fortress_ground.go).
-	fortress bool
 	// reach bounds everything the chord scans consult for this placement
 	// (objectnav_reach.go): a chord that misses it can find nothing here.
 	reach objectReach
@@ -994,6 +991,5 @@ func (v *WaterValidator) buildObjectNavSet(surface *groundSurface, offset int64)
 			set = append(set, entry)
 		}
 	}
-	markFortressGround(set)
 	return set
 }

@@ -133,14 +133,12 @@ test("a walker on the deck passes what does not stand on it or can be entered", 
 	}
 });
 
-test("a fortress's bridge runs through its wall", () => {
-	const named = name => placed( { ...plate( CRATE_HALF, CLOSED ), eventNames: [ name ] }, DECK_X, DECK_Y + 300 );
-	const past = name => walk( [ crate(), deck(), named( name ) ], 180, DECK_Y, 280 ).x;
-	for ( const zone of [ "structure_pos_ht_gate_01_r90", "structure_pos_ja_defensive_01_r0" ] ) {
-		assert.equal( past( zone ), 280, zone );
-	}
-	for ( const zone of [ "pos_structure_god_big_gate_01_r0", "event" ] ) {
-		near( past( zone ), CRATE_WALL - STAND_OFF, TOUCH, zone );
+test("a building of Hotan's fortress runs over the castle's closed plate", () => {
+	const named = name => placed( { ...plate( DECK_HALF, CLOSED ), eventNames: [ name ] }, DECK_X, DECK_Y );
+	const past = name => walk( [ crate(), named( name ) ], 180, DECK_Y, 280 ).x;
+	assert.equal( past( "structure_pos_ht_gate_01_r90" ), 280 );
+	for ( const other of [ "structure_pos_ja_defensive_01_r0", "pos_structure_god_big_gate_01_r0", "event" ] ) {
+		near( past( other ), CRATE_WALL - STAND_OFF, TOUCH, other );
 	}
 });
 

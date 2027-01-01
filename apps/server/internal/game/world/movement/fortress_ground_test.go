@@ -171,3 +171,37 @@ func TestWayThroughAFortressWallIsNotInsideIt(t *testing.T) {
 		t.Skip("this build places no Hotan fortress")
 	}
 }
+
+/*
+================
+TestHotansRuleLeavesJanganAsItIs
+
+Four walks in Jangan's fortress that end at a closed object on a deck.
+================
+*/
+func TestHotansRuleLeavesJanganAsItIs(t *testing.T) {
+	const reach = 63.6396103067893 // 90 units along a diagonal, per axis
+	const rounding = 0.1
+	v := realAuthorityValidator(t)
+	for _, walk := range []struct {
+		region         uint16
+		x, z           float64
+		east           float64
+		stopsX, stopsZ float64
+	}{
+		{17990, 1050, 210, -reach, 987.5, 272.5},
+		{17990, 990, 270, -reach, 987.5, 272.5},
+		{17992, 510, 570, reach, 532.8, 592.8},
+		{17992, 930, 210, reach, 934.5, 214.5},
+	} {
+		start := simulation.Spawn{RegionID: walk.region, X: walk.x, Z: walk.z}
+		owner, y, _ := v.ResolveNavOwner(start, simulation.NavOwner{})
+		start.Y = y
+		to := start
+		to.X, to.Z = to.X+walk.east, to.Z+reach
+		rest := v.ClipMovementPathFromGated(start, owner, to, openGates).Rest
+		if math.Hypot(rest.X-walk.stopsX, rest.Z-walk.stopsZ) > rounding {
+			t.Errorf("%d: %.0f/%.0f now ends at %.1f/%.1f, want %.1f/%.1f", walk.region, walk.x, walk.z, rest.X, rest.Z, walk.stopsX, walk.stopsZ)
+		}
+	}
+}

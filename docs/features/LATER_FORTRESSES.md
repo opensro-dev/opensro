@@ -114,10 +114,10 @@ structure-zone placement gives that name the gate's zone, and the server stops a
 until the pulley opens it or it is destroyed (`movement/event_zone_gate.go`, `action/gate_blocking.go`,
 #4894). Leaving an open gate's cells never blocks.
 
-Hotan's bridges and stairs run through its castle wall, which is one closed object a few units below them.
-A closed object on a deck is a wall to the walker there (port-only, #3668), so the wall shut all three gates
-even while they stood open, and nobody on a bridge could aim at a gate. On a fortress's ground, the regions
-that hold a building with a structure zone, that rule is off (`movement/fortress_ground.go`, `deck-wall.ts`).
+Hotan's bridges and stairs run over one flat plate that lies under the whole castle, closed all round.
+A closed object at a deck's height is a wall to the walker there (port-only, #3668), so the plate shut all three
+gates for good. A walker on one of this fortress's own buildings, known by the Hotan zones its mesh names, passes
+(`movement/fortress_ground.go`, `deck-wall.ts`). Every other deck keeps the rule, Jangan's included.
 `TestEveryFortressStructureCanBeReachedOnFoot` walks from a camp to every structure of every fortress.
 
 Guard towers and barricades block at their own event zones too: a tower's zone is its footing and stops
