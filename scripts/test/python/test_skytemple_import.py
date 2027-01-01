@@ -371,6 +371,8 @@ class SkytempleGatesTest(unittest.TestCase):
 		self.assertNotIn("STORE_TK_TO_OTHER_TEMLPE_GATE", built)
 		self.assertFalse({row[41] for row in built.values()} & {"25000"}, "no building stands in Jangan")
 		self.assertEqual(built["STORE_OTHER_SKYTEMPLE_D_TO_TOWN"][41], "23001")
+		self.assertEqual(built["STORE_OTHER_SKYTEMPLE_D_TO_TOWN"][5], built["STORE_OTHER_SKYTEMPLE_C_TO_TOWN"][5],
+			"the D gate keeps a name key the text table has")
 		link_rows = tables.table_rows(encoded["teleportlink.txt"])
 		self.assertEqual({len(row) for row in link_rows}, {21})
 		pairs = {(row[1], row[2]) for row in link_rows}

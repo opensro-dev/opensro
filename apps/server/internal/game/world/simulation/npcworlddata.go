@@ -460,7 +460,6 @@ func readNpcTabbed(path string) [][]string {
 		return nil
 	}
 	text := string(data)
-	cells := make(texttable.Cells)
 	if len(data) >= 2 && data[0] == 0xff && data[1] == 0xfe {
 		units := make([]uint16, 0, (len(data)-2)/2)
 		for index := 2; index+1 < len(data); index += 2 {
@@ -468,16 +467,7 @@ func readNpcTabbed(path string) [][]string {
 		}
 		text = string(utf16.Decode(units))
 	}
-	text = strings.TrimPrefix(text, "\ufeff")
-	var rows [][]string
-	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimRight(raw, "\r\t ")
-		if line == "" || strings.HasPrefix(line, "//") {
-			continue
-		}
-		rows = append(rows, cells.Split(line))
-	}
-	return rows
+	return texttable.Rows(text)
 }
 
 /*
