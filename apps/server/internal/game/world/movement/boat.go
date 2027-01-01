@@ -72,22 +72,33 @@ func (rt *Runtime) sail(from, to simulation.Spawn) (simulation.Spawn, simulation
 	// Check the forward half before a turn. A stern already over shallow
 	// water must be able to pull away. Each new strip is checked at the bow.
 	tracks := [...]struct{ side, reach float64 }{{0, 230}, {24, 210}, {48, 200}, {68, 165}, {80, 110}, {89, 46}}
-	for _, track := range tracks {
-		for z := 0.0; z <= track.reach; z += 10 {
-			if !wet(from, z, track.side) || (track.side != 0 && !wet(from, z, -track.side)) {
-				return from, simulation.NavWalk{}, refusal
+	clearStrip := func(side, reach float64) bool {
+		for z := 0.0; z <= reach; z += 10 {
+			if !wet(from, z, side) || (side != 0 && !wet(from, z, -side)) {
+				return false
 			}
 		}
+		return true
 	}
-route:
+	for _, track := range tracks {
+		if !clearStrip(track.side, track.reach) {
+			return from, simulation.NavWalk{}, refusal
+		}
+	}
+	clearBow := func(p simulation.Spawn) bool {
+		for _, track := range tracks {
+			if !wet(p, track.reach, track.side) || (track.side != 0 && !wet(p, track.reach, -track.side)) {
+				return false
+			}
+		}
+		return true
+	}
 	for i := 1; i <= steps; i++ {
 		p := from
 		p.X += dx * distance * float64(i) / float64(steps)
 		p.Z += dz * distance * float64(i) / float64(steps)
-		for _, track := range tracks {
-			if !wet(p, track.reach, track.side) || (track.side != 0 && !wet(p, track.reach, -track.side)) {
-				break route
-			}
+		if !clearBow(p) {
+			break
 		}
 		p = simulation.NormalizeSpawnFrame(p)
 		h, ok := rt.BoatSurface(p)

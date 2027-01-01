@@ -378,46 +378,16 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 		return rt.handleGateTownReturn(division, c, gid)
 	}
 	if e == nil && kind == voiceReport && rt.BoatSurface != nil {
-		if len(payload) == 6+voiceSamples && gid == enterworld.ObjectIDForCharacter(c) && enterworld.CharacterAlive(c) {
-			unlock := rt.lockDivision(division)
-			defer unlock()
-			now := rt.Now().UnixMilli()
-			world := rt.liveWorld(simulation.WorldKey(division, c.Name), c, now)
-			if world.Sitting && simulation.DiningSeat(world.Spawn) == int(payload[5]) {
-				rt.fleet(division).voice.enqueue(patron{gid, c.ID, int(payload[5])}, payload[6:], now)
-			}
-		}
+		rt.receiveTableVoice(division, c, gid, payload)
 		return OpResult{}
 	}
 	darts := kind == dartHost || kind == dartJoin || kind >= dartSolo && kind <= dartThrow
 	if e == nil && (kind == berthRequest || kind == serviceReport || kind == deckReport || kind == plankReport || darts) && rt.BoatSurface != nil {
 		data, err := r.U32()
-		if err == nil && r.Done() == nil && gid == enterworld.ObjectIDForCharacter(c) {
-			unlock := rt.lockDivision(division)
-			defer unlock()
-			if kind == berthRequest {
-				return rt.requestBerth(division, c, data)
-			}
-			if kind == serviceReport {
-				now := rt.Now().UnixMilli()
-				world := rt.liveWorld(simulation.WorldKey(division, c.Name), c, now)
-				if data == 1 || world.Sitting && enterworld.CharacterAlive(c) {
-					rt.fleet(division).service.command(patron{gid, c.ID, simulation.DiningSeat(world.Spawn)}, data, now)
-				}
-			} else if darts {
-				if h := rt.fleet(division).hall; h != nil && enterworld.CharacterAlive(c) {
-					h.command(gid, kind, data, rt.Now().UnixMilli())
-				}
-			} else if kind == plankReport {
-				rt.crossPlank(division, c, data)
-				if data != 0 && c.World != nil && c.World.BoatCaptain == data {
-					return OpResult{Frames: []wire.Frame{goldFrame(c)}}
-				}
-			} else {
-				rt.recordDeck(division, c, data)
-			}
+		if err != nil || r.Done() != nil || gid != enterworld.ObjectIDForCharacter(c) {
+			return OpResult{}
 		}
-		return OpResult{}
+		return rt.harbourCommand(division, c, gid, kind, data)
 	}
 	if e != nil || kind != 2 {
 		return portalFailure(0x0f)

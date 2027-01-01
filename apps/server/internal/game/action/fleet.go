@@ -31,6 +31,7 @@ const (
 )
 
 type boatFleet struct {
+	stays        [len(simulation.Berths)]berthStay
 	emptySince   map[uint32]int64
 	demandUntil  int64
 	retryAfter   map[uint32]int64
@@ -284,6 +285,7 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 			})
 		}
 		slot := simulation.BerthIndex(p)
+		f.observeBerth(gid, c.World.BoatVoyage, slot, now, c.World.BoatMooring == nil && v.World.MovingAt(now))
 		if slot >= 0 && f.reservations[slot].captain == gid && !v.World.MovingAt(now) {
 			f.reservations[slot] = reservation{}
 		}
@@ -355,6 +357,7 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 		}
 		ship.Crew = append(ship.Crew, step)
 	}
+	out = rt.releaseOverdueBerths(division, now, f, ships, online, out)
 	// BoatVoyage is the persisted launch timestamp. Check once all passengers
 	// are attached, including those still on board while the owner is ashore.
 	for id, ship := range ships {
@@ -481,10 +484,11 @@ func (rt *Runtime) moveBetweenDeckAndShore(division string, c *enterworld.Charac
 	key := simulation.WorldKey(division, c.Name)
 	now := rt.Now().UnixMilli()
 	return rt.deps.Update(c, "boat-travel", func() bool {
-		if captain != 0 && c.World.BoatCaptain == 0 {
-			if c.Gold == nil || *c.Gold < passengerFare {
-				return false
-			}
+		charge := captain != 0 && c.World.BoatCaptain == 0
+		if charge && (c.Gold == nil || *c.Gold < passengerFare) {
+			return false
+		}
+		if charge {
 			balance := *c.Gold - passengerFare
 			c.Gold = &balance
 		}

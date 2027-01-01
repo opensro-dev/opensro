@@ -56,12 +56,13 @@ func (rt *Runtime) requestBerth(division string, c *enterworld.Character, serial
 		return OpResult{}
 	}
 	for i, r := range f.reservations {
-		if r.captain == gid {
-			if serial != 0 && r.voyage == c.World.BoatVoyage && now < r.until {
-				return berthReply(serial, i)
-			}
-			f.reservations[i] = reservation{}
+		if r.captain != gid {
+			continue
 		}
+		if serial != 0 && r.voyage == c.World.BoatVoyage && now < r.until {
+			return berthReply(serial, i)
+		}
+		f.reservations[i] = reservation{}
 	}
 	if serial == 0 {
 		return OpResult{}
@@ -90,14 +91,7 @@ func (rt *Runtime) requestBerth(division string, c *enterworld.Character, serial
 		if (x < -38) != (b.X < -38) && (taken[6] || taken[7] || taken[8] || taken[9]) {
 			continue
 		}
-		blocked := false
-		for j, outer := range simulation.Berths {
-			if taken[j] && b.X >= 0 && outer.Z == b.Z && outer.X > b.X {
-				blocked = true
-				break
-			}
-		}
-		if blocked {
+		if outerBlocked(taken, i) {
 			continue
 		}
 		best = i
@@ -148,19 +142,7 @@ func (rt *Runtime) ClearBerthLane(division string, gid uint32, from, to simulati
 		if other.gid == gid {
 			continue
 		}
-		a, b := other.pose, other.pose
-		if !other.moored {
-			if state, ok := rt.Worlds.SnapshotExisting(other.key); ok {
-				a = state.LiveSpawnAt(now)
-				b = a
-				if state.MovingAt(now) {
-					b = state.Spawn
-				} else if parked(a) {
-					a.Angle = 8192
-				}
-			}
-		}
-		if lane.overlaps(sweptHull(a, b)) {
+		if lane.overlaps(rt.occupiedLane(other, now)) {
 			return false
 		}
 	}
@@ -197,4 +179,33 @@ func (a shippingLane) overlaps(b shippingLane) bool {
 		math.Abs(z*a.c-x*a.s) < beam*(1+c)+s*b.halfLength+turn &&
 		math.Abs(x*b.c+z*b.s) < b.halfLength+c*a.halfLength+s*beam+turn &&
 		math.Abs(z*b.c-x*b.s) < beam*(1+c)+s*a.halfLength+turn
+}
+
+func outerBlocked(taken [len(simulation.Berths)]bool, i int) bool {
+	b := simulation.Berths[i]
+	for j, outer := range simulation.Berths {
+		if taken[j] && b.X >= 0 && outer.Z == b.Z && outer.X > b.X {
+			return true
+		}
+	}
+	return false
+}
+
+func (rt *Runtime) occupiedLane(other harbourShip, now int64) shippingLane {
+	if other.moored {
+		return sweptHull(other.pose, other.pose)
+	}
+	state, ok := rt.Worlds.SnapshotExisting(other.key)
+	if !ok {
+		return sweptHull(other.pose, other.pose)
+	}
+	p := state.LiveSpawnAt(now)
+	if state.MovingAt(now) {
+		return sweptHull(p, state.Spawn)
+	}
+	end := p
+	if parked(p) {
+		p.Angle = 8192
+	}
+	return sweptHull(p, end)
 }

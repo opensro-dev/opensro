@@ -26,11 +26,8 @@ func (v fleetView) same(next fleetView) bool {
 		if s.GID != t.GID || s.Name != t.Name || s.Pose != t.Pose || s.Board != t.Board || len(s.Crew) != len(t.Crew) {
 			return false
 		}
-		for j, a := range s.Crew {
-			b := t.Crew[j]
-			if a.GID != b.GID || a.X != b.X || a.Z != b.Z || a.Facing != b.Facing || a.Walking != b.Walking {
-				return false
-			}
+		if !sameCrew(s.Crew, t.Crew) {
+			return false
 		}
 	}
 	return true
@@ -48,13 +45,27 @@ func fleetPacket(rows []visibleBoat) []byte {
 			flags |= 0x8000
 		}
 		w.U16(flags)
-		for _, m := range s.Crew {
-			pose := uint16(m.Facing*128/math.Pi+.5) & 255
-			if m.Walking {
-				pose |= 256
-			}
-			w.U32(m.GID).U16(uint16(m.X)).U16(uint16(m.Z)).U16(pose)
-		}
+		writeCrew(w, s.Crew)
 	}
 	return w.Payload()
+}
+
+func sameCrew(left, right []deckStep) bool {
+	for j, a := range left {
+		b := right[j]
+		if a.GID != b.GID || a.X != b.X || a.Z != b.Z || a.Facing != b.Facing || a.Walking != b.Walking {
+			return false
+		}
+	}
+	return true
+}
+
+func writeCrew(w *wire.Writer, crew []deckStep) {
+	for _, m := range crew {
+		pose := uint16(m.Facing*128/math.Pi+.5) & 255
+		if m.Walking {
+			pose |= 256
+		}
+		w.U32(m.GID).U16(uint16(m.X)).U16(uint16(m.Z)).U16(pose)
+	}
 }

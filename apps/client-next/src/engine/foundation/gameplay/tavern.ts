@@ -24,7 +24,7 @@ export function tavernResident( gid: number ) {
 			return {
 				name: "Harbourmaster Lin",
 				greeting:
-					"Five hundred gold buys an hour on the river. Your crew can board at the gangplank. Once the hour is up, I reclaim the ship when the last sailor steps ashore."
+					"Five hundred gold hires a ship. Your crew can board at the gangplank. Keep a berth for one hour at most. After that, I put everyone ashore and free the berth."
 			};
 		case BRAM:
 			return {

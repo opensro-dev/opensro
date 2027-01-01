@@ -2,6 +2,7 @@ package action
 
 import (
 	"fmt"
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -220,5 +221,72 @@ func TestBoatResumeAfterDisconnect(t *testing.T) {
 		if c.World.BoatDock != nil || !c.World.BoatOwned || simulation.WorldDistance2D(missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}), pos) > .01 {
 			t.Fatalf("invalid resume (wet=%v)", wet)
 		}
+	}
+}
+
+// Ten captains remaining at the wheel cannot hold all slips indefinitely.
+// Each client gets a same-world transfer, followed by an empty fleet view.
+func TestMarinaFullOccupiedHarbourReleases(t *testing.T) {
+	var players []*enterworld.Character
+	var views []simulation.SessionView
+	for i := range simulation.Berths {
+		c := rebirthTestCharacter(20, 100)
+		c.ID = int64(i + 1)
+		c.Name = fmt.Sprintf("Docked%d", i)
+		c.World.BoatOwned = true
+		c.World.BoatDock = c.World.Spawn
+		c.World.BoatVoyage = int64(i + 1)
+		c.World.Spawn = worldSpawnFromMission(simulation.MarinaPoint(i, false))
+		players = append(players, c)
+		views = append(views, simulation.SessionView{DivisionID: testDivision, WorldInstance: domain.DefaultWorldInstance, CharacterID: c.ID, World: simulation.SeedWorldState(c)})
+	}
+	rt, clock := newTestRuntime(players[0], testItems())
+	rt.BoatSurface = func(simulation.Spawn) (float64, bool) { return 50, true }
+	rt.deps.(*enterworld.Deps).Characters = enterworld.StaticCharacterSource{testDivision: players}
+	tick := func() []simulation.DivisionFrames { return rt.AdvanceBoats(testDivision, clock.NowMs(), views) }
+	tick()
+	f := rt.fleet(testDivision)
+	clock.now = clock.now.Add(time.Hour - time.Millisecond)
+	tick()
+	if len(f.captains) != 10 {
+		t.Fatal("berth released too early")
+	}
+	clock.now = clock.now.Add(time.Millisecond)
+	rows := tick()
+	if len(f.captains) != 0 || len(*f.traffic.Load()) != 0 {
+		t.Fatal("expired hulls still block fairway")
+	}
+	landed := map[int64]int{}
+	for _, row := range rows {
+		if len(row.Frames) > 0 && row.Frames[0].Opcode == passengerOpcode {
+			landed[row.OnlyCharacterID]++
+		}
+	}
+	taken := rt.occupiedBerths(testDivision, f, 0, clock.NowMs())
+	for i, c := range players {
+		if taken[i] || landed[c.ID] != 1 || c.World.BoatDock != nil || !c.World.BoatOwned {
+			t.Fatalf("berth %d transfer failed", i)
+		}
+		got := missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{})
+		if simulation.WorldDistance2D(got, simulation.MarinaPoint(i, true)) > .01 || got.Y != 78 {
+			t.Fatalf("wrong landing for berth %d: %v", i, got)
+		}
+	}
+}
+
+func TestBerthStayFollowsParkingNotPassengers(t *testing.T) {
+	f := new(boatFleet)
+	f.observeBerth(1, 2, 0, 100, false)
+	f.observeBerth(1, 2, 0, 900, false)
+	if f.stays[0].until != 100+voyageHourMs {
+		t.Fatal("stationary ship renewed its berth")
+	}
+	f.observeBerth(1, 2, -1, 1000, true)
+	if f.stays[0].captain != 0 {
+		t.Fatal("sailing did not vacate berth")
+	}
+	f.observeBerth(1, 2, 0, 3000, false)
+	if f.stays[0].until != 3000+voyageHourMs {
+		t.Fatal("returning ship lost parking time")
 	}
 }

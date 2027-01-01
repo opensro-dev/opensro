@@ -72,16 +72,23 @@ Search outward from the pier, keeping the launch within sight of the ferry.
 */
 func (rt *Runtime) boatLaunch(pier simulation.Spawn) (simulation.Spawn, bool) {
 	for radius := 200.0; radius <= 1240; radius += 40 {
-		for a := 0.0; a < 2*math.Pi; a += 40 / radius {
-			p := pier
-			p.X += radius * math.Cos(a)
-			p.Z += radius * math.Sin(a)
-			p = simulation.NormalizeSpawnFrame(p)
-			if height, ok := rt.BoatSurface(p); ok && math.Abs(height-pier.Y) < 150 && rt.launchClear(p, height) {
-				p.Y = height
-				p.Angle, _ = simulation.HeadingFromMovement(pier, p)
-				return p, true
-			}
+		if p, ok := rt.launchOnRing(pier, radius); ok {
+			return p, true
+		}
+	}
+	return simulation.Spawn{}, false
+}
+
+func (rt *Runtime) launchOnRing(pier simulation.Spawn, radius float64) (simulation.Spawn, bool) {
+	for a := 0.0; a < 2*math.Pi; a += 40 / radius {
+		p := pier
+		p.X += radius * math.Cos(a)
+		p.Z += radius * math.Sin(a)
+		p = simulation.NormalizeSpawnFrame(p)
+		if height, ok := rt.BoatSurface(p); ok && math.Abs(height-pier.Y) < 150 && rt.launchClear(p, height) {
+			p.Y = height
+			p.Angle, _ = simulation.HeadingFromMovement(pier, p)
+			return p, true
 		}
 	}
 	return simulation.Spawn{}, false
@@ -187,11 +194,11 @@ func (rt *Runtime) hireAtInn(travel gateTravel, live simulation.Spawn, npc *simu
 		travel.destination = p
 		travel.boatDock = worldSpawnFromMission(live)
 		travel.boatVoyage = now
+		if f.captains == nil {
+			f.captains = make(map[uint32]*enterworld.Character)
+		}
 		travel.settled = func() {
 			// Protect same-tick hires and the short scene re-entry gap.
-			if f.captains == nil {
-				f.captains = make(map[uint32]*enterworld.Character)
-			}
 			f.captains[id] = c
 			f.reservations[index] = reservation{captain: id, voyage: now, until: now + 30000, launch: true}
 		}

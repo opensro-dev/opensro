@@ -167,11 +167,12 @@ func TestHarbourmasterAndOccupiedExpiry(t *testing.T) {
 	}
 	clock.now = clock.now.Add(time.Millisecond)
 	tick()
-	if c.World.BoatDock == nil {
-		t.Fatal("expired under passenger")
+	if aboardShip(rider) || simulation.WorldDistance2D(missionSpawnFromWorld(rider.World.Spawn, simulation.Spawn{}), gullPlank) > .01 {
+		t.Fatal("overdue passenger did not land on the berth plank")
 	}
-	rt.crossPlank(testDivision, rider, 0)
-	tick()
+	if simulation.WorldDistance2D(missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}), gullPlank) > .01 {
+		t.Fatal("captain ashore was moved")
+	}
 	if rider.World.BoatCaptain != 0 || c.World.BoatMooring != nil || c.World.BoatDock != nil || c.World.BoatVoyage != 0 || f.captains[gid] != nil || len(*f.traffic.Load()) != 0 {
 		t.Fatal("empty expired ship still present")
 	}
