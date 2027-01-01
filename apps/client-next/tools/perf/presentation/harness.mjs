@@ -233,13 +233,14 @@ function createPublishedAssets( source, decoders, record ) {
 				return character( decoders.models.character( decoders.models.decode( bytes.slice() ) ) );
 			}
 			if ( job.decode === "effect" ) {
-				const program = decoders.effects.program( bytes );
+				// The decoder frees what it parsed; read keeps its files.
+				const program = decoders.effects.program( bytes.slice() );
 				const meshes = decoders.effects.meshes(
 					program,
 					program.meshes.map( key => {
 						const data = read( decoders.effectFiles.mesh( key ) );
 						if ( !data ) throw Error( `Effect mesh absent: ${key}` );
-						return data;
+						return data.slice();
 					} )
 				);
 				const decoded = decoders.effects.model( program, meshes, effect );
