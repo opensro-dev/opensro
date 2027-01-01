@@ -27,6 +27,7 @@ import { petGear as petGearDefinition } from "./pet-gear";
 import { itemTooltipMagic } from "./item-tooltip-magic";
 import { tooltipDescription } from "./tooltip-description";
 import { itemTooltipStats } from "./item-tooltip-stats";
+import { itemTooltipRecipe } from "./item-tooltip-recipe";
 import { itemTooltipRecovery } from "./item-tooltip-recovery";
 import { itemTooltipPet } from "./item-tooltip-pet";
 import { itemTooltipHole, type HoleCooldowns } from "./item-tooltip-hole";
@@ -242,6 +243,12 @@ export function itemTooltip(
 	const stone = itemTooltipStone( item, text );
 	if ( stone.length ) {
 		rows.push( ...stone );
+		space();
+	}
+	// The tablet, material and element block takes the same place (56B530).
+	const recipe = itemTooltipRecipe( item, text );
+	if ( recipe.length ) {
+		rows.push( ...recipe );
 		space();
 	}
 	if ( equipment ) {

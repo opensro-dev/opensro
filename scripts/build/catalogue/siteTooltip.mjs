@@ -65,7 +65,7 @@ export function itemTooltipRows( instance, item, magicTable, text ) {
 	if ( !Array.isArray( magic ) || magic.some( m => typeof m !== "string" || !/^[0-9]{1,20}$/.test( m ) ) ) {
 		throw Error( "Invalid item magic options" );
 	}
-	const tooltip = itemTooltipReference( item.fields, item.descriptionSymbol );
+	const tooltip = itemTooltipReference( item.fields, item.descriptionSymbol, item.recipe );
 	const base = {
 		slot: TOOLTIP_SLOT,
 		refObjId: instance.refObjId,

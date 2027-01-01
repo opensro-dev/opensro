@@ -137,3 +137,64 @@ func TestCommerceReferencesResolvesByRefObjIDBeforeCodename(t *testing.T) {
 		t.Fatalf("codename = %q, want %q", got.Codename, potion.Codename)
 	}
 }
+
+/*
+================
+noMagicOptions
+
+A magic-option source with no rows: attribute stones read none.
+================
+*/
+type noMagicOptions struct{}
+
+/*
+================
+MagicOptionByParamID
+================
+*/
+func (noMagicOptions) MagicOptionByParamID(uint32) (*enterworld.MagicOptionRow, bool) {
+	return nil, false
+}
+
+/*
+================
+TestCommerceReferencesCarryStoneAndRecipe
+
+An item gained in play reads as it does after a fresh entry: an attribute
+stone names the gear it fits, and a tablet what it makes and takes.
+================
+*/
+func TestCommerceReferencesCarryStoneAndRecipe(t *testing.T) {
+	rt, _ := merchantFixture(t)
+	deps := rt.deps.(*enterworld.Deps)
+	deps.MagicOptions = noMagicOptions{}
+	items := deps.Items.(staticItemSource)
+	add := func(id uint32, codename, name string, kind int64, params map[string]float64, descriptions ...string) inventory.Item {
+		ref := &enterworld.ItemRef{RefObjID: id, Codename: codename, Name: name, TypeIDs: [4]int64{3, 3, 11, kind}, NativeFields: enterworld.NewNativeFields(params)}
+		copy(ref.ParamDescriptions[:], descriptions)
+		items[codename] = ref
+		return inventory.Item{RefObjID: id, Codename: codename, TypeFlags: ref.TypeFlags()}
+	}
+	add(90001, "ITEM_TEST_ELEMENT", "Earth element", 5, nil)
+	stone := add(90002, "ITEM_TEST_STONE", "Stone of test", 2, map[string]float64{"itemParam1_29c": 9}, "", "", "", "weapon")
+	tablet := add(90003, "ITEM_TEST_TABLET", "Tablet of test", 3, map[string]float64{"itemParam1_29c": 74}, "ITEM_TEST_ELEMENT", "", "", "", "ITEM_TEST_STONE")
+	var body struct {
+		Items []struct {
+			NativeFields map[string]float64     `json:"nativeFields"`
+			Recipe       *enterworld.ItemRecipe `json:"recipe"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rt.commerceReferences([]inventory.Item{stone, tablet}, nil).Payload, &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(body.Items))
+	}
+	if body.Items[0].NativeFields["stoneTooltipMask"] == 0 || body.Items[0].NativeFields["stoneFamilyMask"] == 0 || body.Items[0].Recipe != nil {
+		t.Fatalf("stone reference = %+v, want both masks and no recipe", body.Items[0])
+	}
+	recipe := body.Items[1].Recipe
+	if recipe == nil || recipe.Product != "Stone of test" || len(recipe.Parts) != 1 || recipe.Parts[0] != (enterworld.RecipePart{Name: "Earth element", Count: 74}) {
+		t.Fatalf("tablet recipe = %+v", recipe)
+	}
+}
