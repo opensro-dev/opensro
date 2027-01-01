@@ -469,8 +469,8 @@ func newGameplayPlane(
 	}
 	// SRO_TOWN_XL_POTIONS (port-only, not native; owner 2026-12-03,
 	// replaces SRO_JANGAN_XL_POTIONS / #2771): the X-Large potions join
-	// every non-Hotan potion tab at Hotan's price, as extra goods on the
-	// same catalogue. "off" is the native shops.
+	// every non-Hotan potion tab at Hotan's price, and the large pill
+	// Jangan's, as extra goods on the same catalogue. "off" is the native shops.
 	xlGoods, err := commerce.TownXLPotionGoodsFromEnv()
 	if err != nil {
 		return nil, err

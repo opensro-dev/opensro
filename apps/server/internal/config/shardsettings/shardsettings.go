@@ -851,8 +851,9 @@ var Settings = []Setting{
 	// Owner, 2026-12-03 (replaces SRO_JANGAN_XL_POTIONS / #2771): X-Large
 	// HP/MP potions at every town herbalist that lacks them (Jangan,
 	// Donwhang, Constantinople, Samarkand), at Hotan's native price of
-	// 900. On by default; off restores the native shops. Hotan already
-	// stocks the pair and is left alone.
+	// 900, and the large universal pill at Jangan's. On by default; off
+	// restores the native shops. Hotan already stocks the pair and is
+	// left alone.
 	{Env: "SRO_TOWN_XL_POTIONS", NomadVar: "town_xl_potions", Default: "on", Catalogue: true},
 	// Owner, 2026-11-14 (#1609): the stat point recall scroll's level
 	// tiers sell by default beside the avatar outfits ("statrecall",
