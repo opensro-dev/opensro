@@ -153,6 +153,8 @@ type RefItemRow struct {
 	Kind                       string       `json:"kind"`
 	Name                       string       `json:"name"`
 	NativeFields               NativeFields `json:"nativeFields,omitempty"`
+	// Recipe is what a tablet or material is worked into (itemrecipe.go).
+	Recipe *ItemRecipe `json:"recipe,omitempty"`
 	// Rent names a rental kind (native _RefRentItem, #4240): an owned
 	// row of this reference carries a rent deadline leg in its item
 	// body, which the client's decoder reads only for these refs.
@@ -335,10 +337,6 @@ type BootstrapResult struct {
 	NativeErrorCode     int
 	NativeError         *NativeAgentError
 	Reason              string
-	// cause is a refusal's detail for the server log (Build logs every
-	// refusal): which row or companion failed and why. It never reaches
-	// the client, whose blob views name their fields.
-	cause string
 
 	DivisionID           string
 	Character            *Character
@@ -499,22 +497,6 @@ type BootstrapResult struct {
 	// UiTuning is the shard's client tuning (port-only, uituning.go); nil
 	// while every value is its default, so the blob stays as before.
 	UiTuning *UiTuning
-}
-
-/*
-================
-FailureCause
-
-A failed bootstrap result whose log line carries cause: the record that
-failed, which Reason alone does not name (#4019).
-================
-*/
-func FailureCause(nativeErrorCode int, reason string, cause error) *BootstrapResult {
-	result := Failure(nativeErrorCode, reason)
-	if cause != nil {
-		result.cause = cause.Error()
-	}
-	return result
 }
 
 /*

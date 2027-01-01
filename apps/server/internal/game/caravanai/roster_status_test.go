@@ -64,6 +64,27 @@ func requireWholeLine(t *testing.T, line string) {
 
 /*
 ================
+TestCaravanListNamesPlacesAsTheMinimapDoes
+
+A player finds a caravan by the coordinates the minimap shows, never by a
+region number.
+================
+*/
+func TestCaravanListNamesPlacesAsTheMinimapDoes(t *testing.T) {
+	// Sector 168, 97: the middle of Jangan's own square.
+	const janganSquare, janganPlace = 25000, "(6432, 1056)"
+	if got := mapPlace(janganSquare); got != janganPlace {
+		t.Fatalf("region %d reads %q, want %q", janganSquare, got, janganPlace)
+	}
+	for _, line := range rosterTestLines(t) {
+		if strings.Contains(line, "region") || !strings.Contains(line, ", (") {
+			t.Errorf("%q does not show map coordinates", line)
+		}
+	}
+}
+
+/*
+================
 TestCaravanListShowsEveryTradersDestination
 
 A trader's line names both towns and fits the notice whole.

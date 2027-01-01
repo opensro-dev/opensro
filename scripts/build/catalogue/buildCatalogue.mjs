@@ -407,7 +407,8 @@ async function main() {
 					name: reference.name,
 					typeFlags: reference.typeFlags,
 					fields: reference.nativeFields,
-					descriptionSymbol: reference.descriptionSymbol
+					descriptionSymbol: reference.descriptionSymbol,
+					recipe: reference.recipe
 				},
 				noMagic,
 				text

@@ -61,6 +61,12 @@ func (rt *Runtime) HandleItemMove(
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
 
+	// The inbound filter drops a frozen, sleeping or stunned player's item
+	// command before anything reads it.
+	if rt.itemCommandsHeld(divisionID, character.Name) {
+		return failureResult(wire.ErrCodeItemCommandHeld)
+	}
+
 	worldKey := simulation.WorldKey(divisionID, character.Name)
 
 	// Any item operation supersedes a pickup approach in flight (the native
@@ -181,6 +187,9 @@ func (rt *Runtime) applyInventoryMove(
 	// bag stay allowed, so the lock reads the destination first.
 	if rt.hasOpenSkillCast(divisionID, character.Name) &&
 		castLockedMove(character, request) {
+		return failureResult(wire.ErrCodeStorageOperationBlocked)
+	}
+	if rt.petrifiedWornMove(divisionID, character.Name, request) {
 		return failureResult(wire.ErrCodeStorageOperationBlocked)
 	}
 

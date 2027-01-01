@@ -389,11 +389,22 @@ export function createRenderer(
 	// each frame; its glyphs stay resident while such a scene is.
 	let damageRows: readonly import("@/engine/contracts/damage-text").DamageText[] = [];
 	const damageTextures = damageTextAssets();
-	const world = createWorldRenderer( undefined, readPickAlpha, random, sound ),
+	const world = createWorldRenderer( undefined, readPickAlpha, random, sound, phone ),
 		characters = createCharacters( random, {}, harbour );
 	// Stale-draw release stacks cost an Error per released draw: a probe only.
 	const releaseStacks = diagnostics.drawReleaseStacks === true;
-	let device = createDevice( diagnostics.gpuTiming, diagnostics.gpuAnimation !== false, false, false, releaseStacks );
+	// The clock of this renderer's device starts: a start that outlives
+	// its leg's bound is replaced like a loss (#5174, device-start.ts).
+	const startWatch = createStartWatch( performance.now() );
+	let device = createDevice(
+		diagnostics.gpuTiming,
+		diagnostics.gpuAnimation !== false,
+		false,
+		false,
+		releaseStacks,
+		false,
+		startWatch.answeredLate
+	);
 	// Whether this page's devices draw without indirect draws from now on: once
 	// a chip hung, every replacement does (gpu-facts.ts avoidsIndirectDraws).
 	let directDraws = false;
@@ -401,9 +412,6 @@ export function createRenderer(
 	// The options that scene was drawn with (experimental is replaced, never changed).
 	let lastVideo = experimental, lastBloom = false;
 	const deviceRecovery = createDeviceRecovery();
-	// The clock of this renderer's device starts: a start that outlives
-	// its leg's bound is replaced like a loss (#5174, device-start.ts).
-	const startWatch = createStartWatch( performance.now() );
 	// The texture features of the first device that learns them; the variant
 	// is chosen once per page. A device lost before it learned them hands over
 	// to its replacement (followFeatures); once no device will, they are empty,
@@ -584,7 +592,8 @@ export function createRenderer(
 			true,
 			fallbackAdapter,
 			releaseStacks,
-			directDraws
+			directDraws,
+			startWatch.answeredLate
 		);
 		startWatch.replaced( performance.now(), lost );
 		followFeatures( device );

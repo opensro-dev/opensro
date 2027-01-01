@@ -18,6 +18,7 @@ whether a dock, a creation preview or a world roster needs one.
 ===========================================================================
 */
 
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type { TradeSkinPools } from "@/engine/foundation/animation/trade-appearance";
 import { validateEquipmentBranches } from "@/engine/foundation/animation/equipment-sockets";
 import { validateEquipmentParticles } from "@/engine/foundation/animation/equipment-particles";
@@ -36,7 +37,6 @@ import { skillSoundRoots } from "@/engine/foundation/animation/sound-selectors";
 import { animationMetadata, type AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
 import type { CharacterActor } from "@/engine/contracts/character";
 import type {
-	ClipFacts,
 	DeathModel,
 	DropModel,
 	FortressFlagModel,
@@ -46,7 +46,14 @@ import type {
 	SecondaryModel,
 	SoundRule
 } from "./internal/catalogue-rows";
-import { effectProgramModel } from "@/engine/foundation/assets/effect-programs";
+import {
+	admitDeathModel,
+	admitSecondaryModel,
+	clipFacts,
+	joinModelResources,
+	particlePlanes,
+	sharedBySource
+} from "./model-rows";
 import { decodeFortressFlagPlacements } from "@/engine/foundation/gameplay/fortress-flags";
 
 /*
@@ -78,107 +85,6 @@ One fetched manifest, as the resource owner's poll returns it.
 export interface PublishedResult {
 	readonly path: string;
 	readonly buffer: ArrayBuffer;
-}
-
-/*
-================
-clipFacts
-
-A body's clip facts (ClipFacts), from its validated clip list. Each
-choice is the one actor-motion.ts made by scanning the list every frame.
-================
-*/
-export function clipFacts( clips: readonly string[] ): ClipFacts {
-	const names: ReadonlySet<string> = new Set( clips );
-	return {
-		names,
-		fallback: names.has( "stand" ) ? "stand" : clips[0] ?? "",
-		quickDeath: names.has( "deathquick" ) ? "deathquick" : names.has( "downdie" ) ? "downdie" : "death",
-		deathLoop: names.has( "deathLoop" ) ? "deathLoop" : names.has( "deathloop" ) ? "deathloop" : "death",
-		loopsDeath: names.has( "deathLoop" ) || names.has( "deathloop" ),
-		sitting: names.has( "sit" ) ? "sit" : "charselect-state14",
-		sitDown: names.has( "sitdown" ) ? "sitdown" : "charselect-state13",
-		standUp: names.has( "standup" ) ? "standup" : "charselect-state15",
-		hit: names.has( "hit1" ) ? "hit1" : names.has( "hit" ) ? "hit" : ""
-	};
-}
-
-/*
-================
-admitDeathModel
-
-One "death" manifest row: the characterInfo death BSR every requiredBy
-codename loads on death (CICharactor_Action_KnockdownDie 8E64F0). Its mesh
-projections are the same ones a body row receives.
-================
-*/
-function admitDeathModel( row: Resource & { requiredBy?: unknown; }, deaths: Map<string, DeathModel> ) {
-	if ( !Array.isArray( row.requiredBy ) || row.requiredBy.some( owner => typeof owner !== "string" ) ) {
-		throw new Error( "Invalid death model owners" );
-	}
-	const model = admitSecondaryModel( row );
-	for ( const owner of row.requiredBy as string[] ) deaths.set( owner, model );
-}
-
-/*
-================
-admitSecondaryModel
-
-Booths and death resources carry the same BSR animation and modifier planes.
-================
-*/
-function admitSecondaryModel( row: Partial<Resource> ): SecondaryModel {
-	if (
-		!row ||
-		typeof row.glb !== "string" || !row.glb.startsWith( "/assets/npc/" ) || row.glb.includes( ".." ) ||
-		!row.glb.endsWith( ".glb" ) ||
-		!Array.isArray( row.clips ) || row.clips.some( clip => typeof clip !== "string" )
-	) throw new Error( "Invalid secondary model" );
-	const particles = modelAnimationParticles( row.particleModifiers );
-	const model: SecondaryModel = {
-		glb: row.glb,
-		clips: row.clips,
-		clipFacts: clipFacts( row.clips ),
-		animationStates: row.animationStates ? animationMetadata( row.animationStates ) : undefined,
-		ambientParticles: modelAmbientParticles( row.particleModifiers ),
-		animationParticles: particles,
-		animationParticlePaths: [
-			...new Set(
-				particles.flatMap( set => set.particles.map( p => effectProgramModel( p.effectPath ) ) )
-			)
-		],
-		modifierBindings: modelAnimationBindings( row.animationBindings ),
-		modifierSelectors: modelModifierSets( row.modifierSets )
-	};
-	return model;
-}
-
-/*
-================
-joinModelResources
-
-The NPC manifest stores each baked model once under its BSR and keeps one
-slim row per reference (npcManifest.mjs, v9); a row is its resource with
-the reference's own fields over it. A row naming a BSR the file does not
-hold is a broken publication.
-================
-*/
-function joinModelResources(
-	models: Resource[] | Record<string, Resource> | undefined,
-	resources: Record<string, Partial<Resource>>
-): Record<string, Resource> {
-	const joined: Record<string, Resource> = {};
-	for ( const [codename, row] of Object.entries( models ?? {} ) ) {
-		const bsr = (row as { bsr?: unknown; }).bsr;
-		if ( typeof bsr !== "string" ) {
-			joined[codename] = row;
-			continue;
-		}
-		const resource = resources[bsr];
-		if ( !resource || typeof resource !== "object" ) throw Error( "Missing model resource " + bsr );
-		joined[codename] = { ...resource, ...row } as Resource;
-	}
-	return joined;
 }
 
 /*
@@ -505,7 +411,7 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 		*/
 		admit( result: PublishedResult ) {
 			try {
-				const decoded = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) );
+				const decoded = receivedJson( result.buffer );
 				const value = decoded as {
 					effectAppearanceStores?: number[][];
 					effectAppearanceReferences?: readonly (readonly [number, number, number])[];
@@ -614,9 +520,14 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 						throw new Error( "Invalid character manifest" );
 					}
 				}
-				// The manifest's references share their BSR's clip list
-				// (joinModelResources), so they share its facts.
-				const factsByClips = new Map<readonly string[], ClipFacts>();
+				// The manifest's references share their BSR's clips, animations
+				// and modifier planes (joinModelResources): a few hundred
+				// BSRs for thousands of rows, so each is read once.
+				const factsOf = sharedBySource( clipFacts ),
+					planesOf = sharedBySource( particlePlanes ),
+					bindingsOf = sharedBySource( modelAnimationBindings ),
+					selectorsOf = sharedBySource( modelModifierSets ),
+					statesOf = sharedBySource( animationMetadata );
 				for ( const row of rows ) {
 					if (
 						row.materialKind !== undefined &&
@@ -633,27 +544,14 @@ export function createPresentationCatalog( owners: CatalogOwners, demanded?: rea
 							))
 					) throw Error( "Invalid monster material variants" );
 					const staged = readStructureVisuals( row, modelAmbientParticles );
-					let facts = factsByClips.get( row.clips );
-					if ( !facts ) {
-						facts = clipFacts( row.clips );
-						factsByClips.set( row.clips, facts );
-					}
 					nextCatalog.set( row.refObjId, {
 						...row,
-						clipFacts: facts,
+						clipFacts: factsOf( row.clips ),
 						...(staged ? { structureVisuals: staged } : {}),
-						ambientParticles: modelAmbientParticles( row.particleModifiers ),
-						animationParticles: modelAnimationParticles( row.particleModifiers ),
-						animationParticlePaths: [
-							...new Set(
-								modelAnimationParticles( row.particleModifiers ).flatMap( s =>
-									s.particles.map( p => effectProgramModel( p.effectPath ) )
-								)
-							)
-						],
-						modifierBindings: modelAnimationBindings( row.animationBindings ),
-						modifierSelectors: modelModifierSets( row.modifierSets ),
-						animationStates: row.animationStates ? animationMetadata( row.animationStates ) : undefined
+						...planesOf( row.particleModifiers ),
+						modifierBindings: bindingsOf( row.animationBindings ),
+						modifierSelectors: selectorsOf( row.modifierSets ),
+						animationStates: row.animationStates ? statesOf( row.animationStates ) : undefined
 					} );
 				}
 				if ( result.path === "/assets/anim/manifest.json" ) {

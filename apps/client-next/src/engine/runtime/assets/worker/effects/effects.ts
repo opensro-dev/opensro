@@ -96,9 +96,18 @@ export function createEffectDecoder() {
 				throw new Error( "Invalid effect catalog" );
 			}
 			const result: Record<string, EffectRecord> = {};
+			// A skill's levels draw alike: of v1.150's 28,807 records 2,412
+			// differ. Equal records share one decoded record, here and in the
+			// page the catalog is posted to (#4545).
+			const decoded = new Map<string, EffectRecord>();
 			for ( const [id, record] of Object.entries( value ) ) {
 				// Aliases draw their original's decoded record (below).
 				if ( effectRecordAlias( record ) !== undefined ) continue;
+				const content = JSON.stringify( record ), twin = decoded.get( content );
+				if ( twin ) {
+					result[id] = twin;
+					continue;
+				}
 				const row = record as {
 					animSlotKey?: number;
 					hitLight?: EffectRecord["hitLight"];
@@ -199,7 +208,7 @@ export function createEffectDecoder() {
 					) || ![ hitLight.duration, hitLight.range, hitLight.attenuation ].every( Number.isFinite ))
 				) throw Error( "Invalid hit light" );
 				const spineAim = row.spineAim ? spineAimRecord( row.spineAim ) : undefined;
-				result[id] = {
+				const effect: EffectRecord = {
 					hitLight,
 					...(spineAim ? { spineAim } : {}),
 					attachedMotion,
@@ -342,6 +351,8 @@ export function createEffectDecoder() {
 						};
 					} )
 				};
+				decoded.set( content, effect );
+				result[id] = effect;
 			}
 			return resolveEffectRecordAliases( value, result );
 		}

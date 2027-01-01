@@ -6,8 +6,8 @@ unique-status-hud.ts - the Unique Status window's state (port-only)
 Port-only, not native (#3531). The window lists the uniques of the
 worker's feed (contracts/unique-status.ts) on four tabs and lets the
 player mark uniques to be alerted about. Edits are a draft until Save:
-the marks, whether appearances and deaths alert, and whether the
-browser may speak.
+the marks, whether appearances and deaths alert, whether an alert plays
+a sound, and whether the browser may speak.
 Saving is also the only moment browser permission is asked for (ui.ts
 asks, right there, after the player opted in). Alerts follow the saved
 list, never the draft.
@@ -15,8 +15,8 @@ list, never the draft.
 This owner carries the window's whole behaviour: the click routing,
 the list's wheel and thumb state, and the server clock run forward
 between feed frames. ui.ts keeps only the window admission, the
-draw-operation loop, and the two platform calls a Save can ask for
-(persisting the list, requesting the browser's permission).
+draw-operation loop, and what a Save can ask for (persisting the list,
+playing the alert sound once, requesting the browser's permission).
 
 Alert changes are decided here, on the feed's revision: the first feed
 after entering the world is the baseline and alerts on nothing, so a
@@ -38,6 +38,7 @@ import {
 	type UniqueStatusTab
 } from "@/engine/foundation/gameplay/unique-status";
 import { containsPoint } from "@/engine/foundation/ui/hit-test";
+import { askBrowserNotice, browserNoticeState, showBrowserNotice } from "./browser-notice";
 
 // The list's scroll bar: its arrows and its thumb.
 const SCROLL = verticalScrollIds( "unique-status-scroll" );
@@ -53,6 +54,7 @@ export interface UniqueStatusDraft {
 	readonly refs: readonly number[];
 	readonly spawns: boolean;
 	readonly deathsToo: boolean;
+	readonly sound: boolean;
 	readonly browser: boolean;
 }
 
@@ -61,13 +63,15 @@ export interface UniqueStatusDraft {
 UniqueStatusAction
 
 What a click asks the page to do beyond the state it already changed:
-persist this saved list, and (only for a Save that turned browser
-notifications on) ask the browser's permission - on Save, and only
-there. Both are platform calls, so they stay in ui.ts.
+persist this saved list, play the alert sound when Save turned it on (so
+the player hears what to listen for), and ask the browser's permission -
+on Save, and only there: when it turned browser notifications on, or while
+the browser has not allowed them yet. They stay in ui.ts.
 ================
 */
 export interface UniqueStatusAction {
 	readonly save: UniqueNotifySettings | null;
+	readonly playSound: boolean;
 	readonly askPermission: boolean;
 }
 
@@ -94,19 +98,23 @@ notifyBrowserUnique
 
 The browser's own notification for a marked unique's flip - only when
 the saved list allows it and the browser's permission (granted at
-Save, never asked here) is in place. A browser without the
-Notification API simply stays quiet.
+Save, never asked here) is in place.
 ================
 */
 export function notifyBrowserUnique( flip: UniqueStatusFlip, allowed: boolean ): void {
-	if ( !allowed || typeof Notification === "undefined" || Notification.permission !== "granted" ) {
-		return;
-	}
-	try {
-		new Notification( flip.row.name, { body: uniqueStatusAlertText( flip ) } );
-	} catch {
-		// A refused notification is the browser's business, not a frame's.
-	}
+	if ( allowed ) showBrowserNotice( flip.row.name, uniqueStatusAlertText( flip ) );
+}
+
+/*
+================
+askBrowserUnique
+
+The question a Save asks; an allowed browser answers with a first
+notice, so the player sees that the alerts arrive.
+================
+*/
+export function askBrowserUnique( copy: ( key: string ) => string, answered: () => void ): void {
+	askBrowserNotice( copy( "UIIT_PORT_UNIQUE_STATUS_TITLE" ), copy( "UIIT_PORT_UNIQUE_STATUS_BROWSER_ON" ), answered );
 }
 
 /*
@@ -145,6 +153,7 @@ Unsaved edits exist (the Save button's state).
 	function dirty(): boolean {
 		return draft.spawns !== saved.spawns ||
 			draft.deathsToo !== saved.deathsToo ||
+			draft.sound !== saved.sound ||
 			draft.browser !== saved.browser ||
 			draft.refs.length !== saved.refs.length ||
 			draft.refs.some( ( ref, i ) => ref !== saved.refs[i] );
@@ -241,24 +250,40 @@ is not this window's.
 				draft = { ...draft, spawns: !draft.spawns };
 			} else if ( id === "unique-status-deaths" ) {
 				draft = { ...draft, deathsToo: !draft.deathsToo };
+			} else if ( id === "unique-status-sound" ) {
+				draft = { ...draft, sound: !draft.sound };
 			} else if ( id === "unique-status-browser" ) {
 				draft = { ...draft, browser: !draft.browser };
 			} else if ( id === "unique-status-save" ) {
-				if ( !dirty() ) return { save: null, askPermission: false };
+				// A question the player closed is asked again, list unchanged or not.
+				if ( !dirty() ) {
+					return {
+						save: null,
+						playSound: false,
+						askPermission: saved.browser && browserNoticeState() === "default"
+					};
+				}
+				const turnedOn = draft.browser && !saved.browser;
+				const soundTurnedOn = draft.sound && !saved.sound;
 				saved = {
 					refs: [ ...draft.refs ],
 					spawns: draft.spawns,
 					deathsToo: draft.deathsToo,
+					sound: draft.sound,
 					browser: draft.browser
 				};
 				draft = saved;
-				return { save: saved, askPermission: saved.browser };
+				return {
+					save: saved,
+					playSound: soundTurnedOn,
+					askPermission: turnedOn || (saved.browser && browserNoticeState() !== "granted")
+				};
 			} else if ( id === SCROLL.up || id === SCROLL.down ) {
 				scroll( id === SCROLL.up ? -1 : 1, drawnList?.total ?? 0, drawnList?.page ?? 0 );
 			} else {
 				return null;
 			}
-			return { save: null, askPermission: false };
+			return { save: null, playSound: false, askPermission: false };
 		},
 		/*
 ================

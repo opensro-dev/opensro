@@ -92,6 +92,8 @@ type monsterImpactCaster struct {
 	credit uint32
 	level  uint8
 	from   simulation.Spawn
+	// siegeEngine is a fortress war's ram or catapult (siege_engine.go).
+	siegeEngine bool
 }
 
 /*
@@ -113,6 +115,10 @@ func (rt *Runtime) planCreatureMonsterImpacts(caster monsterImpactCaster, skill 
 	// (siege_object_attack.go): companions, creatures and credited
 	// hits plan nothing against one.
 	if rt.siegeFlagImpactRefused(caster, skill, target) {
+		return nil, false
+	}
+	// A fortress structure likewise (structure_attack.go).
+	if rt.structureImpactRefused(caster, skill, target) {
 		return nil, false
 	}
 	mover, ok := rt.Monsters.Mover(division, target.Gid)

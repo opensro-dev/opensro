@@ -17,7 +17,7 @@ ETC2) cannot be decoded and carries its source's mask instead.
 */
 
 import type { NativeTexture } from "@/engine/contracts/texture";
-import { decodeNativeTextureLevel, nativeTextureDecodable } from "@/engine/foundation/assets/native-texture";
+import { decodeNativeAlpha, nativeTextureDecodable } from "@/engine/foundation/assets/native-texture";
 import type { PickAlpha } from "@/engine/foundation/rendering/picking";
 
 /*
@@ -35,6 +35,17 @@ export function rgbaPickAlpha( width: number, height: number, rgba: ArrayLike<nu
 
 /*
 ================
+opaquePickAlpha
+
+One texel, sampled as 1 everywhere; the caller keeps it per texture.
+================
+*/
+function opaquePickAlpha(): PickAlpha {
+	return { width: 1, height: 1, pixels: new Uint8Array( [ 255 ] ) };
+}
+
+/*
+================
 nativePickAlpha
 
 The alpha of a native block texture's first level: DXT1 punch-through and
@@ -44,16 +55,16 @@ cutout object (leaves, fences) picked as a solid quad.
 
 A variant reads the mask the build took from the same BC texels, so it
 picks exactly as the original does; one without a mask had an opaque
-source, which picks as a one-texel opaque mask (every sample 1).
+source. An opaque texture picks as one opaque texel.
 ================
 */
 export function nativePickAlpha( texture: NativeTexture ): PickAlpha {
 	if ( nativeTextureDecodable( texture.format ) ) {
-		return rgbaPickAlpha( texture.width, texture.height, decodeNativeTextureLevel( texture, 0 ) );
+		const pixels = decodeNativeAlpha( texture );
+		return pixels ? { width: texture.width, height: texture.height, pixels } : opaquePickAlpha();
 	}
 	if ( texture.pickAlpha ) return { width: texture.width, height: texture.height, pixels: texture.pickAlpha };
-	// One texel sampled as 1 everywhere; the caller keeps it per texture.
-	return { width: 1, height: 1, pixels: new Uint8Array( [ 255 ] ) };
+	return opaquePickAlpha();
 }
 
 /*

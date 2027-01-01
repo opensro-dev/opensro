@@ -20,20 +20,22 @@ A layer that runs out of room rebuilds at twice its live members' size,
 which reclaims released members' slots. A removal that leaves the members
 under a quarter of the layer rebuilds it smaller the same way: regions
 come and go as the camera moves, and a layer sized for its high-water mark
-would hold that GPU memory for good. A member's own packed stream
-(Geometry.vertices) follows its seam stitching, so a rebuild or a re-admit
-after device loss writes its current vertices.
+would hold that GPU memory for good. A member's own positions follow its
+seam stitching, so a rebuild or a re-admit after device loss writes its
+current vertices.
 
 The layer keeps no CPU copy of its vertex buffer: every byte of a member's
-slot comes from the member's own stream (streamVertices), so a mirror
-would only duplicate the members. Slots past the members are never
-indexed.
+slot is expanded from the member's positions and corner bytes
+(terrain-vertices.ts), or read from its own packed stream when it has no
+corner bytes, so a mirror would only duplicate the members. Slots past the
+members are never indexed.
 
 ===========================================================================
 */
 import type { TerrainRange, WorldGroup, WorldScene } from "@/engine/contracts/scene";
 import type { GeometryCommands, GeometryDraw, ImageDraw } from "../internal/gpu-contract";
 import { RANGE_WORDS } from "@/engine/foundation/rendering/gpu-record-layouts";
+import { expandTerrain } from "@/engine/foundation/rendering/terrain-vertices";
 
 // Packed floats per vertex (packGeometryVertices).
 const VERTEX_FLOATS = 14;
@@ -87,12 +89,42 @@ function capacityFor( need: number ): number {
 
 /*
 ================
+checkSpan
+
+Throws unless length positions from start lie within count and are finite.
+================
+*/
+function checkSpan( positions: Float32Array, count: number, start: number, length: number ) {
+	const whole = Number.isInteger( start ) && Number.isInteger( length );
+	if ( !whole || start < 0 || length < 0 || start + length > count ) throw Error( "Invalid position range" );
+	for ( let i = start * 3; i < (start + length) * 3; i++ ) {
+		if ( !Number.isFinite( positions[i]! ) ) throw Error( "Invalid position update" );
+	}
+}
+
+/*
+================
+writePositions
+
+Copies count positions from start into the packed stream.
+================
+*/
+function writePositions( packed: Float32Array, positions: Float32Array, start: number, count: number ) {
+	for ( let i = start; i < start + count; i++ ) {
+		packed[i * VERTEX_FLOATS] = positions[i * 3]!;
+		packed[i * VERTEX_FLOATS + 1] = positions[i * 3 + 1]!;
+		packed[i * VERTEX_FLOATS + 2] = positions[i * 3 + 2]!;
+	}
+}
+
+/*
+================
 eligible
 ================
 */
 function eligible( group: WorldGroup ): boolean {
 	return group.terrainSector !== undefined && !!group.ranges && !!group.material.terrain &&
-		!!group.geometry.vertices;
+		!!(group.geometry.corners ?? group.geometry.vertices);
 }
 
 /*
@@ -103,6 +135,8 @@ createTerrainLayers
 export function createTerrainLayers() {
 	const layers = new Map<string, Layer>(), members = new Map<WorldGroup, Member>();
 	const sceneCapacities = new WeakMap<WorldScene, Map<string, { vertices: number; indices: number; }>>();
+	// The packed vertices of the last expanded members, reused.
+	let expanded = new Float32Array( 0 );
 	// Bumped whenever a layer's draw is replaced or released. A list built
 	// before the bump may hold a draw whose buffers are destroyed when the
 	// releasing frame closes, so it must not be drawn again.
@@ -174,6 +208,23 @@ export function createTerrainLayers() {
 
 	/*
 	================
+	packedOf
+
+	A member's packed vertices from start, valid until the next call.
+	================
+	*/
+	function packedOf( group: WorldGroup, start: number, count: number ): Float32Array {
+		const floats = count * VERTEX_FLOATS;
+		if ( !group.geometry.corners ) {
+			return group.geometry.vertices!.subarray( start * VERTEX_FLOATS, start * VERTEX_FLOATS + floats );
+		}
+		if ( expanded.length < floats ) expanded = new Float32Array( floats );
+		expandTerrain( group.geometry, start, count, expanded );
+		return expanded.subarray( 0, floats );
+	}
+
+	/*
+	================
 	writeSource
 
 	A member's indices, offset by its vertex slot, at its span of the
@@ -211,7 +262,7 @@ export function createTerrainLayers() {
 		for ( const [group, member] of layer.members ) {
 			member.base = layer.top;
 			member.source = layer.sourceTop;
-			geometry.streamVertices( layer.draw, member.base, group.geometry.vertices! );
+			geometry.streamVertices( layer.draw, member.base, packedOf( group, 0, member.vertices ) );
 			writeSource( geometry, layer, group, member );
 			layer.top += member.vertices;
 			layer.sourceTop += group.geometry.indices.length;
@@ -264,7 +315,7 @@ export function createTerrainLayers() {
 				rebuild( geometry, layer, vertices, indices );
 			}
 			const member: Member = { layer, base: layer.top, vertices, source: layer.sourceTop, ranges: [] };
-			geometry.streamVertices( layer.draw, member.base, group.geometry.vertices! );
+			geometry.streamVertices( layer.draw, member.base, packedOf( group, 0, vertices ) );
 			writeSource( geometry, layer, group, member );
 			layer.top += vertices;
 			layer.sourceTop += indices;
@@ -354,9 +405,10 @@ export function createTerrainLayers() {
 		================
 		updatePositions
 
-		Seam stitching of a member: kept in its own packed stream and each
-		range of it streamed to its slot of the layer. Positions are checked
-		before the stream changes, as geometry's own updatePositions checks.
+		Seam stitching of a member: each range of its positions streamed to
+		its slot of the layer, and kept in the member's packed stream when it
+		has one. Positions are checked before anything changes, as geometry's
+		own updatePositions checks.
 		================
 		*/
 		updatePositions(
@@ -365,29 +417,13 @@ export function createTerrainLayers() {
 			positions: Float32Array,
 			ranges: readonly (readonly [number, number])[]
 		) {
-			const member = members.get( group )!, own = group.geometry.vertices!, count = member.vertices;
+			const member = members.get( group )!, own = group.geometry.vertices, count = member.vertices;
 			if ( positions.length !== count * 3 ) throw Error( "Invalid position update" );
-			for ( const [start, length] of ranges ) {
-				if (
-					!Number.isInteger( start ) || !Number.isInteger( length ) || start < 0 || length < 0 ||
-					start + length > count
-				) throw Error( "Invalid position range" );
-				for ( let i = start * 3; i < (start + length) * 3; i++ ) {
-					if ( !Number.isFinite( positions[i]! ) ) throw Error( "Invalid position update" );
-				}
-			}
+			for ( const [start, length] of ranges ) checkSpan( positions, count, start, length );
 			for ( const [start, length] of ranges ) {
 				if ( !length ) continue;
-				for ( let i = start; i < start + length; i++ ) {
-					own[i * VERTEX_FLOATS] = positions[i * 3]!;
-					own[i * VERTEX_FLOATS + 1] = positions[i * 3 + 1]!;
-					own[i * VERTEX_FLOATS + 2] = positions[i * 3 + 2]!;
-				}
-				geometry.streamVertices(
-					member.layer.draw,
-					member.base + start,
-					own.subarray( start * VERTEX_FLOATS, (start + length) * VERTEX_FLOATS )
-				);
+				if ( own ) writePositions( own, positions, start, length );
+				geometry.streamVertices( member.layer.draw, member.base + start, packedOf( group, start, length ) );
 			}
 		},
 		/*

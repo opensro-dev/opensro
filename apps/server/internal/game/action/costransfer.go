@@ -61,7 +61,7 @@ func (rt *Runtime) applyCosTransfer(c *enterworld.Character, q wire.ItemMoveRequ
 		if !found {
 			return false
 		}
-		if _, err := enterworld.BuildCOSRecord(&candidate, ref, rt.deps.ItemReferences()); err != nil {
+		if err := enterworld.CheckCOSRecord(&candidate, ref, rt.deps.ItemReferences()); err != nil {
 			return false
 		}
 		// Rebuilding the player inventory detaches its summoner records. Commit

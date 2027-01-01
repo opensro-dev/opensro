@@ -53,6 +53,7 @@ function context( record, reference, extra = {} ) {
 
 test("830EC0 maps bands to record classes; quest companions retain default class zero", () => {
 	assert.deepEqual( [ 1, 2, 3, 4, 5, 6 ].map( cos.cosClass ), [ 0, 1, 3, 2, 4, 0 ] );
+	assert.deepEqual( [ 9, 10, 11, 12 ].map( cos.cosClass ), [ null, 0, 0, null ], "the siege engines ride" );
 });
 
 test("6A1920 enables the inventory tab only for transport (class 1) and pickup (class 2) companions", () => {

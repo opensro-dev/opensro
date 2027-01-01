@@ -6,7 +6,8 @@ commit_batch_test.go - the statements kept between commits
 The commits run on statements compiled once for the database handle
 (commit_batch.go). These tests take a set through what a store meets: the
 same texts again, a batch that fails on a bad row or a bad text, and a
-new handle.
+new handle. The character rows a batch keeps until then are held against
+what their encoder wrote.
 
 ===========================================================================
 */
@@ -15,9 +16,14 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"opensro.online/server/internal/domain"
 )
 
 const (
@@ -102,5 +108,97 @@ func TestCommitStatementsOutliveTheirCommit(t *testing.T) {
 	}
 	if got := rows(second); got != 1 {
 		t.Fatalf("%d rows in the second database, want 1", got)
+	}
+}
+
+/*
+================
+TestKeptRecordsReachTheDiskAsText
+
+Batches of character rows recorded through one borrowed encode buffer and
+applied later, as the asynchronous writer does. Each row is the text its
+encoder wrote, whatever the buffer and the pool held since; a failed
+apply can run again; a released batch holds nothing.
+================
+*/
+func TestKeptRecordsReachTheDiskAsText(t *testing.T) {
+	t.Parallel()
+	const rounds, rowsInBatch = 6, 5
+	s := openTestSync(t, t.TempDir(), newTestClock())
+	statements := &commitStatements{}
+	apply := func(batch *commitBatch, db *sql.DB) error {
+		_, _, err := batch.apply(batchApply{db: db, statements: statements, now: time.Now})
+		return err
+	}
+	record := func(round, id int) string {
+		return fmt.Sprintf(`{"name":"Çağrı 龍 \"%d\"","fill":"%s"}`, id, strings.Repeat(strconv.Itoa(round), 10+id*round*40))
+	}
+	borrowed := make([]byte, 0, 64)
+	build := func(round int) *commitBatch {
+		batch := &commitBatch{}
+		rows := characterRowCommit{tx: batch}
+		for id := range rowsInBatch {
+			borrowed = append(borrowed[:0], record(round, id)...)
+			if err := rows.writeRow(testDivision, &domain.Character{ID: int64(id), Name: "Row" + strconv.Itoa(id)}, borrowed); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return batch
+	}
+	check := func(round int) {
+		t.Helper()
+		for id := range rowsInBatch {
+			var kind, text string
+			if err := s.db.QueryRow("SELECT typeof(record), record FROM characters WHERE division = ? AND id = ?",
+				testDivision, id).Scan(&kind, &text); err != nil {
+				t.Fatal(err)
+			}
+			if kind != "text" || text != record(round, id) {
+				t.Fatalf("round %d row %d is %s %q, want text %q", round, id, kind, text, record(round, id))
+			}
+		}
+	}
+
+	waiting := build(0)
+	for round := 1; round < rounds; round++ {
+		next := build(round)
+		if err := apply(waiting, s.db); err != nil {
+			t.Fatal(err)
+		}
+		waiting.release()
+		check(round - 1)
+		if waiting.statements != nil || waiting.records != nil {
+			t.Fatal("a released batch still holds its statements or records")
+		}
+		waiting = next
+	}
+
+	if err := apply(waiting, openBatchTestDB(t)); err == nil {
+		t.Fatal("a batch for a missing table committed")
+	}
+	if err := apply(waiting, s.db); err != nil {
+		t.Fatalf("the same batch again: %v", err)
+	}
+	check(rounds - 1)
+}
+
+/*
+================
+BenchmarkRecordCharacterRow
+
+What recording one character row of the usual size leaves behind.
+================
+*/
+func BenchmarkRecordCharacterRow(b *testing.B) {
+	record := []byte(strings.Repeat("r", 15000))
+	c := &domain.Character{ID: 1, Name: "Row"}
+	b.ReportAllocs()
+	for b.Loop() {
+		batch := &commitBatch{}
+		rows := characterRowCommit{tx: batch}
+		if err := rows.writeRow(testDivision, c, record); err != nil {
+			b.Fatal(err)
+		}
+		batch.release()
 	}
 }

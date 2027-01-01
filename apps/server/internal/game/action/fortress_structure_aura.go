@@ -188,11 +188,16 @@ func (rt *Runtime) advanceFortressStructureAuras(nowMs int64) []simulation.Divis
 auraStructures
 
 The objects that carry a standing skill in a fortress world: its
-structures and the flags a flag item placed (siege_tablet.go).
+structures and the flags a flag item placed (siege_tablet.go). The rows
+stand until the next call: the appearance lane asks every tick, war or
+not, and a row is some 2 KB, so both lanes read one list that is filled
+again (3.3% of all the live GameWorld allocated, 2027-01-01). Tick-owned;
+neither lane asks for a second world while it walks the first.
 ================
 */
 func (rt *Runtime) auraStructures(division string, world instance.ID) []monster.Instance {
-	return append(rt.Monsters.WorldStructures(division, world), rt.Monsters.WorldSiegeFlags(division, world)...)
+	rt.auraRows = rt.Monsters.AppendWorldStructurals(rt.auraRows[:0], division, world)
+	return rt.auraRows
 }
 
 /*

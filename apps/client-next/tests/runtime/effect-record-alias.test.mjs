@@ -63,6 +63,19 @@ test("the decoder decodes an original once and lends it to its aliases", () => {
 	assert.throws( () => createEffectDecoder().decode( encode( { 2: { remapOf: 1 } } ) ), /alias target/ );
 });
 
+test("equal records share one decoded record, and it survives the post to the page", () => {
+	const catalog = structuredClone(
+		createEffectDecoder().decode( encode( {
+			1: { animTable2: [ "ANI_ATTACK1" ], authoredStages: [] },
+			2: { animTable2: [ "ANI_ATTACK1" ], authoredStages: [] },
+			3: { animTable2: [ "ANI_ATTACK2" ], authoredStages: [] }
+		} ) )
+	);
+	assert.equal( catalog[2], catalog[1] );
+	assert.notEqual( catalog[3], catalog[1] );
+	assert.deepEqual( catalog[3]?.clips, [ "attack2" ] );
+});
+
 test("every levelled wolf attack draws the first wolf attack's swing", () => {
 	const raw = readPublishedAssetBytesSync( "/assets/skill/effectRecords.json" );
 	const published = JSON.parse( new TextDecoder().decode( raw ) );

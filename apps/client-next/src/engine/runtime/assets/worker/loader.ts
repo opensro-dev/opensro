@@ -27,6 +27,7 @@ serve.
 ===========================================================================
 */
 
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { assetRequestBudget } from "@/engine/foundation/assets/asset-budget";
 import { assetSlotsFree } from "@/engine/foundation/assets/asset-slots";
 import { createNavigationResources } from "./navigation/navigation";
@@ -138,7 +139,21 @@ export function createLoader( send: Send ) {
 		send( { kind: "release-stale" }, [] );
 	}
 	const packs = createPacks( download, progress.activity, hdAvailability, packGone, downloads.liveManifestValidator );
-	const characterModel = ( bytes: Uint8Array ) => models.character( models.decode( bytes ) );
+	/*
+	================
+	characterModel
+
+	A received GLB as a character model. The file and its binary chunk are
+	freed: the model's arrays and images are copies.
+	================
+	*/
+	function characterModel( bytes: Uint8Array ) {
+		const document = models.decode( bytes );
+		freeBytes( bytes );
+		const model = models.character( document );
+		freeBytes( document.binary );
+		return model;
+	}
 	const worldLoads = createWorldLoads( {
 		characterModel,
 		packs,
@@ -312,7 +327,9 @@ export function createLoader( send: Send ) {
 			return;
 		}
 		if ( kind === "effects" ) {
-			return deliver( { kind: "effects", id: request.id, catalog: modelLoads.effectCatalog( bytes ) }, [] );
+			const catalog = modelLoads.effectCatalog( bytes );
+			freeBytes( bytes );
+			return deliver( { kind: "effects", id: request.id, catalog }, [] );
 		}
 		if ( kind === "glb" ) {
 			const model = models.decode( bytes );

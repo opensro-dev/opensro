@@ -269,3 +269,24 @@ func TestCap110HivesJoinAsOneGroup(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestExpansionLootFollowsTheGearOrTheField
+
+#5013: the degree 10/11 drop table is installed with the gear, with the
+Alexandria field or with both, and with neither stays native.
+================
+*/
+func TestExpansionLootFollowsTheGearOrTheField(t *testing.T) {
+	for _, tc := range []struct {
+		items, field string
+		want         bool
+	}{{"", "", false}, {"off", "off", false}, {"on", "", true}, {"", "on", true}, {"on", "on", true}} {
+		t.Setenv(EnvCap110Items, tc.items)
+		t.Setenv(EnvCap110Monsters, tc.field)
+		if got := ExpansionLootEnabled(); got != tc.want {
+			t.Errorf("gear %q, field %q: installed %v, want %v", tc.items, tc.field, got, tc.want)
+		}
+	}
+}

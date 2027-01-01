@@ -137,6 +137,10 @@ const (
 	// ErrCodeStorageFull is UIIT_MSG_STRGERR_INVENTORY_FULL (01:07): the bag
 	// genuinely has no free slot.
 	ErrCodeStorageFull uint8 = 0x07
+	// ErrCodeItemCommandHeld is the reference server's 0x181D, its answer to
+	// an item command of a frozen, sleeping or stunned player. The client
+	// notice table has no 01:1D entry, so the refusal is silent.
+	ErrCodeItemCommandHeld uint8 = 0x1D
 	// ErrCodeStorageOperationBlocked is
 	// UIIT_MSG_STRGERR_STORAGE_OPERATION_BLOCKED (01:34, "You cannot move
 	// items or trade at the moment."): the guild warehouse answers it

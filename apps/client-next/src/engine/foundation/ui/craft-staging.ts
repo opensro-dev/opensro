@@ -97,7 +97,8 @@ export function heldCraftPlacements(
 ================
 craftPieces
 
-How many pieces the placed stacks make; 0 while a material is missing.
+How many pieces the placed stacks make; 0 while a material is missing. A recipe
+with a wait makes one.
 ================
 */
 export function craftPieces(
@@ -114,7 +115,7 @@ export function craftPieces(
 		const counts = group.items.map( pieces );
 		return group.one ? Math.max( ...counts ) : Math.min( ...counts );
 	} );
-	return Math.min( CRAFT_MOST_PIECES, ...groups );
+	return Math.min( recipe.wait ? 1 : CRAFT_MOST_PIECES, ...groups );
 }
 
 /*

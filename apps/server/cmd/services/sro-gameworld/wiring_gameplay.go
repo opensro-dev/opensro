@@ -231,7 +231,9 @@ func newGameplayPlane(
 	items.ConfigureSookArena(os.Getenv(sookarena.Env))
 	// SRO_STYRIA_CLASH (port-only, not native): the Styria Clash
 	// arena engine (#3648); its schedule is wired in wiring_register.
-	items.ConfigureStyria(os.Getenv(styria.Env))
+	if err := items.ConfigureStyria(os.Getenv(styria.Env)); err != nil {
+		return nil, fmt.Errorf("%s: %w", styria.Env, err)
+	}
 	// SRO_BATTLE_ARENA (port-only, not native): the Battle Arena
 	// registration lane (#3910); its schedule is wired in wiring_register.
 	items.ConfigureBattleArena(os.Getenv(battlearena.Env))

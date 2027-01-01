@@ -1,7 +1,8 @@
 /*
 ===========================================================================
 
-persistent-storage.ts - ask the browser to keep the verified game files
+persistent-storage.ts - what the browser says of its storage, and the ask
+to keep the verified game files there
 
 Best-effort storage is evicted whole, least recently used origin first,
 when the disk runs low; persistent storage is evicted only by the player
@@ -18,9 +19,25 @@ the client does not interrupt play to ask there.
 ===========================================================================
 */
 
+// Brave answers every quota estimate with this figure, so that a page cannot
+// tell computers apart by their disk (brave/brave-browser #12370). Its real
+// quota is Chrome's, and a put past that one is refused as usual.
+const HIDDEN_QUOTA_BYTES = 2_147_483_648;
+
 type StorageNavigator = Pick<Navigator, "userAgent"> & {
 	readonly storage?: Pick<StorageManager, "persist" | "persisted">;
 };
+
+/*
+================
+quotaHidden
+
+Whether an estimated quota is the figure a browser shows instead of its own.
+================
+*/
+export function quotaHidden( quota: number | undefined ) {
+	return quota === HIDDEN_QUOTA_BYTES;
+}
 
 /*
 ================

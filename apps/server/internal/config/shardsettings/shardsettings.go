@@ -78,6 +78,11 @@ var Settings = []Setting{
 	// under the same switch (scripts/content/job_equipment_import.py). It
 	// needs no other switch. v1.150 has no such gear: off is native.
 	{Env: "SRO_JOB_EQUIPMENT", NomadVar: "job_equipment", Default: "off", Catalogue: true, Origin: LaterNativeOrigin("v1.696")},
+	// Later-native (v1.696, #4982): the catapult and the battering ram a player
+	// crafts for a fortress war. The build stages their recipes
+	// (scripts/content/siege_engine_recipes.py). v1.150 has neither the recipes
+	// nor a way to use the engines, so "off" is native.
+	{Env: "SRO_FORTRESS_SIEGE_ENGINES", NomadVar: "fortress_siege_engines", Default: "off", Catalogue: true, Origin: LaterNativeOrigin("v1.696")},
 	// Later-native (v1.696, #4574): Awaken Stones upgrade gear of the 11th
 	// degree and up. The build stages the stones and the upgrade table under
 	// the same switch (scripts/content/awaken_stones_import.py) and refuses
@@ -135,12 +140,13 @@ var Settings = []Setting{
 	// Server only: the catalogue publishes the set items themselves and
 	// no set-bonus table, so nothing it publishes changes (#2542).
 	{Env: "SRO_CAP110_SET_BONUSES", NomadVar: "cap110_set_bonuses", Default: "off"},
-	// Port-only, not native: the degree-11 equipment and skill tiers
-	// (#1745). Consumed at build time, not at runtime: the variant build's
-	// import tools (cap110_item_import.py, cap110_skill_import.py) read
-	// them when the server data is built, and the GameWorld reads neither.
-	// Server only: the catalogue reads the built data, not its inputs.
-	{Env: "SRO_CAP110_ITEMS", NomadVar: "cap110_items", Default: "off"},
+	// Port-only, not native: the degree 10/11 equipment (#1745). The
+	// variant build stages the gear (cap110_item_import.py) and the table
+	// it drops from (cap110_monster_loot.py); the GameWorld and the
+	// catalogue install that table on the same switch, with or without
+	// SRO_CAP110_MONSTERS (#5013). SRO_MAX_ITEM_DEGREE=10 is the
+	// degree-10 half alone.
+	{Env: "SRO_CAP110_ITEMS", NomadVar: "cap110_items", Default: "off", Catalogue: true},
 	// Port-only, not native (owner 2026-12-06): the highest equipment
 	// degree that exists. Empty is every degree SRO_CAP110_ITEMS stages;
 	// "10" stages no degree-11 piece (cap110_items.py staged_degrees), so
@@ -160,6 +166,9 @@ var Settings = []Setting{
 	// one official source had active. Build time only:
 	// build_alexandria_variant.py reads it when the server data is built.
 	{Env: "SRO_ALEXANDRIA_PORT_STOCK", NomadVar: "alexandria_port_stock", Default: "off"},
+	// Port-only, not native: the skill ranks above the native cap (#1745).
+	// Build time only: cap110_skill_import.py reads it when the server data
+	// is built. Server only: the catalogue reads the built data.
 	{Env: "SRO_CAP110_SKILLS", NomadVar: "cap110_skills", Default: "off"},
 	// Port-only, not native: the Blue Berserk quest chains (the 95/100
 	// Army and Military Tests and the Alexandria 105/110 steps) with what
@@ -180,7 +189,7 @@ var Settings = []Setting{
 	// is absent.
 	{Env: "SRO_MALL_AVATARS", NomadVar: "mall_avatars", Default: "on"},
 	// Port-only, not native: the Pharaoh Tomb 1-3 population and gates. Needs
-	// SRO_CAP110_MONSTERS (its equipment drops).
+	// SRO_CAP110_MONSTERS (one build pass stages both populations).
 	{Env: "SRO_PHARAOH_TOMB", NomadVar: "pharaoh_tomb", Default: "off", Catalogue: true, Requires: "SRO_CAP110_MONSTERS"},
 	// Port-only, not native: the Pharaoh Temple (the job temple) in the
 	// Storm and Cloud Desert: seven dungeons behind two desert gates, and
@@ -191,8 +200,8 @@ var Settings = []Setting{
 	// native.
 	{Env: "SRO_PHARAOH_TEMPLE", NomadVar: "pharaoh_temple", Default: "off", Catalogue: true},
 	// Port-only, not native: the Qin-Shi tomb upper-floor population
-	// (#1800). Needs SRO_CAP110_MONSTERS (its drops ride the shared
-	// cap-110 loot catalogue).
+	// (#1800). Needs SRO_CAP110_MONSTERS (one build pass stages both
+	// populations).
 	{Env: "SRO_CAP110_QINSHI", NomadVar: "cap110_qinshi", Default: "off", Catalogue: true, Requires: "SRO_CAP110_MONSTERS"},
 	// Port-only, not native: Forgotten World (the GOD temple worlds:
 	// Togui Village, Flame Mountain, the Shipwreck), its population and its

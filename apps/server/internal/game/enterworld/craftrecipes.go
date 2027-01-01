@@ -50,7 +50,8 @@ type CraftGroupPublication struct {
 CraftRecipePublication
 
 Tab is the later client's page of recipes. Lessons is the gold each NPC asks
-for the recipe, by the NPC's codename.
+for the recipe, by the NPC's codename. Wait is the seconds before it can be
+crafted again.
 ================
 */
 type CraftRecipePublication struct {
@@ -61,6 +62,7 @@ type CraftRecipePublication struct {
 	Order     int64                   `json:"order"`
 	Level     int64                   `json:"level"`
 	Seconds   uint8                   `json:"seconds"`
+	Wait      uint32                  `json:"wait,omitempty"`
 	Materials []CraftGroupPublication `json:"materials"`
 	Results   []CraftItemPublication  `json:"results"`
 	Lessons   map[string]uint64       `json:"lessons,omitempty"`

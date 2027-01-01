@@ -9,6 +9,7 @@ The worker owns selection; admitted records nominate pets or summoner items.
 ===========================================================================
 */
 import { isSpiritItem } from "./avatar-socket";
+import { siegeEngineBand } from "./cos-bands";
 import { isFellowEvolutionPotion, fellowEvolutionTail } from "./fellow-evolution";
 import { constantNativeNotice } from "./native-notice";
 import type { SystemNotice } from "./system-notices";
@@ -472,7 +473,7 @@ Called after the decoded record enters the owned COS map.
 				if ( count > 1 ) return;
 				guildRepresentative = record;
 			}
-			if ( record.band < 1 || record.band > LAST_COS_BAND ) return;
+			if ( (record.band < 1 || record.band > LAST_COS_BAND) && !siegeEngineBand( record.band ) ) return;
 			tabs.push( record.gid );
 			selected = record.gid;
 		},

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/item/wire"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -148,5 +150,70 @@ func TestEntryNeverRestoresABroodActor(t *testing.T) {
 		if got := restoresAtEntry(&c.cos); got != c.want {
 			t.Errorf("%+v restores %v, want %v", c.cos, got, c.want)
 		}
+	}
+}
+
+/*
+================
+TestCheckCOSRecordAnswersAsTheBuild
+
+The check refuses what the build refuses and passes what it builds, and it
+writes nothing: a full bag is asked about three times for each item a pet
+picks up.
+================
+*/
+func TestCheckCOSRecordAnswersAsTheBuild(t *testing.T) {
+	const (
+		token    = "ITEM_ETC_SD_TOKEN_02"
+		summoner = "ITEM_COS_P_TEST_SCROLL"
+		capacity = 196
+	)
+	refs := tokenItemRefs{
+		token:    {RefObjID: 42864, Codename: token, TypeIDs: [4]int64{3, 3, 5, 1}},
+		summoner: {RefObjID: 2, Codename: summoner, TypeIDs: [4]int64{3, 2, 1, 1}},
+	}
+	row := func(codename string, slot int64) domain.InventoryRow {
+		return domain.InventoryRow{Slot: slot, RefObjID: refs[codename].RefObjID, Codename: codename, TypeFlags: refs[codename].TypeFlags(), StackCount: 1}
+	}
+	full := make([]domain.InventoryRow, capacity)
+	for slot := range full {
+		full[slot] = row(token, int64(slot))
+	}
+	noCount, longOwner, badVariance, nameless := row(token, 0), row(token, 0), row(token, 0), row(summoner, 0)
+	noCount.StackCount, badVariance.VarianceBits = 0, "blue"
+	nameless.Summon = &CharacterCOS{}
+	longOwner.TradeOwner = strings.Repeat("x", 70000)
+	pet := &CharacterCOS{GID: 7, RefObjID: 102, Name: "pet", InventorySlot: 14}
+	ref := &CharacterRef{RefObjID: 102, TidWord: 3<<11 | 0x1c6}
+	for name, tc := range map[string]struct {
+		rows []domain.InventoryRow
+		ok   bool
+	}{
+		"full bag":         {full, true},
+		"no rows":          {nil, true},
+		"too many rows":    {append(slices.Clone(full), row(token, 0)), false},
+		"a slot twice":     {[]domain.InventoryRow{row(token, 3), row(token, 3)}, false},
+		"past the bag":     {[]domain.InventoryRow{row(token, capacity)}, false},
+		"no count":         {[]domain.InventoryRow{noCount}, false},
+		"no number":        {[]domain.InventoryRow{badVariance}, false},
+		"empty scroll":     {[]domain.InventoryRow{row(summoner, 0)}, true},
+		"a pet of no kind": {[]domain.InventoryRow{nameless}, false},
+		"not in the table": {[]domain.InventoryRow{{Codename: "ITEM_GONE"}}, true},
+	} {
+		pet.Container = &domain.COSContainer{Capacity: capacity, Rows: tc.rows}
+		_, built := BuildCOSRecord(pet, ref, refs)
+		checked := CheckCOSRecord(pet, ref, refs)
+		if (built == nil) != tc.ok || (checked == nil) != tc.ok {
+			t.Errorf("%s: build %v, check %v, want ok %v", name, built, checked, tc.ok)
+		}
+	}
+	pet.Container = &domain.COSContainer{Capacity: capacity, Rows: full}
+	if allocated := testing.AllocsPerRun(10, func() { _ = CheckCOSRecord(pet, ref, refs) }); allocated > 0 {
+		t.Errorf("checking a full bag allocates %v times", allocated)
+	}
+	pet.Container.Rows = []domain.InventoryRow{longOwner}
+	_, built := BuildCOSRecord(pet, ref, refs)
+	if checked := CheckCOSRecord(pet, ref, refs); (built == nil) != (checked == nil) {
+		t.Errorf("a long trade owner: build %v, check %v", built, checked)
 	}
 }

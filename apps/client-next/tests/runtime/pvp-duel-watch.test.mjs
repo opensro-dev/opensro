@@ -245,7 +245,8 @@ test("a spectator's overlay offers Stop watching under the pill, and the target 
 	const stop = must( ops.find( op => op.kind === "button" && op.id === "pvp-duel-unwatch" ) );
 	const bottom = pvpDuelOverlayBottom( spectating, NOW, 0 );
 	assert.ok( stop.rect[1] + stop.rect[3] <= bottom, "the button ends above the overlay's bottom" );
-	assert.ok( bottom > pvpDuelOverlayBottom( feed( { match: watched } ), NOW, 0 ) );
+	const warmup = feed( { match: { ...watched, phase: "countdown", held: true } } );
+	assert.ok( bottom > pvpDuelOverlayBottom( warmup, NOW, 0 ), "a pill without a button ends higher" );
 	const fighter = pvpDuelOverlay( { screenWidth: 1024, feed: feed( { match: watched } ), now: NOW, resultUntil: 0 } );
 	assert.ok( !buttons( fighter ).includes( "pvp-duel-unwatch" ) );
 });

@@ -172,8 +172,8 @@ launch character reset, if desired, is a separate operator decision.
 
 Port-only, not native: the original client has no item links. While typing
 a chat line (or a Global Chatting line), hold Alt and click an item in the
-inventory window (bag, worn equipment or costume), the open storage, or the
-pet's bag. The line shows `<Name +N>` where the link sits; Backspace removes
+inventory window (bag, worn equipment or costume), your own open storage, or
+the pet's bag. The guild's storage cannot be linked. The line shows `<Name +N>` where the link sits; Backspace removes
 the whole link. Readers hover the name in the chat log to see the item's
 tooltip exactly as it was when the line was sent: plus, stats, blues and
 durability.

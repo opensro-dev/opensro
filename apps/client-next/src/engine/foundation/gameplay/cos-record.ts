@@ -1,3 +1,4 @@
+import { siegeEngineBand } from "./cos-bands";
 import { decodeInventoryItem } from "./inventory-item";
 import type { CosRecord } from "@/engine/contracts/gameplay";
 import { viewOf } from "@/engine/foundation/binary/byte-view";
@@ -25,7 +26,7 @@ export function decodeCosRecord(
 	const gid = u32(), refObjId = u32(), tid = refs.get( refObjId );
 	if ( tid === undefined ) return null;
 	const band = (tid >>> 11) & 31;
-	if ( (tid & 0x7fe) !== 0x1c6 || band < 1 || band > 6 ) return null;
+	if ( (tid & 0x7fe) !== 0x1c6 || (band < 1 || band > 6) && !siegeEngineBand( band ) ) return null;
 	if ( !gid ) throw new Error( "Invalid COS identity" );
 	const hp = u32(), mp = u32();
 	let experience: readonly [number, number] | undefined,

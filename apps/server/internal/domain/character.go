@@ -481,6 +481,10 @@ type Character struct {
 	// (port-only, later-native v1.696, schema 108); character_jobgear.go owns
 	// them. Behind a pointer so the record shell grows one word.
 	JobGear *JobGear `json:"jobGear,omitempty"`
+	// CraftWaits are the recipes that cannot be crafted again yet (port-only,
+	// later-native v1.696, schema 109); character_recipes.go owns them. Behind
+	// a pointer so the record shell grows one word.
+	CraftWaits *CraftWaits `json:"craftWaits,omitempty"`
 
 	// PublicHidden keeps the character off the community site's public read
 	// API (port-only, not native: the opensro.online privacy choice). Its

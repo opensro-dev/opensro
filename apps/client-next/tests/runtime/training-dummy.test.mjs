@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const { gmRequest } = await import( "../../src/engine/foundation/gameplay/gm-command.ts" );
 const { createAppearanceLookup } = await import( "../../src/engine/runtime/characters/appearance-lookup.ts" );
-const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 
 test("training dummy command resolves only published levels through native GM spawn", () => {
 	const monster = code => {

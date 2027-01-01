@@ -18,7 +18,7 @@ and whether a loading screen is due. The rest has its own owner:
 */
 
 import { sampleSoundTerrain, type SoundTerrain } from "@/engine/foundation/audio/terrain-sounds";
-import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
+import { receivedNativeTexture } from "@/engine/foundation/assets/received-file";
 import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { Pose } from "@/engine/contracts/gameplay";
@@ -245,7 +245,7 @@ export function createWorldStream(
 	*/
 	function receiveTexture( job: Job, result: AssetResult ): boolean {
 		if ( result.kind === "bytes" && job.path.endsWith( NATIVE_TEXTURE_SUFFIX ) ) {
-			renderer.setWorldTexture( job.path, decodeNativeTexture( new Uint8Array( result.buffer ) ) );
+			renderer.setWorldTexture( job.path, receivedNativeTexture( result.buffer ) );
 			return true;
 		}
 		if ( result.kind !== "image" ) return false;

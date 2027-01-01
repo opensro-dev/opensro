@@ -400,6 +400,7 @@ import {
 	petAssistOrders,
 	retainedPetAssists
 } from "@/engine/foundation/gameplay/pet-assist";
+import { siegeEngineBand, vehicleBand } from "@/engine/foundation/gameplay/cos-bands";
 import { cosBehaviorResult, applyCosBehavior, cosBehaviorRequest } from "@/engine/foundation/gameplay/cos-behavior";
 import { createFeedback } from "./feedback/feedback";
 import {
@@ -547,6 +548,8 @@ import {
 	pickMacroSkill
 } from "@/engine/foundation/gameplay/sro-macro-skill";
 import {
+	brokenHuntGear,
+	hammerMends,
 	HUNT_BYTE_PICKUP,
 	HUNT_BYTE_PILLAR,
 	HUNT_BYTE_RANGE,
@@ -566,8 +569,7 @@ import {
 	macroUsageTimeEnded,
 	pickMacroHuntAction,
 	type HuntBerserkMode,
-	type HuntMonsterPriority,
-	wornEquipmentBroken
+	type HuntMonsterPriority
 } from "@/engine/foundation/gameplay/sro-macro-hunt";
 import { macroPetSkills } from "@/engine/foundation/gameplay/macro-pet-skill";
 import { partyReviveGuard, REVIVE_PAUSED } from "@/engine/foundation/gameplay/macro-party-revive";
@@ -905,11 +907,13 @@ ordersRide
 
 692CB0's rider arm: every attack at a monster or a pet, from the world, a
 quickslot or the Action window, is the ridden companion's order. The server
-refuses a rider's own swing without a word.
+refuses a rider's own swing without a word. Port-only: a siege engine takes
+its orders against structures too.
 ================
 */
-function ordersRide( target: EntityState, local: EntityState | undefined ): boolean {
-	return !!local?.mountedOn && (target.kind === "monster" || target.kind === "cos");
+function ordersRide( target: EntityState, local: EntityState | undefined, engine: boolean ): boolean {
+	return !!local?.mountedOn &&
+		(target.kind === "monster" || target.kind === "cos" || (engine && target.kind === "structure"));
 }
 /*
 ================
@@ -4337,7 +4341,8 @@ state here before a command can claim a native wire conversation.
 				command.kind === "pvp-duel-join" || command.kind === "pvp-duel-leave" ||
 				command.kind === "pvp-duel-status" ||
 				command.kind === "pvp-duel-board" || command.kind === "pvp-duel-matches" ||
-				command.kind === "pvp-duel-watch" || command.kind === "pvp-duel-unwatch"
+				command.kind === "pvp-duel-watch" || command.kind === "pvp-duel-unwatch" ||
+				command.kind === "pvp-duel-surrender" || command.kind === "pvp-duel-ready"
 			) {
 				if ( !localGid ) return null;
 				const frame = readyDuelRequest( command, live, deferredSends );
@@ -5572,7 +5577,7 @@ state here before a command can claim a native wire conversation.
 				// the server refuses every other band-3 kind, so the band
 				// alone is the client's whole test here.
 				const rideableBand = record !== undefined &&
-					([ 1, 2 ].includes( record.band ) || (fellowRiding && record.band === 3));
+					(vehicleBand( record.band ) || (fellowRiding && record.band === 3));
 				if (
 					!record || record.dead || record.hp === 0 || !rideableBand ||
 					entity?.gid !== record.gid || entity.kind !== "cos" ||
@@ -5682,7 +5687,10 @@ state here before a command can claim a native wire conversation.
 				const remote = record?.band === 2 && !entity;
 				const visible = record && entity?.gid === record.gid && entity.kind === "cos" &&
 					(record.band === 1 || entity.ownerGid === localGid) && entity.refObjId === record.refObjId;
-				if ( !record || ![ 1, 2, 5, 6 ].includes( record.band ) || (!remote && !visible) ) {
+				if (
+					!record || !(vehicleBand( record.band ) || [ 5, 6 ].includes( record.band )) ||
+					(!remote && !visible)
+				) {
 					throw Error( "No owned COS to clean" );
 				}
 				const payload = new Uint8Array( 4 );
@@ -6478,10 +6486,14 @@ state here before a command can claim a native wire conversation.
 				payload[4] = 0x0b;
 				return sendFrame( { opcode: COS_COMMAND_REQUEST_OPCODE, payload } );
 			}
-			if ( command.kind === "cos-attack" || (command.kind === "attack" && ordersRide( entity, local )) ) {
+			// A siege engine is the one ride that attacks a structure (port-only);
+			// the server answers which.
+			const engine = siegeEngineBand( cosRecords.get( local?.mountedOn ?? 0 )?.band ?? 0 );
+			if ( command.kind === "cos-attack" || (command.kind === "attack" && ordersRide( entity, local, engine )) ) {
 				// 692CB0: a ride attacks a monster or another player's pet alike.
 				if (
-					!activeCos || activeCos.dead || (entity.kind !== "monster" && entity.kind !== "cos") ||
+					!activeCos || activeCos.dead ||
+					(entity.kind !== "monster" && entity.kind !== "cos" && !(engine && entity.kind === "structure")) ||
 					local?.mountedOn !== activeCos.gid
 				) {
 					throw Error( "No living active COS or attackable target" );
@@ -7907,7 +7919,7 @@ Packet handling must not depend on which HUD panel is currently open.
 					inventory.bindCompanion( record );
 					cosRecords.set( record.gid, record );
 					cosSelection.add( record, cosRecords );
-					if ( record.band === 1 || record.band === 2 ) activeCos = record;
+					if ( vehicleBand( record.band ) ) activeCos = record;
 					dirty = true;
 					return true;
 				}
@@ -11100,7 +11112,8 @@ native combat step's own fallback (006de280, #5170).
 					!!movement.huntRoute( { ...pose, regionId: drop.regionId, x: drop.x, y: drop.y, z: drop.z } )
 			) :
 			undefined;
-		const wornBroken = wornEquipmentBroken( bag );
+		// Only Auto-Skills takes a bound weapon back out of the bag.
+		const broken = brokenHuntGear( bag, settings.skillOn ? settings.gearRefs : [] );
 		const returnSlot = huntReturnSlot( bag, partyActiveJob( bag ) === JOB_THIEF );
 		const spiritSkill = findSpiritSkill();
 		const energyUse = macroHuntEnergyUse( now, local );
@@ -11123,9 +11136,9 @@ native combat step's own fallback (006de280, #5170).
 			mpPotionCount: countRef( mpRef ),
 			hasReturnScroll: returnSlot !== undefined,
 			hasResurrectScroll: findKindSlot( "resurrect" ) !== undefined,
-			hasRepairHammer: findKindSlot( "repair-hammer" ) !== undefined,
+			hasRepairHammer: findKindSlot( "repair-hammer" ) !== undefined && broken.some( hammerMends ),
 			hasEnergyOfLife: energyUse !== undefined,
-			equipmentBroken: wornBroken,
+			equipmentBroken: broken.length > 0,
 			usageTimeEnded,
 			spiritSkill,
 			// Ask for a fallback candidate. The actual skill pass runs before

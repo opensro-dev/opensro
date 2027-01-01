@@ -10,6 +10,11 @@ whole game fits on most machines and a player who explores never
 re-downloads areas already visited. The quota is read again at most once
 per ESTIMATE_INTERVAL_MS, before a write.
 
+A browser that hides its quota gets the largest budget. Its real limit is
+learnt from the first put it refuses: what the store holds once room is
+made is the most it may hold for the rest of the session (publication.ts
+learnCeiling).
+
 The whole game must fit as the store keeps it, unpacked: the install list
 of 31 December 2026 is 48,612 files, 2.8 GiB in the packs and 6.2 GiB
 here. Under the former 4 GiB the download could not end: past that it
@@ -19,6 +24,7 @@ next visit.
 ===========================================================================
 */
 
+import { quotaHidden } from "@/engine/foundation/assets/persistent-storage";
 import { admit } from "./admission";
 import { leastRecent } from "./inventory";
 import type { StoreState } from "./state";
@@ -38,6 +44,7 @@ budgetFromQuota
 */
 export function budgetFromQuota( quota: number | undefined ) {
 	if ( !quota ) return MIN_BUDGET_BYTES;
+	if ( quotaHidden( quota ) ) return MAX_BUDGET_BYTES;
 	return Math.min( MAX_BUDGET_BYTES, Math.max( MIN_BUDGET_BYTES, Math.floor( quota * QUOTA_SHARE ) ) );
 }
 
@@ -58,7 +65,8 @@ export async function refreshBudget( state: StoreState ) {
 	state.estimatedAt = performance.now();
 	try {
 		const estimate = await admit( state.admission, async () => navigator.storage?.estimate?.() );
-		state.budget = state.budgetOf( estimate?.quota );
+		state.quotaHidden = quotaHidden( estimate?.quota );
+		state.budget = Math.min( state.budgetOf( estimate?.quota ), state.ceiling );
 		state.budgetRead = true;
 	} catch {
 		if ( !state.budgetRead ) state.estimatedAt = -Infinity;

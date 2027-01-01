@@ -93,6 +93,7 @@ function everyControlField( id, helpSource ) {
 		pressable: true,
 		draggable: true,
 		carry: true,
+		keepsCarry: true,
 		inspect: true,
 		keepFocusOnAltPress: true,
 		min: 1,

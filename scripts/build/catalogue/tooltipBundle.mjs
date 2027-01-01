@@ -95,7 +95,8 @@ function shardItem( reference ) {
 		name: reference.name,
 		typeFlags: reference.typeFlags,
 		fields: reference.nativeFields,
-		...(reference.descriptionSymbol ? { descriptionSymbol: reference.descriptionSymbol } : {})
+		...(reference.descriptionSymbol ? { descriptionSymbol: reference.descriptionSymbol } : {}),
+		...(reference.recipe ? { recipe: reference.recipe } : {})
 	};
 }
 

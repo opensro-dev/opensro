@@ -158,12 +158,14 @@ export function createWorldRenderer(
 	budget?: number,
 	readAlpha?: ( image: ImageBitmap ) => PickAlpha,
 	random?: PresentationRandom,
-	sound?: ( event: SoundEvent ) => void
+	sound?: ( event: SoundEvent ) => void,
+	spendPixels = false
 ) {
 	const draws = new Map<WorldGroup, GeometryDraw>(), selections: WorldSelections = new Map();
 	const pickBounds = new WeakMap<Float32Array, PickBounds>(), pickBlocks = new WeakMap<WorldGroup, Float64Array>();
 	const modes: WorldRenderModes = { ground: true, sky: true, mapObjects: true, levelOfDetail: true };
-	const layers = createTerrainLayers(), surfaces = createShadowSurfaces(), images = createWorldImages( readAlpha );
+	const layers = createTerrainLayers(), surfaces = createShadowSurfaces();
+	const images = createWorldImages( readAlpha, spendPixels );
 	// Ground pick bounds and triangles of resident terrain cells (terrain-interaction.ts).
 	const terrainPicks = createTerrainPickCache();
 	let probe: RenderFrameProbe | undefined, frameWork: FrameWork | undefined, disposed = false;

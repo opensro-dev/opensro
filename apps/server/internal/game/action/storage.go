@@ -86,6 +86,7 @@ type storageOpen struct {
 	division string
 	name     string
 	account  string
+	guild    bool
 }
 
 // storageRefusal carries the native notice code of a refused transfer.
@@ -171,16 +172,15 @@ func (rt *Runtime) openStorageNpc(divisionID string, character *enterworld.Chara
 
 /*
 ================
-openStorageSession
+openGuildStorageSession
 
-Records the warehouse a character just opened: a keeper's storage
-function, a ticket, or a claimed guild warehouse. A later opening replaces
-it.
+Records the guild warehouse a character just claimed. A later opening
+replaces it.
 ================
 */
-func (rt *Runtime) openStorageSession(divisionID, characterName string, gid uint32) {
+func (rt *Runtime) openGuildStorageSession(divisionID, characterName string, gid uint32) {
 	rt.storageSessions.Store(simulation.WorldKey(divisionID, characterName),
-		storageOpen{gid: gid, division: divisionID, name: characterName})
+		storageOpen{gid: gid, division: divisionID, name: characterName, guild: true})
 }
 
 /*
@@ -188,7 +188,8 @@ func (rt *Runtime) openStorageSession(divisionID, characterName string, gid uint
 openAccountStorageSession
 
 Records the account warehouse a character just opened (a keeper or a
-ticket), so a sibling character of the same account finds it held.
+ticket), so a sibling character of the same account finds it held. A later
+opening replaces it.
 ================
 */
 func (rt *Runtime) openAccountStorageSession(divisionID string, character *enterworld.Character, gid uint32) {
@@ -244,6 +245,19 @@ func (rt *Runtime) storageSession(divisionID, characterName string) (uint32, boo
 		return 0, false
 	}
 	return value.(storageOpen).gid, true
+}
+
+/*
+================
+accountStorageOpen
+
+Whether the warehouse a character has open is the account's own, not the
+guild's.
+================
+*/
+func (rt *Runtime) accountStorageOpen(divisionID, characterName string) bool {
+	value, ok := rt.storageSessions.Load(simulation.WorldKey(divisionID, characterName))
+	return ok && !value.(storageOpen).guild
 }
 
 /*

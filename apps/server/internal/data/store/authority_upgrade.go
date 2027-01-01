@@ -156,6 +156,10 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 		return "", err
 	}
 	defer db.Close()
+	// The game is down while this runs, and the check walks the file by key.
+	if err := warmFile(path); err != nil {
+		return "", err
+	}
 	if err := quickCheck(context.Background(), db); err != nil {
 		return "", err
 	}
@@ -204,20 +208,8 @@ func UpgradeAuthority(dir string, commit bool) (string, error) {
 	if err := backup.Close(); err != nil {
 		return backupPath, err
 	}
-	if _, err := db.Exec("VACUUM INTO ?", backupPath); err != nil {
+	if err := copyDatabase(context.Background(), db, backupPath, 0); err != nil {
 		return backupPath, fmt.Errorf("authority upgrade: backup: %w", err)
-	}
-	file, err := os.OpenFile(backupPath, os.O_RDWR, 0)
-	if err != nil {
-		return backupPath, err
-	}
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	if syncErr != nil {
-		return backupPath, syncErr
-	}
-	if closeErr != nil {
-		return backupPath, closeErr
 	}
 	if err := syncDir(dir); err != nil {
 		return backupPath, err

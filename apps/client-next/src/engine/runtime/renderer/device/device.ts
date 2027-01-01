@@ -227,7 +227,8 @@ software adapter instead of a hardware one: the last resort when device
 creation itself keeps refusing (#4882). `releaseStacks` has each released
 draw record its stack for the stale-draw report (RuntimeDiagnostics
 drawReleaseStacks). `directDraws` keeps indirect draws off whatever the
-adapter is called (gpu-facts.ts avoidsIndirectDraws).
+adapter is called (gpu-facts.ts avoidsIndirectDraws). `answeredLate` hears of
+an adapter or a device the browser delivers after this owner was disposed.
 ================
 */
 export function createDevice(
@@ -236,8 +237,10 @@ export function createDevice(
 	recovering = false,
 	fallbackAdapter = false,
 	releaseStacks = false,
-	directDraws = false
+	directDraws = false,
+	answeredLate: ( stage: DeviceStartStage, ageMs: number, found: boolean ) => void = () => {}
 ): DeviceOwner {
+	const createdAtMs = performance.now();
 	let textureFiltered = true, textureDetail = DEFAULT_TEXTURE_DETAIL;
 	// Experimental > Image / World / Lighting. All off is the native frame:
 	// the plain copy to the swapchain, retail samplers, env.stages zero and
@@ -357,6 +360,7 @@ export function createDevice(
 		} );
 		available.then( adapter => {
 			if ( generation !== epoch ) {
+				answeredLate( "adapter", performance.now() - createdAtMs, adapter !== null );
 				return null;
 			}
 			if ( !adapter ) {
@@ -372,6 +376,7 @@ export function createDevice(
 				return;
 			}
 			if ( generation !== epoch ) {
+				answeredLate( "device", performance.now() - createdAtMs, true );
 				created.destroy();
 				return;
 			}

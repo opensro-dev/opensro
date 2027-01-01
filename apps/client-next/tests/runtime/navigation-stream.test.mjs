@@ -70,7 +70,10 @@ cancel
 				regionsById: {
 					"0x0101": [ { bundlePublicPath: "/assets/a.json" } ],
 					"0x0102": [ { bundlePublicPath: "/assets/b.json" } ],
-					"0x0103": [ { bundlePublicPath: "/assets/c.json" } ]
+					"0x0103": [
+						{ area: "china", bundlePublicPath: "/assets/login-stage.json" },
+						{ area: "outdoor", bundlePublicPath: "/assets/c.json" }
+					]
 				}
 			} )
 		)
@@ -80,6 +83,11 @@ cancel
 	assert.equal( new URL( requests[1].url ).hash, "#257" );
 	return { stream, pending, sent, cancelled, requests };
 }
+test("a city sector loads its own outdoor bundle, not the login scene's", () => {
+	const { stream, requests } = streamFixture();
+	stream.step( { ...pose, regionId: 259 } );
+	assert.equal( new URL( requests.at( -1 ).url ).pathname, "/assets/c.json" );
+});
 test("a crossing keeps the load whose neighbourhood still covers the walker, then loads the new sector", () => {
 	// #3928: a rider crossed a sector about every 8 s while each load took
 	// longer, so cancelling at every crossing left the walk off coverage.

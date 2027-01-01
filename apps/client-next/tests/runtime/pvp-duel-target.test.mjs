@@ -23,6 +23,8 @@ const SIZES = [ [ 1024, 768 ], [ 1920, 1080 ] ];
 const TARGET_FRAME = "/ifcommon/window_all.texture", NATIVE_TOP = 7;
 // The pill (pvp-duel-overlay.ts): its top, height and the gap under it.
 const PILL_TOP = 6, PILL_HEIGHT = 50, GAP = 4;
+// A fighter's round has the surrender button under the pill (#7238).
+const BUTTON_HEIGHT = 24;
 const SETTLE_STEPS = 40, STEP_MS = 50;
 const WAITED_MS = 42_000, ESTIMATE_MS = 60_000;
 // A round in progress (the clipboard of 2026-12-12: the score pill over the target).
@@ -83,7 +85,11 @@ function targetTop( width, height, state ) {
 for ( const [width, height] of SIZES ) {
 	test(`${width}x${height}: queued or in a round, the target window stands a gap below the pill`, () => {
 		assert.equal( targetTop( width, height, "queued" ), PILL_TOP + PILL_HEIGHT + GAP );
-		assert.equal( targetTop( width, height, "match" ), PILL_TOP + PILL_HEIGHT + GAP, "the score pill" );
+		assert.equal(
+			targetTop( width, height, "match" ),
+			PILL_TOP + PILL_HEIGHT + GAP + BUTTON_HEIGHT + GAP,
+			"the score pill"
+		);
 		assert.equal( targetTop( width, height, "none" ), NATIVE_TOP, "neither: the native top" );
 	});
 }

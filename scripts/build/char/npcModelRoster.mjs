@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { sharedCacheEnvironment } from "../../lib/goEnvironment.mjs";
 import { buildStatePath } from "../../lib/generatedRoot.mjs";
+import { shownCosBand, siegeEngineBand } from "../shared/cosBands.mjs";
 import { dataAssetExists } from "../shared/jmxAssetIO.mjs";
 import { serverSourceRoot } from "../world/paths.mjs";
 import { settingsDigest } from "../../lib/buildSettings.mjs";
@@ -36,9 +37,6 @@ const CHARACTERDATA_SERVICE = 0;
 const CHARACTERDATA_REF_OBJ_ID = 1;
 // The base codename a clone row borrows its model from.
 const CHARACTERDATA_BASE = 4;
-// TypeID4 COS bands: 1 riding mount through 6 quest companion.
-const COS_BAND_FIRST = 1;
-const COS_BAND_LAST = 6;
 const CHARACTERDATA_TYPE_ID1 = 9;
 const CHARACTERDATA_TYPE_ID2 = 10;
 const CHARACTERDATA_TYPE_ID3 = 11;
@@ -366,7 +364,8 @@ enabledCosReferences
 
 Every enabled COS reference the world can spawn, in every TypeID4 band: 1
 riding mounts (COS_C_*), 2 transports (COS_T_*), 3 attack and 4 pickup pets,
-5 guild soldiers and 6 quest companions; in service with TypeID 1/2/3.
+5 guild soldiers, 6 quest companions and the port-only siege engines
+(shared/cosBands.mjs); in service with TypeID 1/2/3.
 CICCos and CICRide resolve the spawned reference's model like any actor's,
 so a band left out has no model: a summoned riding horse was invisible, and
 so was the rider attached to it. 582110 routes action 1 of growth pets and
@@ -401,9 +400,19 @@ export function enabledCosReferences( rows ) {
 		Number( cols[CHARACTERDATA_TYPE_ID1] ) === 1 &&
 		Number( cols[CHARACTERDATA_TYPE_ID2] ) === 2 &&
 		Number( cols[CHARACTERDATA_TYPE_ID3] ) === 3 &&
-		Number( cols[CHARACTERDATA_TYPE_ID4] ) >= COS_BAND_FIRST &&
-		Number( cols[CHARACTERDATA_TYPE_ID4] ) <= COS_BAND_LAST
+		shownCosBand( Number( cols[CHARACTERDATA_TYPE_ID4] ) )
 	).map( ( [codename, cols] ) => ({ codename, refObjId: Number( cols[CHARACTERDATA_REF_OBJ_ID] ) }) );
+}
+
+/*
+================
+siegeEngineReference
+
+Whether a characterdata row (its columns) is a fortress war's catapult or ram.
+================
+*/
+export function siegeEngineReference( cols ) {
+	return siegeEngineBand( Number( cols?.[CHARACTERDATA_TYPE_ID4] ) );
 }
 
 /*

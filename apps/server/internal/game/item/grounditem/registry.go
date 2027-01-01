@@ -757,7 +757,21 @@ func (r *Registry) All(divisionID string) []Item {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return r.allLocked(divisionID)
+	return r.appendAllLocked([]Item{}, divisionID)
+}
+
+/*
+================
+AppendAll
+
+All onto dst, for a reader that asks again and again and keeps its list.
+================
+*/
+func (r *Registry) AppendAll(dst []Item, divisionID string) []Item {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.appendAllLocked(dst, divisionID)
 }
 
 /*

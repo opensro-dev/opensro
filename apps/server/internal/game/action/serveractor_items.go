@@ -227,12 +227,19 @@ func (rt *Runtime) ServerActorLootNear(division, name string, goodsOnly bool, it
 	return out
 }
 
-// GroundItems is the division's ground, for ServerActorLootNear.
-func (rt *Runtime) GroundItems(division string) []grounditem.Item {
+/*
+================
+GroundItems
+
+The division's ground, for ServerActorLootNear, appended to dst: the
+caravan lane reads it every second and keeps its list.
+================
+*/
+func (rt *Runtime) GroundItems(dst []grounditem.Item, division string) []grounditem.Item {
 	if rt.Ground == nil {
-		return nil
+		return dst
 	}
-	return rt.Ground.All(division)
+	return rt.Ground.AppendAll(dst, division)
 }
 
 /*

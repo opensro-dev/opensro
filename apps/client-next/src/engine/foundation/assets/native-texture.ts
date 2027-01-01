@@ -20,6 +20,7 @@ const HEADER_BYTES = 20;
 const MAX_DIMENSION = 8192;
 const MAX_TEXTURE_BYTES = 67108864;
 const BLOCK_SIDE = 4;
+const BLOCK_PIXELS = 16;
 const COLOR_BLOCK_BYTES = 8;
 const ALPHA_BLOCK_BYTES = 16;
 const CHANNELS = 4;
@@ -279,6 +280,71 @@ function bc3Alpha( bytes: Uint8Array, offset: number, pixel: number ): number {
 	if ( selector === 6 ) return 0;
 	if ( selector === 7 ) return 255;
 	return Math.floor( ((6 - selector) * first + (selector - 1) * second) / 5 );
+}
+
+/*
+================
+blockAlpha
+
+One pixel's alpha in the block at offset. BC1 has none of its own: only its
+three-color blocks cut a texel out, with the last selector.
+================
+*/
+function blockAlpha(
+	data: DataView,
+	bytes: Uint8Array,
+	format: NativeTexture["format"],
+	offset: number,
+	pixel: number
+) {
+	if ( format === "bc2-rgba-unorm" ) {
+		return ((bytes[offset + (pixel >> 1)]! >>> ((pixel & 1) * 4)) & 15) * 17;
+	}
+	if ( format === "bc3-rgba-unorm" ) return bc3Alpha( bytes, offset, pixel );
+	const selector = (data.getUint32( offset + CHANNELS, true ) >>> (pixel * 2)) & 3;
+	return selector === 3 ? 0 : 255;
+}
+
+/*
+================
+decodeNativeAlpha
+
+The alpha of a retail texture's first level, a byte a pixel, or null when
+every pixel is opaque. Picking needs nothing else: decoding the colors too
+made 260 MB of garbage in one world entry on a phone (#4545).
+================
+*/
+export function decodeNativeAlpha( texture: NativeTexture ): Uint8Array | null {
+	validateNativeTexture( texture );
+	const { width, height, format } = texture, bytes = texture.levels[0]!;
+	if ( !nativeTextureDecodable( format ) ) throw Error( `No CPU decoder for ${format}` );
+	let pixels: Uint8Array | null = null;
+	// A block's pixels past the image's edge are padding.
+	const put = ( x: number, y: number, alpha: number ) => {
+		if ( alpha === 255 || x >= width || y >= height ) return;
+		pixels ??= new Uint8Array( width * height ).fill( 255 );
+		pixels[y * width + x] = alpha;
+	};
+	if ( format === "bgra8unorm" ) {
+		for ( let at = 0; at < width * height; at++ ) {
+			put( at % width, Math.floor( at / width ), bytes[at * CHANNELS + 3]! );
+		}
+		return pixels;
+	}
+	const blockBytes = nativeTextureBlockBytes( format ), columns = Math.ceil( width / BLOCK_SIDE );
+	const data = new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength );
+	const readBlock = ( block: number ) => {
+		const offset = block * blockBytes;
+		const solid = format === "bc1-rgba-unorm" &&
+			data.getUint16( offset, true ) > data.getUint16( offset + 2, true );
+		if ( solid ) return;
+		const left = (block % columns) * BLOCK_SIDE, top = Math.floor( block / columns ) * BLOCK_SIDE;
+		for ( let pixel = 0; pixel < BLOCK_PIXELS; pixel++ ) {
+			put( left + pixel % BLOCK_SIDE, top + (pixel >> 2), blockAlpha( data, bytes, format, offset, pixel ) );
+		}
+	};
+	for ( let block = 0; block * blockBytes < bytes.byteLength; block++ ) readBlock( block );
+	return pixels;
 }
 
 /*

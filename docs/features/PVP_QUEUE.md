@@ -40,12 +40,16 @@ the client shows no duel icon, and `/public/v1/leaderboards/pvp` answers 404.
    - at least 60 m from every monster nest.
 
    The sides stand 15 m apart, and everyone is healed.
-2. **Countdown:** 20 s in which nobody can hit anybody.
+2. **Countdown:** 30 s in which nobody can hit anybody. Each fighter has a Ready
+   button (0x7FE1 command 9); 5 s after the last one pressed it, the round
+   begins. One who doesn't press keeps the whole 30 s, and in 2v2 all four must.
 3. **Rounds:**
    - A round ends when one side has nobody standing.
    - If both sides go down together, the round is replayed.
-   - A round lasting 90 s goes to the side with the larger share of its health
-     left. A tie replays it.
+   - A round lasting 180 s goes to the side with the larger share of its health
+     left. If both stand within 10% of each other (per fighter), it goes to the
+     side that dealt more damage in the round. Only health really lost counts:
+     not what a shield absorbed. A tie in both replays it.
    - Between rounds there's a 5 s protected reset: the dead stand up where they
      fell, and everyone is healed. A fighter who stands outside the 50 m
      radius then goes back to their own mark, so a death out there costs the
@@ -54,7 +58,7 @@ the client shows no duel icon, and `/public/v1/leaderboards/pvp` answers 404.
    - The first side to win 3 rounds takes the match.
    - After 9 rounds, the side with more round wins takes it, and a tie is a
      void draw.
-   - The verdict shows for 5 s. Then everyone stands up, is healed, and goes
+   - The verdict shows for 10 s. Then everyone stands up, is healed, and goes
      back to where they stood when the match began.
 
 While a match runs:
@@ -72,7 +76,11 @@ While a match runs:
 - **Rebirth:** a fighter's own rebirth request is consumed (the reset stands
   them up). Return and reverse return scrolls are refused.
 - **Leash:** a fighter who leaves the 50 m radius, or the world, is warned. If
-  they don't come back within 5 s, their side forfeits.
+  they don't come back within 5 s, their side forfeits. An opponent's hit pushes
+  nobody out: a knockdown or knockback ends at most 1 m inside the radius.
+- **Surrender:** after the first fight began, a fighter can give the match up
+  (0x7FE1 command 8, the button under the score, pressed twice). Their side
+  forfeits. In 2v2 one fighter's surrender ends the match for both.
 - **Logout:** a fighter who logs out forfeits for their side and is saved at
   home.
 - **Server stop:** the stop voids every match (no Elo moves) and saves each

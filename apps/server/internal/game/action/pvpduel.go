@@ -18,8 +18,10 @@ wins three (pvpduel_match.go), and goes home. The rating ledger
 Files: this one (state, switch, request door, status and board answers),
 pvpduel_queue.go (join, leave, queue upkeep, the ready check),
 pvpduel_match.go (phases, rounds, verdict, the trip home),
-pvpduel_leash.go (the 5 s return warning), pvpduel_relation.go (who may
-hit whom, deaths, escapes, logout, shutdown), pvpduel_spots.go.
+pvpduel_leash.go (the 5 s return warning, a push's edge),
+pvpduel_surrender.go (giving up), pvpduel_ready.go (a shorter warmup),
+pvpduel_relation.go (who may hit whom, deaths, escapes, logout,
+shutdown), pvpduel_spots.go.
 
 Lock order: the division lock, then pvpDuelEvent.mu. Nothing calls back
 into the runtime while holding mu: the relation hooks take mu from the
@@ -53,7 +55,8 @@ const EnvPvpQueue = "SRO_PVP_QUEUE"
 const (
 	// pvpDuelCountdownMs is the protected warmup before every round:
 	// nobody can hit anybody, and both sides buff (owner, 2026-12-12:
-	// 30 s, at the start and after each round).
+	// 30 s, at the start and after each round). It ends sooner once every
+	// fighter is ready (pvpduel_ready.go).
 	pvpDuelCountdownMs = 30_000
 	// pvpDuelArrivalWaitMs is the longest the first warmup waits for
 	// both sides' scenes to load after the trip out (owner, 2026-12-12:
@@ -63,9 +66,13 @@ const (
 	// pvpDuelResetMs is the protected pause after a round: the fallen lie
 	// this long, then everyone stands up healed for the next warmup.
 	pvpDuelResetMs = 5_000
-	// pvpDuelRoundMaxMs ends a round that runs this long: the side with
-	// more of its health left wins it, a tie replays it.
-	pvpDuelRoundMaxMs = 90_000
+	// pvpDuelRoundMaxMs ends a round that runs this long: health or
+	// damage decides it (pvpDuelTimeoutWinner). Longer than the two
+	// minutes a Snow Shield lasts, so no fighter can sit out a round in it.
+	pvpDuelRoundMaxMs = 180_000
+	// pvpDuelCloseHealth is how near, in percent of a fighter's health,
+	// both sides must stand at the timeout for damage to decide.
+	pvpDuelCloseHealth = 10
 	// pvpDuelWinsNeeded rounds win the match.
 	pvpDuelWinsNeeded = 3
 	// pvpDuelRoundCap ends a match after this many rounds: more round
@@ -80,6 +87,9 @@ const (
 	// pvpDuelLeashGraceMs is how long a fighter may stay outside before
 	// their side forfeits.
 	pvpDuelLeashGraceMs = 5_000
+	// pvpDuelPushRadius is how far from the spot an opponent's hit can
+	// push a fighter: a metre inside the leash.
+	pvpDuelPushRadius = pvpDuelLeashRadius - 10
 	// pvpDuelUpkeepMs paces the queue's upkeep (busy, offline and party
 	// checks) and the matcher.
 	pvpDuelUpkeepMs = 1_000
@@ -94,7 +104,7 @@ const (
 	pvpDuelAskGapMs = 250
 	// pvpDuelCommands is the request door's command count (wire), for
 	// the pacing's key.
-	pvpDuelCommands = 8
+	pvpDuelCommands = 10
 	// pvpDuelRequestMin is the shortest request (the command byte);
 	// pvpDuelJoinLength and pvpDuelBoardLength the full join and board.
 	pvpDuelRequestMin  = 1
@@ -175,6 +185,8 @@ type pvpDuelFighter struct {
 	home                     simulation.Spawn
 	homeWorld                instance.ID
 	outsideMs                int64
+	// readyRound is the last round whose warmup the fighter called ready.
+	readyRound uint8
 	// correctedRound bounds protective returns even if a macro keeps walking.
 	correctedRound uint8
 	gone           bool
@@ -241,7 +253,10 @@ type pvpDuelEvent struct {
 	// next upkeep speaks even when the lobby equals the last word.
 	lobby     map[string]wire.PvpDuelLobby
 	listeners map[string]map[int64]bool
-	unsettled map[string]bool
+	// readyAware are the characters whose client knows the ready count
+	// (pvpduel_ready.go).
+	readyAware map[int64]bool
+	unsettled  map[string]bool
 	// watchers are the spectators by character id, and lastMatchID the
 	// last id given to a match (pvpduel_watch.go).
 	watchers    map[int64]*pvpDuelWatcher
@@ -259,7 +274,7 @@ func (rt *Runtime) InstallPvpDuel(ratings PvpDuelRatings) {
 	rt.pvpDuel = &pvpDuelEvent{ratings: ratings, books: map[string]*pvpqueue.Book{},
 		seats: map[int64]pvpDuelSeat{}, fighting: map[int64]*pvpDuelMatch{}, asked: map[int64]int64{}, pickSpot: rand.IntN,
 		lobby: map[string]wire.PvpDuelLobby{}, listeners: map[string]map[int64]bool{}, unsettled: map[string]bool{},
-		watchers: map[int64]*pvpDuelWatcher{}}
+		readyAware: map[int64]bool{}, watchers: map[int64]*pvpDuelWatcher{}}
 }
 
 /*
@@ -355,6 +370,10 @@ func (rt *Runtime) HandlePvpDuelRequest(division string, c *enterworld.Character
 		return rt.pvpDuelWatch(division, c, binary.LittleEndian.Uint32(payload[1:]))
 	case wire.PvpDuelUnwatch:
 		return rt.pvpDuelUnwatch(c)
+	case wire.PvpDuelSurrender:
+		return rt.pvpDuelSurrender(c)
+	case wire.PvpDuelReady:
+		return rt.pvpDuelPressReady(c)
 	}
 	return OpResult{DiagnosticRefusal: "pvp-duel-command"}
 }

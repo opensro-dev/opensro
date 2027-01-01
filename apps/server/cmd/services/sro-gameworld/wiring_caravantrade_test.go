@@ -318,7 +318,7 @@ func TestCaravanThiefTransportDeathDropsLootAndSafeZoneWallsBlockThieves(t *test
 		Position:   grounditem.Point{RegionID: janganShop.RegionID, X: janganShop.X, Z: janganShop.Z},
 		TradeOwner: "SomeTrader", RefObjID: goodRef.RefObjID, Codename: goodRef.Codename, TypeFlags: goodRef.TypeFlags(), StackCount: 10,
 	})
-	if seen := act.ServerActorLootNear(div, thief.Name, true, act.GroundItems(div), func(grounditem.Point) bool { return true }); len(seen) != 0 {
+	if seen := act.ServerActorLootNear(div, thief.Name, true, act.GroundItems(nil, div), func(grounditem.Point) bool { return true }); len(seen) != 0 {
 		t.Fatalf("Thief targeted trade goods inside Jangan safe zone: %+v", seen)
 	}
 	if res := act.ServerActorPickup(div, thief.Name, safeDrop.Gid); len(res.Broadcast) != 0 || thief.ActiveCOS != nil {
@@ -350,8 +350,8 @@ func TestCaravanThiefTransportDeathDropsLootAndSafeZoneWallsBlockThieves(t *test
 	if thief.ActiveCOS == nil || !thief.ActiveCOS.Mounted || len(thief.ActiveCOS.Container.Rows) != 2 {
 		t.Fatalf("expected mounted Thief Buffalo with 2 cargo stacks, got %+v", thief.ActiveCOS)
 	}
-	if len(act.GroundItems(div)) != 0 {
-		t.Fatalf("unexpected ground items before combat: %d", len(act.GroundItems(div)))
+	if len(act.GroundItems(nil, div)) != 0 {
+		t.Fatalf("unexpected ground items before combat: %d", len(act.GroundItems(nil, div)))
 	}
 
 	now := act.Now()
@@ -369,7 +369,7 @@ func TestCaravanThiefTransportDeathDropsLootAndSafeZoneWallsBlockThieves(t *test
 		now = now.Add(100 * time.Millisecond)
 		tick(now.UnixMilli())
 	}
-	if *thief.CurrentHP != 1 || thief.ActiveCOS.CurrentHP >= transportHP || len(act.GroundItems(div)) != 0 {
+	if *thief.CurrentHP != 1 || thief.ActiveCOS.CurrentHP >= transportHP || len(act.GroundItems(nil, div)) != 0 {
 		t.Fatalf("mounted hit must damage the transport and retain cargo: riderHP=%d transportHP=%d before=%d refusal=%q", *thief.CurrentHP, thief.ActiveCOS.CurrentHP, transportHP, mounted.DiagnosticRefusal)
 	}
 	act.ServerActorRide(div, thief.Name, false)
@@ -383,8 +383,8 @@ func TestCaravanThiefTransportDeathDropsLootAndSafeZoneWallsBlockThieves(t *test
 	if enterworld.CharacterAlive(thief) {
 		t.Fatalf("expected Hunter strike to kill 1-HP AI Thief: direct=%+v hunterAt=%+v thiefAt=%+v", direct, act.LiveSpawnFor(div, hunter), act.LiveSpawnFor(div, thief))
 	}
-	if len(act.GroundItems(div)) != 0 {
-		t.Fatalf("killing the AI Thief dropped %d cargo items; cargo must only drop when transport dies", len(act.GroundItems(div)))
+	if len(act.GroundItems(nil, div)) != 0 {
+		t.Fatalf("killing the AI Thief dropped %d cargo items; cargo must only drop when transport dies", len(act.GroundItems(nil, div)))
 	}
 	if thief.ActiveCOS == nil || thief.ActiveCOS.CurrentHP == 0 || thief.ActiveCOS.Mounted || len(thief.ActiveCOS.Container.Rows) != 2 {
 		t.Fatalf("expected dismounted living Buffalo with 2 cargo stacks after Thief death, got %+v", thief.ActiveCOS)
@@ -402,12 +402,12 @@ func TestCaravanThiefTransportDeathDropsLootAndSafeZoneWallsBlockThieves(t *test
 	if thief.ActiveCOS != nil {
 		t.Fatalf("expected 1-HP Buffalo transport to die, still active: %+v", thief.ActiveCOS)
 	}
-	for _, drop := range act.GroundItems(div) {
+	for _, drop := range act.GroundItems(nil, div) {
 		if drop.RefObjID != goodRef.RefObjID || drop.StackCount != 40 {
 			t.Fatalf("transport cargo changed on death: %+v", drop)
 		}
 	}
-	if got := len(act.GroundItems(div)); got != 2 {
+	if got := len(act.GroundItems(nil, div)); got != 2 {
 		t.Fatalf("killing the Buffalo transport dropped %d ground items, want 2", got)
 	}
 }

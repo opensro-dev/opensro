@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { defined } from "../helpers/defined.mjs";
 
 const { createPresentationState } = await import( "../../src/engine/runtime/characters/presentation-state.ts" );
-const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 const { structureGateLayers } = await import( "../../src/engine/foundation/animation/structure-gate.ts" );
 
 const GATE_CLIPS = [ "stand", "idle122", "idle61", "idle81" ];

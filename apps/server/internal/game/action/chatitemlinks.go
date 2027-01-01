@@ -69,7 +69,9 @@ func (rt *Runtime) LinkedItem(divisionID string, character *enterworld.Character
 ================
 Runtime.StorageLinks
 
-The warehouse refs among refs, read while the warehouse is open. The store
+The warehouse refs among refs, read while the account's own warehouse is
+open. The guild's shares the window and its slot numbers, but it is no
+source: a ref sent from it would name an item of the account's. The store
 takes its own lock and keys its accounts by the live character, so this
 runs before any character door (the Global Chatting use's door holds that
 lock) and with the live character, never a snapshot.
@@ -83,7 +85,7 @@ func (rt *Runtime) StorageLinks(divisionID string, live *enterworld.Character, r
 	if !wanted || live == nil || rt.storageAuthority == nil {
 		return nil
 	}
-	if _, open := rt.storageSession(divisionID, live.Name); !open {
+	if !rt.accountStorageOpen(divisionID, live.Name) {
 		return nil
 	}
 	storage, err := rt.storageAuthority.AccountStorage(live)

@@ -38,7 +38,7 @@ func (rt *Runtime) FireworkSpot(division string, c *enterworld.Character, nowMs 
 	}
 	at := rt.liveSpawn(simulation.WorldKey(division, c.Name), c, nowMs)
 	if simulation.PlaneKindOf(at.RegionID) == simulation.PlaneCave || domain.CharacterWorldInstance(c) != domain.DefaultWorldInstance ||
-		rt.summonFlowerInFortressWar(division, c) {
+		rt.inFortressWar(division, c) {
 		return simulation.Spawn{}, fireworkPlaceLine
 	}
 	return at, ""

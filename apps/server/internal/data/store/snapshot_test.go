@@ -77,7 +77,7 @@ func TestSnapshotCopiesTheCommittedGeneration(t *testing.T) {
 TestDoorCommitsWhileASnapshotReads
 
 A snapshot reads through its own connection; while such a reader holds
-its read transaction open (as VACUUM INTO does for the whole copy), a door
+its read transaction open (as copyDatabase does for the whole copy), a door
 still commits, because WAL readers never block the writer.
 ================
 */

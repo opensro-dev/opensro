@@ -62,7 +62,7 @@ function sent( request ) {
 }
 
 test("published recipes are read whole or refused", () => {
-	const rows = [ craftRecipe( 1 ), craftRecipe( 2 ) ];
+	const rows = [ craftRecipe( 1 ), craftRecipe( 2, { wait: 10800 } ) ];
 	assert.deepEqual( publishedCraftRecipes( rows ), rows );
 	assert.deepEqual( publishedCraftRecipes( undefined ), [] );
 	for (
@@ -72,6 +72,7 @@ test("published recipes are read whole or refused", () => {
 			[ craftRecipe( 1, { name: 5 } ) ],
 			[ craftRecipe( 1, { materials: [] } ) ],
 			[ craftRecipe( 1, { seconds: 256 } ) ],
+			[ craftRecipe( 1, { wait: 0 } ) ],
 			[ craftRecipe( 1, { lessons: { [NPC]: -1 } } ) ],
 			[ craftRecipe( 1, { results: [ { refObjId: 1, name: "a", amount: 1, chance: 1.5 } ] } ) ]
 		]
@@ -168,5 +169,17 @@ test("another character starts with nothing learned", () => {
 	crafting.receive( frame( LEARNED, [ 1, 2, 0, 0, 0, 0, 0, 0, 0 ] ), 0 );
 	crafting.request( { kind: "craft-start", recipe: 1, slots: [ 13 ], count: 1 }, 0 );
 	crafting.clear();
-	assert.deepEqual( crafting.view()?.craft, { learned: [], batch: null } );
+	assert.deepEqual( crafting.view()?.craft, { learned: [], waits: [], batch: null } );
+});
+
+test("the server's list says which recipe waits, and a refusal names it", () => {
+	const crafting = crafter();
+	crafting.receive( frame( LEARNED, [ 2, 1, 0, 0, 0, 10, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0 ] ), 500 );
+	assert.deepEqual( crafting.view()?.craft, {
+		learned: [ 1, 2 ],
+		waits: [ { recipe: 1, endsAtMs: 10500 } ],
+		batch: null
+	} );
+	crafting.receive( frame( CRAFT_ANSWER, [ 2, 0x08, 0x88 ] ), 600 );
+	assert.equal( crafting.takeNotice()?.key, "UIIT_MSG_MK_ERR_CANT_MAKE" );
 });

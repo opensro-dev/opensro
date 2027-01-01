@@ -112,9 +112,9 @@ installStatusText
 
 The whole-game row's live tail (#3926), drawn after its description: how
 far the install has got, why the rest is waiting when it is, and the
-storage it lives in - used against the quota, and whether the browser
-keeps it between visits. "" before the worker has reported, so the row
-reads as its static description alone.
+storage it lives in - used against the quota where the browser tells it,
+and whether it keeps it between visits. "" before the worker has reported,
+so the row reads as its static description alone.
 ================
 */
 export function installStatusText( status: BackgroundInstallStatus | null ): string {
@@ -134,9 +134,9 @@ export function installStatusText( status: BackgroundInstallStatus | null ): str
 		segments.push( "Essentials are in" );
 	}
 	if ( status.storage ) {
-		segments.push(
-			`${installBytesText( status.storage.usage )} of ${installBytesText( status.storage.quota )} stored`
-		);
+		const { usage, quota } = status.storage;
+		const room = quota === null ? "" : ` of ${installBytesText( quota )}`;
+		segments.push( `${installBytesText( usage )}${room} stored` );
 		segments.push( status.storage.persisted ? "Kept between visits" : "The browser may clear it" );
 	}
 	return segments.length ? " " + segments.join( " · " ) : "";

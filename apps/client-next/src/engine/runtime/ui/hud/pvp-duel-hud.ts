@@ -18,6 +18,7 @@ While the queue window is open it also asks for its page of running
 matches every LIVE_ASK_MS (the spectators' column; owner, 2026-12-12).
 One click on a match's row watches it (owner, 2026-12-12: a single
 click, not a double-click); the overlay's Stop watching ends the watch.
+Its Surrender takes two presses, so a slip in a fight costs no match.
 
 ===========================================================================
 */
@@ -37,6 +38,9 @@ import {
 	PVP_LIVE_PREVIOUS_ID,
 	PVP_LIVE_ROW_ID,
 	PVP_PILL_LEAVE_ID,
+	PVP_READY_ID,
+	PVP_SURRENDER_CONFIRM_MS,
+	PVP_SURRENDER_ID,
 	PVP_UNWATCH_ID,
 	PVP_VERDICT_MS,
 	pvpCountPulseStep,
@@ -101,6 +105,8 @@ export function createPvpDuelHud( options: PvpDuelHudOptions ) {
 	let boardAskedAt = Number.NEGATIVE_INFINITY;
 	let resultRevision = 0;
 	let resultUntil = 0;
+	// Until when a second press of Surrender sends it, 0 before the first.
+	let surrenderUntil = 0;
 	// The last pulse step the duel icon's count was drawn at.
 	let pulseStep = -1;
 	// The running matches' page and when it was last asked.
@@ -142,6 +148,19 @@ no match id.
 
 	/*
 ================
+surrenderPress
+
+The first press arms the button, the second one sends the surrender.
+================
+	*/
+	function surrenderPress( now: number ): GameplayCommand | null {
+		const confirmed = surrenderUntil > now;
+		surrenderUntil = confirmed ? 0 : now + PVP_SURRENDER_CONFIRM_MS;
+		return confirmed ? { kind: "pvp-duel-surrender" } : null;
+	}
+
+	/*
+================
 statusDue
 
 The status re-ask when it is due (see statusAsk), else null.
@@ -159,10 +178,11 @@ The status re-ask when it is due (see statusAsk), else null.
 ================
 state
 
-The board's mode and page, and when the verdict card goes.
+The board's mode and page, when the verdict card goes, and until when
+a second press surrenders.
 ================
 		*/
-		state: () => ({ boardMode, boardPage, resultUntil }),
+		state: () => ({ boardMode, boardPage, resultUntil, surrenderUntil }),
 		/*
 ================
 countPulse
@@ -232,6 +252,8 @@ One of the duel's controls by id: the command to send, or null.
 				return liveAsk( now );
 			}
 			if ( id === PVP_UNWATCH_ID ) return { kind: "pvp-duel-unwatch" };
+			if ( id === PVP_SURRENDER_ID ) return surrenderPress( now );
+			if ( id === PVP_READY_ID ) return { kind: "pvp-duel-ready" };
 			return null;
 		},
 		/*
@@ -320,6 +342,7 @@ page than the one asked (the shard's last) moves the pager there.
 			if ( live && livePage >= Math.max( 1, live.pages ) ) livePage = live.page;
 			if ( !feed || feed.resultRevision === resultRevision ) return;
 			resultRevision = feed.resultRevision;
+			surrenderUntil = 0;
 			if ( feed.result ) resultUntil = now + PVP_VERDICT_MS;
 		},
 		/*
@@ -336,7 +359,7 @@ Leaving the world: the next one asks again from the start.
 			boardPage = 0;
 			livePage = 0;
 			statusAskedAt = boardAskedAt = liveAskedAt = Number.NEGATIVE_INFINITY;
-			resultUntil = 0;
+			resultUntil = surrenderUntil = 0;
 		}
 	};
 }

@@ -8,7 +8,8 @@ The third picture of the duel family (hud/pvp-duel-view.ts draws the
 queue and PvP Kings windows): the queue pill (time waited, the estimate,
 Leave), and in a match the round and score, the phase line (the
 protected countdown, the fight, the reset), the leash warning and the
-verdict card; a spectator's Stop watching button under it. Its art is
+verdict card; under it a fighter's Ready and Surrender buttons or a
+spectator's Stop watching. Its art is
 the arena family's small digits and team marks and its verdict pictures.
 
 ===========================================================================
@@ -20,7 +21,15 @@ import type { PvpDuelFeed, PvpDuelMatch, PvpDuelResult } from "@/engine/contract
 import { nativeImage } from "@/engine/foundation/assets/native-image-path";
 import { tooltipFormat } from "@/engine/foundation/ui/tooltip-rows";
 import { PVP_DUEL_OUR_MARK, PVP_DUEL_THEIR_MARK } from "@/engine/foundation/ui/overhead-layout";
-import { PVP_PILL_LEAVE_ID, PVP_UNWATCH_ID, pvpDuelLiveMatch } from "@/engine/foundation/gameplay/pvp-duel";
+import {
+	PVP_PILL_LEAVE_ID,
+	PVP_READY_ID,
+	PVP_SURRENDER_ID,
+	PVP_UNWATCH_ID,
+	pvpDuelLiveMatch,
+	pvpDuelReadyOpen,
+	pvpDuelSurrenderOpen
+} from "@/engine/foundation/gameplay/pvp-duel";
 import {
 	ART,
 	BUTTON_HEIGHT,
@@ -54,8 +63,9 @@ const DUEL_BLUE: Color = [ 0.48, 0.82, 1, 1 ];
 const PILL_TOP = 6;
 const PILL_WIDTH = 320, PILL_HEIGHT = 50;
 const PILL_BUTTON_WIDTH = 64;
-// A spectator's Stop watching button, under the pill.
-const UNWATCH_WIDTH = 120;
+// A spectator's Stop watching and a fighter's Ready and Surrender, under
+// the pill.
+const UNWATCH_WIDTH = 120, READY_WIDTH = 120, SURRENDER_WIDTH = 160, BUTTON_GAP = 8;
 const SCORE_DIGIT_SIZE = [ 12, 24 ] as const;
 const MARK_SIZE = 19;
 const VERDICT_SIZE = [ 181, 40 ] as const;
@@ -69,7 +79,8 @@ const OVERLAY_GAP = 4;
 PvpDuelOverlayInput
 
 What the top-center overlay draws this frame; resultUntil is when the
-verdict card goes (hud/pvp-duel-hud.ts), 0 for none.
+verdict card goes (hud/pvp-duel-hud.ts), 0 for none; surrenderUntil is
+until when a second press of Surrender sends it.
 ================
 */
 export interface PvpDuelOverlayInput {
@@ -78,6 +89,7 @@ export interface PvpDuelOverlayInput {
 	readonly feed: PvpDuelFeed;
 	readonly now: number;
 	readonly resultUntil: number;
+	readonly surrenderUntil?: number;
 }
 
 /*
@@ -252,9 +264,10 @@ export function pvpDuelOverlayBottom( feed: PvpDuelFeed | null, now: number, res
 	if ( feed.result && resultUntil > now ) {
 		return verdictBottom() + (feed.match?.meter ? METER_HEIGHT : 0);
 	}
-	const unwatch = feed.watching ? BUTTON_HEIGHT + OVERLAY_GAP : 0;
-	if ( !pvpDuelLiveMatch( feed, now ) && !feed.queue && !unwatch ) return 0;
-	return PILL_TOP + PILL_HEIGHT + OVERLAY_GAP + unwatch + (pvpDuelLiveMatch( feed, now )?.meter ? METER_HEIGHT : 0);
+	const open = feed.watching || pvpDuelSurrenderOpen( feed, now ) || pvpDuelReadyOpen( feed, now );
+	const button = open ? BUTTON_HEIGHT + OVERLAY_GAP : 0;
+	if ( !pvpDuelLiveMatch( feed, now ) && !feed.queue && !button ) return 0;
+	return PILL_TOP + PILL_HEIGHT + OVERLAY_GAP + button + (pvpDuelLiveMatch( feed, now )?.meter ? METER_HEIGHT : 0);
 }
 
 /*
@@ -274,6 +287,43 @@ function unwatchOps(
 		PVP_UNWATCH_ID,
 		copy( "UIIT_PORT_PVP_DUEL_STOP_WATCHING" ),
 		[ cx - UNWATCH_WIDTH / 2, y, UNWATCH_WIDTH, BUTTON_HEIGHT ]
+	);
+}
+
+/*
+================
+fighterButtons
+
+A fighter's buttons in one row, centred under the pill: Ready in a
+warmup, lit once pressed and counting everyone's, and Surrender, lit and
+asking for the second press after the first.
+================
+*/
+function fighterButtons(
+	b: ReturnType<typeof opsBuilder>,
+	input: PvpDuelOverlayInput,
+	cx: number,
+	y: number,
+	copy: ( key: string ) => string
+) {
+	const { feed, now } = input;
+	const ready = pvpDuelReadyOpen( feed, now ), surrender = pvpDuelSurrenderOpen( feed, now );
+	const width = (ready ? READY_WIDTH : 0) + (surrender ? SURRENDER_WIDTH : 0) + (ready && surrender ? BUTTON_GAP : 0);
+	const left = cx - width / 2;
+	if ( ready ) {
+		const count = feed.ready;
+		const label = count ?
+			tooltipFormat( copy( "UIIT_PORT_PVP_DUEL_READY_COUNT" ), count.ready, count.fighters ) :
+			copy( "UIIT_PORT_PVP_DUEL_READY" );
+		b.button( PVP_READY_ID, label, [ left, y, READY_WIDTH, BUTTON_HEIGHT ], count?.mine === true );
+	}
+	if ( !surrender ) return;
+	const armed = (input.surrenderUntil ?? 0) > now;
+	b.button(
+		PVP_SURRENDER_ID,
+		copy( armed ? "UIIT_PORT_PVP_DUEL_SURRENDER_CONFIRM" : "UIIT_PORT_PVP_DUEL_SURRENDER" ),
+		[ left + width - SURRENDER_WIDTH, y, SURRENDER_WIDTH, BUTTON_HEIGHT ],
+		armed
 	);
 }
 
@@ -299,9 +349,9 @@ export function pvpDuelOverlay(
 		return b.ops;
 	}
 	const match = pvpDuelLiveMatch( feed, now );
-	if ( feed.watching ) {
-		unwatchOps( b, cx, PILL_TOP + PILL_HEIGHT + OVERLAY_GAP + (match?.meter ? METER_HEIGHT : 0), copy );
-	}
+	const buttonTop = PILL_TOP + PILL_HEIGHT + OVERLAY_GAP + (match?.meter ? METER_HEIGHT : 0);
+	if ( feed.watching ) unwatchOps( b, cx, buttonTop, copy );
+	fighterButtons( b, input, cx, buttonTop, copy );
 	if ( match ) {
 		b.fill( pill, SHADE );
 		b.box( pill );

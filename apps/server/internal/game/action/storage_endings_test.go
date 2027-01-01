@@ -99,8 +99,8 @@ An exchange takes both players' interaction state.
 */
 func TestStorageEndsWhenAnExchangeOpens(t *testing.T) {
 	rt, a, b, _ := exchangeFixture(t)
-	rt.openStorageSession(testDivision, a.Name, 17)
-	rt.openStorageSession(testDivision, b.Name, 17)
+	rt.openAccountStorageSession(testDivision, a, 17)
+	rt.openAccountStorageSession(testDivision, b, 17)
 	rt.HandleExchangeRequest(testDivision, a, wire.NewWriter(4).U32(enterworld.ObjectIDForCharacter(b)).Payload())
 	rt.ExchangeConsent().ApplyConsent(nil, testDivision, b, 1, 1)
 	if !rt.Exchanges.Trading(testDivision, a.Name) {
@@ -122,7 +122,7 @@ The reference server's stall state writes the interaction state 4.
 */
 func TestStorageEndsWhenAStallOpens(t *testing.T) {
 	rt, owner, _, _ := stallFixture(t)
-	rt.openStorageSession(testDivision, owner.Name, 17)
+	rt.openAccountStorageSession(testDivision, owner, 17)
 	if out := rt.HandleStallCreate(testDivision, owner, wire.NewWriter(16).WStr("Potions").Payload()); !bytes.Equal(out.Frames[0].Payload, []byte{1}) {
 		t.Fatalf("stall create %+v", out.Frames)
 	}
@@ -189,7 +189,7 @@ A teleport or GM move rebuilds the scene (relocateCharacter).
 */
 func TestStorageEndsWithARelocation(t *testing.T) {
 	f := newGMTeleportFixture(t)
-	f.rt.openStorageSession(testDivision, f.gm.Name, 17)
+	f.rt.openAccountStorageSession(testDivision, f.gm, 17)
 	if !f.rt.GoTownGM(testDivision, f.gm.Name) {
 		t.Fatal("fixture: the GM did not go to town")
 	}

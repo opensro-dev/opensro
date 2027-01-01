@@ -156,6 +156,11 @@ test("alive in the world, only the chrome and the next variant stay decoded", ()
 	);
 });
 
+test("a phone keeps the next background only on the way into the world", () => {
+	assert.deepEqual( names( loadingArtDemand( { ...ALIVE, phone: true } ) ), [ ...CHROME ].sort() );
+	assert.ok( names( loadingArtDemand( { ...ALIVE, phone: true, inWorld: false } ) ).includes( "loading_europe_1" ) );
+});
+
 test("death warms the rebirth art before its teleport", () => {
 	assert.ok( names( loadingArtDemand( { ...ALIVE, dead: true } ) ).includes( "loading_rebirth" ) );
 	assert.ok( !names( loadingArtDemand( ALIVE ) ).includes( "loading_rebirth" ) );

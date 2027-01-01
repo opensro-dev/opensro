@@ -65,6 +65,9 @@ func (game *gameplayPlane) installSessionLifecycle(hub *transport.Hub, authority
 		game.mailroom.Relist(session, divisionID, character)
 		return nil
 	}
+	game.deps.LeaveWorld = func(session *transport.Session) {
+		game.sessionClosed(session, nil, authorityStore)
+	}
 	hub.OnSessionClose(func(session *transport.Session, cause error) {
 		game.sessionClosed(session, cause, authorityStore)
 		guild.ForgetSession(session)
@@ -168,7 +171,8 @@ func (game *gameplayPlane) worldBound(
 sessionClosed
 
 cause is the transport's close cause: a server shutdown is no player's
-disconnect, so the port-only trader cargo rule skips it.
+disconnect, so the port-only trader cargo rule skips it. It is nil when the
+character leaves and the session stays open (LeaveWorld).
 ================
 */
 func (game *gameplayPlane) sessionClosed(session *transport.Session, cause error, authorityStore *store.Store) {
@@ -191,7 +195,7 @@ func (game *gameplayPlane) sessionClosed(session *transport.Session, cause error
 		game.gpAccrual.SessionClosed(divisionID, character.ID)
 		// A character leaving the world dead in an ordinary world saves
 		// the appointed town as its place (#4490 U20-10).
-		game.items.SettleDeadExitPlace(divisionID, character)
+		game.items.SettleDeadExitPlace(divisionID, character, session.ID)
 		// Port-only (#2675): the session's last time-online credit. The
 		// record's anchor makes this safe against an evicted duplicate
 		// session closing after its replacement: only un-credited time

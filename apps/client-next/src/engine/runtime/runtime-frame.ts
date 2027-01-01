@@ -24,6 +24,7 @@ reaches, and how, is runtime-frame-ports.ts.
 
 import { nativeHeadingYaw } from "@/engine/foundation/math/angles";
 import { isDeviceCreationRefusal } from "@/engine/foundation/rendering/device-recovery";
+import { isStartStall } from "@/engine/foundation/rendering/device-start";
 import { hiddenFrameRenders } from "@/engine/foundation/rendering/hidden-render";
 import { createCrowdCadence } from "@/engine/foundation/rendering/native-cadence";
 import { sampleWorldClock } from "@/engine/foundation/gameplay/world-clock";
@@ -55,11 +56,40 @@ const HIDDEN_FRAME_MS = 100;
 const STARVED_FRAME_MS = 250;
 // #4882: a device the browser refuses to create survives a tab reload (the
 // GPU process keeps it), so the report names the one cure.
-const DEVICE_REFUSAL_REMEDY = " Fully close and reopen your browser — reloading this tab is not enough.";
+const DEVICE_REFUSAL_REMEDY = "Fully close and reopen your browser — reloading this tab is not enough.";
+// The graphics process all windows of a browser share did not answer in time.
+// Players reloaded for up to 16 minutes (2027-01-01), which only asks it again.
+const START_STALL_REMEDY =
+	"Your graphics card is not answering. Close other game windows or tabs, then reload this page.";
 // Weather the world shows when the server published none.
 const CLEAR_WEATHER = { mode: 1, amount: 0 } as const;
 // The renderer and audio clocks count seconds; the frame clock milliseconds.
 const MS_PER_SECOND = 1000;
+
+/*
+================
+rendererFailureText
+
+The renderer's error, and behind it what the player can do about it when
+something is known to help.
+================
+*/
+export function rendererFailureText( error: string | null ): string {
+	const failure = `Renderer failed: ${error}`;
+	if ( isDeviceCreationRefusal( error ) ) return endSentence( failure ) + DEVICE_REFUSAL_REMEDY;
+	return isStartStall( error ) ? endSentence( failure ) + START_STALL_REMEDY : failure;
+}
+
+/*
+================
+endSentence
+
+The text as a sentence another one can follow.
+================
+*/
+function endSentence( text: string ): string {
+	return text.endsWith( "." ) ? text + " " : text + ". ";
+}
 
 /*
 ================
@@ -479,11 +509,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	*/
 	function rendererFailed() {
-		const rendererError = renderer.error();
-		platform.report(
-			`Renderer failed: ${rendererError}` +
-				(isDeviceCreationRefusal( rendererError ) ? DEVICE_REFUSAL_REMEDY : "")
-		);
+		platform.report( rendererFailureText( renderer.error() ) );
 		try {
 			incidents.renderer();
 		} catch {

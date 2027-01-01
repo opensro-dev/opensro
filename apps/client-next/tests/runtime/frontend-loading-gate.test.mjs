@@ -314,5 +314,13 @@ test("skipping the scenery cancels title work but keeps login art and dock gates
 	assert.equal( requested, 2 );
 	frontend.skipIntro();
 	assert.equal( cancelled, 1, "late tap cannot cancel the dock" );
+	session = { phase: "signed-out", revision: 3, characters: [] };
+	for ( let i = 0; i < 10; i++ ) step();
+	assert.equal( frontend.snapshot().phase, "login" );
+	assert.equal( requested, 2, "signing out does not load the intro the player skipped" );
+	session = { phase: "character-select", revision: 4, characters: [] };
+	for ( let i = 0; i < 10; i++ ) step();
+	assert.equal( frontend.snapshot().phase, "loading-dock", "the dock still loads for the next sign-in" );
+	assert.equal( requested, 3 );
 	frontend.dispose();
 });

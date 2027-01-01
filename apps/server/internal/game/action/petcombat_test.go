@@ -37,6 +37,20 @@ only authored action is the fixture's instant attack (skill 2).
 func newPetCombatRuntime(t *testing.T, monsterHP uint32, band uint16) (*Runtime, *fakeClock, *enterworld.Character, monster.Instance) {
 	t.Helper()
 	rt, clock, c, m := newCombatTestRuntime(t, monsterHP)
+	readyCombatTestPet(t, rt, clock, c, band)
+	return rt, clock, c, m
+}
+
+/*
+================
+readyCombatTestPet
+
+Gives the combat fixture's owner a bound companion of band whose one attack
+is the fixture's skill 2.
+================
+*/
+func readyCombatTestPet(t *testing.T, rt *Runtime, clock *fakeClock, c *enterworld.Character, band uint16) {
+	t.Helper()
 	ref := equipCombatTestPet(t, rt, c, band)
 	ref.Parameters.DefaultSkillIDs[0] = 2
 	ref.Parameters.HitRate = 10_000
@@ -50,7 +64,6 @@ func newPetCombatRuntime(t *testing.T, monsterHP uint32, band uint16) (*Runtime,
 	rt.ConstrainMovement = func(_ string, _, to simulation.Spawn) (simulation.Spawn, *simulation.MoveError) { return to, nil }
 	rt.BindPetSession(testDivision, c, 1)
 	rt.TickHook()(clock.NowMs())
-	return rt, clock, c, m
 }
 
 /*

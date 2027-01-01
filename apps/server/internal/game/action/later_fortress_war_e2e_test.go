@@ -404,13 +404,15 @@ func (w *laterWar) capture(t *testing.T) {
 /*
 ================
 laterWar.breakAll
+
+Every structure of kind that still stands falls.
 ================
 */
 func (w *laterWar) breakAll(t *testing.T, kind uint8) {
 	t.Helper()
 	now := w.clock.NowMs()
 	for _, row := range w.rt.Monsters.WorldStructures(testDivision, w.inside) {
-		if row.Ref.TypeID4 != kind {
+		if row.Ref.TypeID4 != kind || row.CurrentHP == 0 {
 			continue
 		}
 		results, ok := w.rt.Monsters.ApplyDamageBatch(testDivision, []simulation.MonsterDamagePlan{{GID: row.Gid,

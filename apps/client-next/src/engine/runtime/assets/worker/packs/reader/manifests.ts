@@ -13,6 +13,7 @@ cannot.
 ===========================================================================
 */
 
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import { sha256Hex } from "@/engine/foundation/assets/sha256";
 import type { PackBytes, PackIndex } from "../internal/pack-contract";
 import type { PacksState } from "./state";
@@ -47,11 +48,11 @@ export function* storedSizes( index: PackIndex ) {
 ================
 parseIndex
 
-A downloaded pack index, parsed and checked under its root.
+A downloaded pack index, freed once parsed and checked under its root.
 ================
 */
 export function parseIndex( state: PacksState, bytes: PackBytes, root?: string ): PackIndex {
-	return state.parser.manifest( JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) ), root );
+	return state.parser.manifest( receivedJson( bytes ), root );
 }
 
 /*

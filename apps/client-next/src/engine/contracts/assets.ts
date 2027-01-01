@@ -174,12 +174,13 @@ BackgroundInstallStorage
 
 The asset store's usage against its quota and whether the browser keeps
 it between visits (StorageManager.persisted), or null in a status before
-any estimate.
+any estimate. quota is null where the browser hides it
+(foundation/assets/persistent-storage.ts quotaHidden).
 ================
 */
 export interface BackgroundInstallStorage {
 	readonly usage: number;
-	readonly quota: number;
+	readonly quota: number | null;
 	readonly persisted: boolean;
 }
 

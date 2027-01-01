@@ -140,10 +140,10 @@ test("worn bolts never read as broken gear; a worn weapon at 0 does (6F32D0, #45
 	const crossbow = { slot: 6, typeFlags: tid( 3, 1, 6, 15 ), tooltip: { fields: { maxDurability: 64 } } };
 	// Worn ammo: a stack, no durability range, durability 0.
 	const bolts = { slot: 7, typeFlags: tid( 3, 3, 4, 2 ), durability: 0, tooltip: { fields: { maxDurability: 0 } } };
-	assert.equal( hunt.wornEquipmentBroken( [ { ...crossbow, durability: 40 }, bolts ] ), false );
-	assert.equal( hunt.wornEquipmentBroken( [ { ...crossbow, durability: 0 }, bolts ] ), true );
+	assert.deepEqual( hunt.brokenHuntGear( [ { ...crossbow, durability: 40 }, bolts ], [] ), [] );
+	assert.equal( hunt.brokenHuntGear( [ { ...crossbow, durability: 0 }, bolts ], [] ).length, 1 );
 	// A broken row in the bag is not worn.
-	assert.equal( hunt.wornEquipmentBroken( [ { ...crossbow, slot: 20, durability: 0 } ] ), false );
+	assert.deepEqual( hunt.brokenHuntGear( [ { ...crossbow, slot: 20, durability: 0 } ], [] ), [] );
 });
 
 test("while dead: scroll, town, or wait by resurrect byte", () => {

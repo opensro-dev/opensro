@@ -17,6 +17,7 @@ skills are never prepared.
 
 ===========================================================================
 */
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type { AssetOwner } from "@/engine/contracts/assets";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { EntityState } from "@/engine/contracts/world";
@@ -349,7 +350,7 @@ export function createSoundPreparation( assets: AssetOwner, origin: string ) {
 		if ( result.kind !== "bytes" ) {
 			throw Error( result.kind === "error" ? result.error : "Invalid sound catalogue response" );
 		}
-		admit( JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( result.buffer ) ) );
+		admit( receivedJson( result.buffer ) );
 		cursor++;
 	}
 

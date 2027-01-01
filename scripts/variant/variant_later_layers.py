@@ -45,8 +45,10 @@ from content import reset_scroll_import
 from content import rigid_import
 from content import siege_dungeon_import
 from content import siege_dungeon_kinds_import
+from content import siege_engine_effects
 from content import skytemple_import
 from content import socket_stone_items_import
+from content import styria_blessings_import
 from content import styria_import
 from content import styria_items_import
 from content import switch_scroll_import
@@ -95,6 +97,9 @@ LATER_LAYERS = (
 	# the four v1.696 rows the match reward grants, in their own
 	# item shard beside the arena.
 	("styriaItems", styria_items_import.add_styria_items),
+	# The Clash's five blessings: the same switch gives each a skill
+	# row copied from a native scroll, for its icon and name.
+	("styriaBlessings", styria_blessings_import.add_styria_blessings),
 	# The Survival Arena's Colosseum (#3931): the arena's own switch,
 	# the map alone on the same engine path as the Styria Clash.
 	("colosseum", colosseum_import.add_colosseum),
@@ -113,8 +118,11 @@ LATER_LAYERS = (
 	# of (#4575): SRO_JOB_EQUIPMENT, off by default.
 	("jobEquipment", job_equipment_import.add_job_equipment),
 	# The recipes that craft the lower socket stones (SRO_CRAFTING) and the
-	# job equipment (SRO_JOB_EQUIPMENT), after the items they make (#4575).
+	# job equipment (SRO_JOB_EQUIPMENT), after the items they make (#4575),
+	# and the siege engines' summon scrolls (SRO_FORTRESS_SIEGE_ENGINES).
 	("craftRecipes", craft_recipes_import.add_craft_recipes),
+	# Their swing, projectile and sounds, on the same switch.
+	("siegeEngineEffects", siege_engine_effects.add_siege_engine_effects),
 	# The 12th degree gear Awaken Stones make (#4574):
 	# SRO_MAX_ITEM_DEGREE=12, off by default.
 	("laterGear", later_gear_import.add_later_gear),

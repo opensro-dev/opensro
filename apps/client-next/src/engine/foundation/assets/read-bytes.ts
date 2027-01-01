@@ -10,6 +10,10 @@ caller owns cancellation and the returned bytes.
 */
 
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
+
+// A gzip member ends with its decoded size (RFC 1952 ISIZE).
+const GZIP_SIZE_BYTES = 4;
 
 /*
 ================
@@ -29,7 +33,8 @@ ReadBytesOptions
 
 The owner may account for asynchronous cancellation without delaying failure.
 kept sees every chunk as it is accepted, so an owner can hold on to the
-bytes of a read that later fails (the asset loader's resume, #3354).
+bytes of a read that later fails (the asset loader's resume, #3354); it
+owns them from then on. Without it a chunk is freed once it is copied.
 ================
 */
 export interface ReadBytesOptions {
@@ -39,6 +44,15 @@ export interface ReadBytesOptions {
 	kept?: ( chunk: Uint8Array ) => void;
 	signal?: AbortSignal;
 	onCancel?: ( completion: Promise<void> ) => void;
+}
+
+/*
+================
+overLimit
+================
+*/
+function overLimit() {
+	return Object.assign( new Error( "Response exceeds byte limit" ), { code: "ASSET_BYTE_LIMIT" } );
 }
 
 /*
@@ -58,9 +72,10 @@ export async function readBytes(
 ): Promise<Uint8Array<ArrayBuffer>> {
 	if ( !Number.isSafeInteger( limit ) || limit < 1 ) throw new Error( "Invalid byte limit" );
 	signal?.throwIfAborted();
-	if ( exactSize !== undefined && (!Number.isSafeInteger( exactSize ) || exactSize < 0 || exactSize > limit) ) {
+	if ( exactSize !== undefined && (!Number.isSafeInteger( exactSize ) || exactSize < 0) ) {
 		throw Error( "Invalid decoded size" );
 	}
+	if ( exactSize !== undefined && exactSize > limit ) throw overLimit();
 	const output = exactSize === undefined ? undefined : new Uint8Array( exactSize );
 	const reader = stream.getReader(), chunks: Uint8Array[] = [];
 	let cancelling = false;
@@ -78,15 +93,17 @@ export async function readBytes(
 			const part = await reader.read();
 			signal?.throwIfAborted();
 			if ( part.done ) break;
-			size += part.value.byteLength;
+			const length = part.value.byteLength;
+			size += length;
 			if ( size > limit ) {
-				throw Object.assign( new Error( "Response exceeds byte limit" ), { code: "ASSET_BYTE_LIMIT" } );
+				throw overLimit();
 			}
 			if ( output && size > output.length ) throw Error( "Unexpected decoded size" );
-			if ( output ) output.set( part.value, size - part.value.length );
+			if ( output ) output.set( part.value, size - length );
 			else chunks.push( part.value );
-			kept?.( part.value );
-			received?.( part.value.byteLength );
+			if ( kept ) kept( part.value );
+			else if ( output ) freeBytes( part.value );
+			received?.( length );
 		}
 	} catch ( error ) {
 		// Not awaited: a source whose cancel never settles must not hold the read.
@@ -105,6 +122,19 @@ export async function readBytes(
 	) {
 		return only as Uint8Array<ArrayBuffer>;
 	}
+	const bytes = joinChunks( chunks, size );
+	if ( !kept ) chunks.forEach( freeBytes );
+	return bytes;
+}
+
+/*
+================
+joinChunks
+
+The chunks' size bytes in one buffer, in order.
+================
+*/
+export function joinChunks( chunks: readonly Uint8Array[], size: number ): Uint8Array<ArrayBuffer> {
 	const bytes = new Uint8Array( size );
 	let offset = 0;
 	for ( const chunk of chunks ) {
@@ -116,18 +146,32 @@ export async function readBytes(
 
 /*
 ================
+gzipSize
+
+The decoded size a single-member gzip names in its little-endian trailer.
+The reader's limit still governs allocation, and DecompressionStream
+verifies the size and the CRC.
+================
+*/
+export function gzipSize( bytes: Uint8Array<ArrayBuffer> ): number {
+	return viewOf( bytes ).getUint32( bytes.length - GZIP_SIZE_BYTES, true );
+}
+
+/*
+================
 gunzipBytes
 
 Inflates gzip bytes already in memory, bounded by limit. The bytes enter the
 DecompressionStream as one chunk: wrapping them in a Blob first registers
 and copies them through the browser's blob registry (1 s of worker time in
-a 17 s streaming trace). The input is read, never detached.
+a 17 s streaming trace). The input is read, never detached. With its exact
+size known the output is written once, not joined from its pieces.
 ================
 */
 export function gunzipBytes(
 	bytes: Uint8Array<ArrayBuffer>,
 	limit: number,
-	singleMember = false
+	exactSize?: number
 ): Promise<Uint8Array<ArrayBuffer>> {
 	const source = new ReadableStream<BufferSource>( {
 		/*
@@ -140,8 +184,5 @@ export function gunzipBytes(
 			controller.close();
 		}
 	} );
-	// Single-member gzip has a little-endian ISIZE trailer. The limit
-	// still governs allocation and DecompressionStream verifies the CRC.
-	const exactSize = singleMember ? viewOf( bytes ).getUint32( bytes.length - 4, true ) : undefined;
 	return readBytes( source.pipeThrough( new DecompressionStream( "gzip" ) ), limit, { exactSize } );
 }

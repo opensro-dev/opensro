@@ -72,7 +72,7 @@ func (rt *Runtime) pvpDuelStopEarly(match *pvpDuelMatch, winner int, reason stri
 	if match.phase == wire.PvpDuelPhaseOver {
 		return
 	}
-	if match.round == 1 && match.phase == wire.PvpDuelPhaseCountdown {
+	if match.beforeFirstFight() {
 		winner = pvpDuelVoid
 	}
 	log.WithFields(log.Fields{"match": match.id, "mode": match.mode, "phase": match.phase, "round": match.round, "reason": reason, "winner": winner}).Info("pvp: match stopped early")
@@ -88,6 +88,8 @@ func (rt *Runtime) pvpDuelStopEarly(match *pvpDuelMatch, winner int, reason stri
 		text = "PvP ended by forfeit. A fighter did not finish loading the arena."
 	case winner == pvpDuelVoid:
 		text = "PvP cancelled. A fighter could not stay connected and ready. Ratings unchanged."
+	case reason == pvpDuelSurrendered:
+		text = "PvP ended. A fighter surrendered."
 	case reason == "boundary" || reason == "repeat_boundary":
 		text = "PvP ended by forfeit. A fighter stayed outside the 50 m arena."
 	}

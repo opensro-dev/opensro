@@ -29,9 +29,10 @@ export type UniqueStatusTab = "all" | "alive" | "dead" | "notify";
 UniqueNotifySettings
 
 One character's notify list: the marked uniques' reference ids, whether
-appearances alert, whether deaths alert too, and whether browser
-notifications are allowed (their permission is asked only when this is
-saved on). A stored list without the appearances flag predates its
+appearances alert, whether deaths alert too, whether an alert plays a
+sound, and whether browser notifications are allowed (their permission is
+asked only when this is saved on). A stored list without the sound flag is
+silent. A stored list without the appearances flag predates its
 toggle (#3923) and reads as on, which is what marking always meant.
 ================
 */
@@ -39,6 +40,7 @@ export interface UniqueNotifySettings {
 	readonly refs: readonly number[];
 	readonly spawns: boolean;
 	readonly deathsToo: boolean;
+	readonly sound: boolean;
 	readonly browser: boolean;
 }
 
@@ -52,7 +54,7 @@ A fresh empty notify list, so callers never share one mutable default.
 ================
 */
 export function emptyUniqueNotify(): UniqueNotifySettings {
-	return { refs: [], spawns: true, deathsToo: false, browser: false };
+	return { refs: [], spawns: true, deathsToo: false, sound: false, browser: false };
 }
 
 /*
@@ -79,6 +81,7 @@ export function uniqueNotifySettings( value: unknown ): UniqueNotifySettings {
 		refs: refs.slice( 0, MAX_NOTIFY_REFS ),
 		spawns: record.spawns !== false,
 		deathsToo: record.deathsToo === true,
+		sound: record.sound === true,
 		browser: record.browser === true
 	};
 }

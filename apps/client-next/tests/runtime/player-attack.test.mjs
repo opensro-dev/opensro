@@ -186,6 +186,10 @@ test("CICCos_CanAttack: pets answer for their owner, horses for their rider, pic
 	const owner = player( { pvpState: 1 } );
 	assert.equal( canAttackCos( pet(), context(), false, lookup( [ owner ] ) ), true );
 	assert.equal( canAttackCos( pet(), context(), false, lookup( [ player() ] ) ), false );
+	for ( const band of [ 10, 11 ] ) {
+		const engine = pet( { tidWord: cosWord( band ) } ), rows = lookup( [ owner ] );
+		assert.equal( canAttackCos( engine, context(), false, rows ), true, "a siege engine" );
+	}
 	const horse = pet( { tidWord: cosWord( 1 ), ownerGid: undefined } );
 	assert.equal(
 		canAttackCos( horse, context(), false, lookup( [ player( { mountedOn: 20, pvpState: 2 } ) ] ) ),

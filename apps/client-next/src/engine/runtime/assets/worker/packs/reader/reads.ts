@@ -13,8 +13,9 @@ so the installer never shows on a loading screen.
 ===========================================================================
 */
 
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { assetFailure } from "@/engine/foundation/assets/asset-recovery";
-import { gunzipBytes } from "@/engine/foundation/assets/read-bytes";
+import { gunzipBytes, gzipSize } from "@/engine/foundation/assets/read-bytes";
 import { textureVariantPath } from "@/engine/foundation/assets/texture-variants";
 import type { PackBytes, PackEntry, PackIndex } from "../internal/pack-contract";
 import { hdServed } from "./hd-set";
@@ -122,7 +123,9 @@ async function verifiedBytes( state: PacksState, url: URL, limit: number, signal
 		state.persistent.enqueue( url.origin, entry.sha256, bytes );
 	}
 	assertLive( state, signal );
-	const result = target.gzip ? await gunzipBytes( bytes, limit ) : bytes;
+	const result = target.gzip ? await gunzipBytes( bytes, limit, gzipSize( bytes ) ) : bytes;
+	// The store queued its own copy.
+	if ( result !== bytes ) freeBytes( bytes );
 	assertLive( state, signal );
 	return result;
 }
@@ -329,7 +332,7 @@ export async function install(
 	const served = await untilCancelled( servedEntry( state, url.origin, registry, pathname ), signal );
 	if ( !served || await installed( state, url.origin, served, signal ) !== false ) return false;
 	if ( spare && !state.persistent.hasSpareRoom( served.entry.length ) ) return "full";
-	await readVerified( state, url, served.entry.length, signal, report );
+	freeBytes( await readVerified( state, url, served.entry.length, signal, report ) );
 	await state.persistent.flush();
 	return true;
 }

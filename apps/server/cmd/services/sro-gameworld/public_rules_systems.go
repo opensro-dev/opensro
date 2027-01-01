@@ -131,8 +131,8 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 				fmt.Sprintf("Selling specialty goods to another town raises the PROFIT (sale minus cost) by Silkroad town distance, both ways: 1 town +%d%%, 2 towns +%d%%, 3 towns +%d%%, 4 towns +%d%%.",
 					settings.Int(tunables.TradeRouteDonwhangPercent), settings.Int(tunables.TradeRouteHotanPercent),
 					settings.Int(tunables.TradeRouteSamarkandPercent), settings.Int(tunables.TradeRouteConstantinoplePercent)) +
-				fmt.Sprintf(" A 5-star caravan is a target: everyone nearby sees its stars over the transport. A thief who sells a 5-star load earns +%d%% more gold, "+
-					"hunters escorting a trader's 5-star sale earn +%d%% more gold, and a hunter who kills a thief caught attacking a 5-star caravan earns up to +%d%% more job experience: "+
+				fmt.Sprintf(" A 5-star caravan is a target: everyone nearby sees its stars over the transport. A thief who sells while the transport shows 5 stars earns +%d%% more gold, "+
+					"and hunters escorting a trader's 5-star sale earn +%d%% more gold. Every stack is a sale of its own, so on a just full transport only the first stack gets this bonus: after it the transport shows fewer stars. A hunter who kills a thief caught attacking a 5-star caravan earns up to +%d%% more job experience: "+
 					"the bounty scales with the robbed cargo against the largest ordinary full load, and never pays less than +%d%%.",
 					settings.Int(tunables.TradeFiveStarThiefPercent), settings.Int(tunables.TradeFiveStarHunterPercent),
 					settings.Int(tunables.TradeFiveStarBountyPercent), settings.Int(tunables.TradeFiveStarBountyFloorPercent)),
@@ -291,7 +291,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Why: "A celebration for the New Year; the limits keep a crowd from starting many shows in one place."},
 		{Flag: action.EnvPvpQueue, On: action.PvpDuelFromEnv(),
 			Native: "Players duel only in the open field, by PK or a guild war; nothing rates them.",
-			Now:    "The crossed-swords icon queues a ranked 1v1, or a 2v2 for a party of exactly two. Matches pair similar Elo ratings, never two characters of one account, and not the same pair again within 10 minutes. Both sides are taken to a field spot for a 20-second countdown in which nobody can attack, then fight rounds until one side wins three (at most nine; a tie after nine is a draw). Deaths cost nothing, outsiders cannot interfere, return scrolls are refused, and leaving the fight for 5 seconds or logging out forfeits. Everyone returns where they stood when the match began. The PvP Kings board ranks each mode by Elo.",
+			Now:    "The crossed-swords icon queues a ranked 1v1, or a 2v2 for a party of exactly two. Matches pair similar Elo ratings, never two characters of one account, and not the same pair again within 10 minutes. Both sides are taken to a field spot for a countdown of at most 30 seconds in which nobody can attack and which ends 5 seconds after every fighter presses Ready, then fight rounds of at most three minutes until one side wins three (at most nine; a tie after nine is a draw). When the time runs out the healthier side takes the round; if both stand within 10% of each other, the one that dealt more damage does. Deaths cost nothing, outsiders cannot interfere, return scrolls are refused, and leaving the fight for 5 seconds, surrendering or logging out forfeits. No hit pushes a fighter out of the arena. Everyone returns where they stood when the match began. The PvP Kings board ranks each mode by Elo.",
 			Why:    "Owner request (2026-12-11): ranked duels with a public standing."},
 		{Flag: commerce.EnvMerchantSafety, On: commerce.MerchantSafetyEnabled(),
 			Native: "NPCs use each item's original resale price.",

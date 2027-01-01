@@ -13,6 +13,7 @@ map and stream as well (cloth-stream.ts).
 
 ===========================================================================
 */
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import type { Geometry } from "@/engine/contracts/geometry";
 import { CLOTH_NO_SLOT, CLOTH_STREAM_WORDS } from "@/engine/foundation/animation/cloth-stream";
 import { meshArrays, packGeometryVertices, sameMesh } from "@/engine/foundation/rendering/geometry-vertices";
@@ -38,6 +39,21 @@ one (terrain), else packed here.
 export function packedVertices( data: Geometry ): Float32Array {
 	const packed = data.vertices?.length === data.positions.length / POSITION_FLOATS * VERTEX_FLOATS;
 	return packed ? data.vertices! : packGeometryVertices( data );
+}
+
+/*
+================
+keptVertices
+
+data's uploaded vertex stream while a later stream write still reads it
+(dynamicVertices); else undefined, and a stream packed only for the upload
+is freed.
+================
+*/
+export function keptVertices( data: Geometry, packed: Float32Array ): Float32Array | undefined {
+	if ( data.dynamicVertices ) return packed;
+	if ( packed !== data.vertices ) freeBytes( packed );
+	return undefined;
 }
 
 /*
@@ -96,9 +112,12 @@ export function createSharedMeshes( retire: Retire ) {
 			return buffer;
 		};
 		try {
+			const packed = packedVertices( data );
+			const vertices = store( "geometry-vertices", packed, GPUBufferUsage.VERTEX );
+			keptVertices( data, packed );
 			return {
 				arrays,
-				vertices: store( "geometry-vertices", packedVertices( data ), GPUBufferUsage.VERTEX ),
+				vertices,
 				indices: store( "geometry-indices", data.indices, GPUBufferUsage.INDEX ),
 				skin: store( "geometry-skin", packSkinTable( data, 0 ), GPUBufferUsage.STORAGE ),
 				refs: 1

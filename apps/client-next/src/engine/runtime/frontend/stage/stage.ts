@@ -15,7 +15,7 @@ failure on the title backdrop failed the frontend for good.
 
 ===========================================================================
 */
-import { decodeNativeTexture } from "@/engine/foundation/assets/native-texture";
+import { receivedNativeTexture } from "@/engine/foundation/assets/received-file";
 import type { WorldScene } from "@/engine/contracts/scene";
 import type { AssetOwner, AssetResult } from "@/engine/contracts/assets";
 import type { Renderer } from "@/engine/contracts/runtime";
@@ -202,7 +202,7 @@ export function createFrontendStage( assets: AssetOwner, renderer: Renderer, bas
 						manifest = JSON.parse( new TextDecoder().decode( result.buffer ) ) as StageManifest;
 					} else if ( job.kind === "world" && result.kind === "world" ) admit( result );
 					else if ( job.kind === "texture" && result.kind === "bytes" && job.path.endsWith( ".texture" ) ) {
-						renderer.setWorldTexture( job.path, decodeNativeTexture( new Uint8Array( result.buffer ) ) );
+						renderer.setWorldTexture( job.path, receivedNativeTexture( result.buffer ) );
 					} else if ( job.kind === "texture" && result.kind === "image" ) {
 						renderer.setWorldTexture( job.path, result.image );
 					} else throw new Error( "Unexpected frontend resource completion" );

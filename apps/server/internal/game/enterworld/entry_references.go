@@ -279,7 +279,8 @@ func (c *refItemCollector) finish() []RefItemRow {
 			continue
 		}
 		c.rows[i].DescriptionSymbol = item.DescriptionSymbol
-		c.rows[i].NativeFields = ItemWireFields(ItemStoneNativeFields(ItemUseNativeFields(item, c.deps.Skills), item, c.deps.MagicOptions))
+		c.rows[i].NativeFields = ItemWireFields(ItemReferenceFields(item, c.deps.Skills, c.deps.MagicOptions))
+		c.rows[i].Recipe = ItemRecipeOf(item, items)
 		if characters == nil || item.AssociatedCharacterCodename == "" {
 			continue
 		}

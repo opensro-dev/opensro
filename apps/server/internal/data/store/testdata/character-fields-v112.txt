@@ -241,6 +241,7 @@ compositeJobs[].questCodename
 compositeJobs[].target
 compositeJobs[].targetCodename
 compositeJobs[].uses
+craftWaits
 createdAt
 cubeStorages
 cubeStorages[].container

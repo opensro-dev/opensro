@@ -191,18 +191,22 @@ test("a gesture on a piece asks for the move it means", () => {
 	const command = action => /** @type {any} */ (defined( action )).command;
 	assert.deepEqual( command( wear( 20, game ) ), { kind: "job-gear-move", on: true, source: 20, destination: 0 } );
 	assert.deepEqual( command( wear( 20, game, "equipment-drop-zone" ) ).destination, 0 );
-	assert.equal( wear( 20, game, "avatar:1" ), null );
-	assert.equal( wear( 21, game, "job-gear:1" ), null );
+	assert.deepEqual( command( wear( 20, game, "avatar:1" ) ).destination, 0, "its own place, from any slot" );
+	const dressed = { kind: "avatar-move", equip: true, source: 21, destination: 0 };
+	for ( const on of [ "avatar:0", "job-gear:1", "equipment-drop-zone", "slot:6" ] ) {
+		assert.deepEqual( command( wear( 21, game, on ) ), dressed, on );
+	}
 	assert.equal( wear( 13, game, "job-gear:6" ), null );
 	assert.equal( wear( 20, { ...game, inventoryPending: true } ), null );
 	const refused = { kind: "refuse", text: "UIIT_PORT_JOB_GEAR_OFF" };
 	assert.deepEqual( wear( 20, { ...game, jobGear: undefined } ), refused );
 	assert.deepEqual( wear( 20, { ...game, jobGearOff: true } ), refused );
 	assert.deepEqual( [ hat, dress, item( 13, 0x132c ) ].map( isWearable ), [ true, true, false ] );
-	assert.deepEqual( [ takesWorn( "equipment-drop-zone", hat ), takesWorn( "equipment-drop-zone", dress ) ], [
-		true,
-		false
-	] );
+	// The original's equipment window takes a drop anywhere on it (594980).
+	const sword = item( 13, 0x132c ), panel = [ "equipment-drop-zone", "slot:6", "avatar:1", "job-gear:1" ];
+	for ( const piece of [ hat, dress ] ) assert.ok( panel.every( id => takesWorn( id, piece ) ), piece.name );
+	assert.ok( !takesWorn( "slot:13", dress ), "a bag slot is a move" );
+	assert.ok( !panel.some( id => takesWorn( id, sword ) ), "ordinary equipment has its own rule" );
 	const off = { kind: "job-gear-move", on: false, source: 9, destination: 14 };
 	assert.deepEqual( command( takeOff( "job-gear:9", game ) ), off );
 	assert.deepEqual( command( takeOff( "job-gear:9", game, 20 ) ), off, "a taken slot is no refusal" );

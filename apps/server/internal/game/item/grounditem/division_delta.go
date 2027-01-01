@@ -174,24 +174,24 @@ func (r *Registry) DivisionSnapshot(divisionID string) ([]Item, uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	return r.allLocked(divisionID), r.divRevisions[divisionID]
+	return r.appendAllLocked([]Item{}, divisionID), r.divRevisions[divisionID]
 }
 
 /*
 ================
-allLocked
+appendAllLocked
 
-The division's entries ordered by entity id, deep-copied. Caller
-holds r.mu.
+The division's entries ordered by entity id, deep-copied onto dst.
+Caller holds r.mu.
 ================
 */
-func (r *Registry) allLocked(divisionID string) []Item {
+func (r *Registry) appendAllLocked(dst []Item, divisionID string) []Item {
 	items := r.byDivision[divisionID]
-	out := make([]Item, 0, len(items))
+	dst = slices.Grow(dst, len(items))
 	for _, gid := range sortedGids(items) {
-		out = append(out, cloneItem(items[gid]))
+		dst = append(dst, cloneItem(items[gid]))
 	}
-	return out
+	return dst
 }
 
 /*

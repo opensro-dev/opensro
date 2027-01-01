@@ -167,6 +167,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	from content.nasrun_import import add_nasrun, add_nasrun_skills
 	from content.pet_import import add_all_sources
 	from cap110.cap110_skill_import import add_skills, add_skill_effects
+	from cap110.cap110_monster_loot import add_equipment_loot
 	from cap110.cap110_monsters import add_monsters
 	from cap110.cap110_rewards import add_rewards
 	from variant import variant_later_layers
@@ -229,6 +230,9 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	# one, and before the monsters, whose skill ids keep clear of them.
 	runner.register("nasrun-skills", add_nasrun_skills, (vsro_root, native, out,))
 	runner.register("monsters", add_monsters, (vsro_root, native, out,))
+	# The degree 10/11 drop table follows the gear (or the field monsters):
+	# after the item imports, whose rows it joins.
+	runner.register("equipment-loot", add_equipment_loot, (native, out,))
 	# The monsters' own database rewards follow the population they describe.
 	runner.register("rewards", add_rewards, (vsro_root, native, out,))
 	# The later sources' optional layers, in their load-bearing order
@@ -354,6 +358,7 @@ def build_variant(vsro_root, native, variant, imported_root=None, force=False, e
 	base = got["base"]
 	manifest = {
 		"fieldMonsters": got["monsters"],
+		"equipmentLoot": got["equipment-loot"],
 		"monsterRewards": got["rewards"],
 		**got["later-layers"],
 		"worldLayers": got["world-layers"],

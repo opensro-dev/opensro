@@ -282,8 +282,8 @@ test("published Baroi locomotion is horizontally in-place", () => {
 // whatever other rows share it; labelling by the first manifest row made the
 // buckets depend on row order.
 //
-// COS: the 39 models of every COS band (riding horses, transports, pets,
-// quest companions) whose own or base BSR ships in the client
+// COS: the 41 models of every COS band (riding horses, transports, pets,
+// quest companions and the two siege engines) whose own or base BSR ships in the client
 // (npcModelRoster.mjs enabledCosReferences), plus four monster GLBs a COS
 // band reuses (europe/dowb, europe/ladon, europe/siren, roc/antelope_qt; the
 // *_CLON quest companions). Each has walk and run except COS_T_LIZARD, whose
@@ -296,8 +296,8 @@ test("published Baroi locomotion is horizontally in-place", () => {
 // places and a quest needs (the server keeps it spawnable despite the v1.188
 // shard's all-zero caps, monster laterDisabledCodenames), and
 // common/automob.glb (MOB_AUTOMOB, creatable since #418).
-const COS_LOCOMOTION_RESOURCES = 43;
-const COS_LOCOMOTION_ROLES = 85;
+const COS_LOCOMOTION_RESOURCES = 45;
+const COS_LOCOMOTION_ROLES = 89;
 
 // Re-pinned 2026-11-02. The counts above are the shipped v1.150 data. The
 // Qin-Shi tomb bake adds its own resources on top: SRO_QINSHI_TOMB defaults

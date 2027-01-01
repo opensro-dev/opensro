@@ -16,6 +16,8 @@ package caravanai
 import (
 	"fmt"
 	"strings"
+
+	worldgeom "opensro.online/server/internal/game/world"
 )
 
 // How the line words a duty that is not the agent's plain state.
@@ -71,7 +73,7 @@ func traderOnRoad(u *AgentUnit) bool {
 formatAgentRosterStatus
 
 "[AI]Trader_Jin Jangan -> Donwhang, 3-star, traveling (light), HP 100%,
-region 24998, cautious".
+(6432, 1056), cautious".
 ================
 */
 func formatAgentRosterStatus(u *AgentUnit) string {
@@ -82,10 +84,24 @@ func formatAgentRosterStatus(u *AgentUnit) string {
 	parts = append(parts,
 		rosterDuty(u),
 		fmt.Sprintf("HP %d%%", percentOf(u.HP, u.MaxHP)),
-		fmt.Sprintf("region %d", u.RegionID),
+		mapPlace(u.RegionID),
 		string(u.Personality),
 	)
 	return strings.Join(parts, ", ")
+}
+
+/*
+================
+mapPlace
+
+Where a region lies, as the coordinates a player reads on the minimap: the
+middle of the region, so the answer is no more exact than the region was.
+================
+*/
+func mapPlace(regionID uint16) string {
+	const middle = worldgeom.OutdoorRegionSize / 2
+	x, y := worldgeom.MapCoordinates(worldgeom.RegionXZ{RegionID: regionID, X: middle, Z: middle})
+	return fmt.Sprintf("(%d, %d)", x, y)
 }
 
 /*

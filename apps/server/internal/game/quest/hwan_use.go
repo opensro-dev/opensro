@@ -48,8 +48,6 @@ const (
 	hwanDigX           = 1672
 	hwanDigHeight      = 180
 	hwanDigZ           = 232
-	mapOriginX         = 135
-	mapOriginZ         = 92
 	mapUnitsPerMetre   = 10
 	bellKillHint       = "The final hit, yours or your pet's, puts the Soul Shell in your bag. Keep one slot free."
 	bellBagFull        = "No room for the Soul Shell. Free a bag slot and ask the priest for a new bell."
@@ -70,17 +68,6 @@ var hwanYeoha = []string{"MOB_CH_YEOHA", "MOB_CH_YEOHA_CLON"}
 
 /*
 ================
-mapToolCoordinate
-
-The HUD truncates the local offset before adding the signed sector.
-================
-*/
-func mapToolCoordinate(sector int, offset float64) int {
-	return sector*int(world.OutdoorRegionSize/mapUnitsPerMetre) + int(offset/mapUnitsPerMetre)
-}
-
-/*
-================
 hwanLocationHint
 
 Show the HUD coordinates even for a request from another plane. Round
@@ -88,8 +75,7 @@ distance up to tenths so an out-of-range player never sees "0 m".
 ================
 */
 func hwanLocationHint(at, target simulation.Spawn, radius float64) wire.Frame {
-	x := mapToolCoordinate(world.SectorX(target.RegionID)-mapOriginX, target.X)
-	y := mapToolCoordinate(world.SectorY(target.RegionID)-mapOriginZ, target.Z)
+	x, y := world.MapCoordinates(world.RegionXZ{RegionID: target.RegionID, X: target.X, Z: target.Z})
 	hint := fmt.Sprintf("Track quest on map. Stand under %.0f m from X %d, Y %d.", radius/mapUnitsPerMetre, x, y)
 	if world.SamePlane(at.RegionID, target.RegionID) {
 		distance := simulation.WorldDistance2D(at, target)

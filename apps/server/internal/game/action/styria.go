@@ -342,6 +342,10 @@ type styriaEvent struct {
 	// gatherUntil is the open queue's countdown end per division
 	// (styria_queue.go); empty under the daily schedule.
 	gatherUntil map[string]int64
+
+	// blessingSkills are the blessings' skill numbers in this build's
+	// table, in grant order (styria_buffs.go).
+	blessingSkills []uint32
 }
 
 /*
@@ -361,19 +365,28 @@ ConfigureStyria installs the Styria Clash engine while its switch
 is on. Called once at startup, after monster wiring: without the
 monster state no instance layer can open, so an unwired runtime
 stays off. The schedule itself is read live from rt.Styria
-(styriaSettings), which composition fills from the environment.
+(styriaSettings), which composition fills from the environment. A skill
+table without the blessings refuses the boot, as a missing arena kind does
+(simulation/npcarenakinds.go).
 ================
 */
-func (rt *Runtime) ConfigureStyria(value string) {
+func (rt *Runtime) ConfigureStyria(value string) error {
 	if !styria.EnabledValue(value) || rt.Monsters == nil {
-		return
+		return nil
+	}
+	blessingSkills, err := rt.styriaBlessingSkills()
+	if err != nil {
+		return err
 	}
 	rt.styria = &styriaEvent{
 		registrants: make(map[string]StyriaRegistrant),
 		matches:     make(map[string]*styriaMatch),
 		statusSent:  make(map[string][]byte),
 		gatherUntil: make(map[string]int64),
+
+		blessingSkills: blessingSkills,
 	}
+	return nil
 }
 
 /*

@@ -230,8 +230,8 @@ func (s *Store) waitBootVerified() {
 ================
 refreshSpare
 
-Writes the one-generation spare copy with VACUUM INTO (a consistent,
-checkpointed, compact image), beside its target, and renames it over
+Writes the one-generation spare copy (copyDatabase: one committed
+generation in a plain file), beside its target, and renames it over
 the target only when complete: a crash or an interrupt leaves the
 previous generation in place.
 ================
@@ -241,7 +241,7 @@ func refreshSpare(ctx context.Context, db *sql.DB, bakPath string) error {
 	if err := os.Remove(partial); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", partial); err != nil {
+	if err := copyDatabase(ctx, db, partial, servingCopyPause); err != nil {
 		_ = os.Remove(partial)
 		return err
 	}

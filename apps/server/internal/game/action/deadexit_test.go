@@ -34,7 +34,7 @@ func TestDeadExitSavesAppointedTownPlace(t *testing.T) {
 	character.World.LastDeathPoint = &domain.WorldPoint{WorldSpawn: *character.World.Spawn}
 	rt, _ := newTestRuntime(character, testItems())
 
-	rt.SettleDeadExitPlace(testDivision, character)
+	rt.SettleDeadExitPlace(testDivision, character, 1)
 
 	if enterworld.CharacterAlive(character) {
 		t.Fatal("the exit settlement revived the character")
@@ -60,7 +60,7 @@ func TestDeadExitLeavesLivingPlace(t *testing.T) {
 	before := missionSpawnFromWorld(character.World.Spawn, simulation.Spawn{})
 	rt, _ := newTestRuntime(character, testItems())
 
-	rt.SettleDeadExitPlace(testDivision, character)
+	rt.SettleDeadExitPlace(testDivision, character, 1)
 
 	if got := missionSpawnFromWorld(character.World.Spawn, simulation.Spawn{}); got != before {
 		t.Fatalf("a living exit moved the saved place: %+v -> %+v", before, got)
@@ -80,7 +80,7 @@ func TestDeadExitLeavesInstanceWorldPlace(t *testing.T) {
 	before := missionSpawnFromWorld(character.World.Spawn, simulation.Spawn{})
 	rt, _ := newTestRuntime(character, testItems())
 
-	rt.SettleDeadExitPlace(testDivision, character)
+	rt.SettleDeadExitPlace(testDivision, character, 1)
 
 	if got := missionSpawnFromWorld(character.World.Spawn, simulation.Spawn{}); got != before {
 		t.Fatalf("a dead exit inside an instance world moved the saved place: %+v -> %+v", before, got)

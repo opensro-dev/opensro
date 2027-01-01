@@ -27,10 +27,7 @@ func buildCountedObjectListPackets(t *testing.T, n int) (startPayload []byte, ro
 	}}
 	entry := &LocalPlayerEntry{StartProfile: StartProfileForRaceProfile()}
 
-	packets, err := buildBootstrapPackets(deps, "global-official", &Character{Name: "rowcarrier"}, entry, nil, 100001)
-	if err != nil {
-		t.Fatal(err)
-	}
+	packets := buildBootstrapPackets(deps, "global-official", &Character{Name: "rowcarrier"}, entry, nil, 100001)
 
 	startIndex := -1
 	finalizeIndex := -1

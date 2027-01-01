@@ -210,7 +210,7 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 					Action:     ActionAttackTarget,
 					TargetName: attacker.Name,
 					Dialogue:   formatCombatCallout(sit.Role, sit.Personality, *attacker),
-					MemoryNote: fmt.Sprintf("Intercepted caravan attacker %s in region %d", attacker.Name, sit.RegionID),
+					MemoryNote: fmt.Sprintf("Intercepted caravan attacker %s near %s", attacker.Name, mapPlace(sit.RegionID)),
 					Source:     BrainHardcoded,
 				}
 			}
@@ -243,7 +243,7 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 				Action:     ActionAttackTarget,
 				TargetName: hostile.Name,
 				Dialogue:   formatCombatCallout(sit.Role, sit.Personality, *hostile),
-				MemoryNote: fmt.Sprintf("Fought %s in region %d", hostile.Name, sit.RegionID),
+				MemoryNote: fmt.Sprintf("Fought %s near %s", hostile.Name, mapPlace(sit.RegionID)),
 				Source:     BrainHardcoded,
 			}
 		}
@@ -262,7 +262,7 @@ func (h *HardcodedBrain) Decide(_ context.Context, sit Situation) Decision {
 			// Short names and no region: a chat line holds 100 characters.
 			Dialogue: fmt.Sprintf("Hold on, %s! I'm coming to help against %s!",
 				DisplayName(sit.Distress.TraderName), attacker),
-			MemoryNote: fmt.Sprintf("Rushed to reinforce %s in region %d", sit.Distress.TraderName, sit.Distress.RegionID),
+			MemoryNote: fmt.Sprintf("Rushed to reinforce %s near %s", sit.Distress.TraderName, mapPlace(sit.Distress.RegionID)),
 			Source:     BrainHardcoded,
 		}
 	}

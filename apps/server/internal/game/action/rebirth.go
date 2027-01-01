@@ -201,13 +201,24 @@ rewritten to the appointed town recall position before the record is
 released, so the next entry stands in town with the rebirth still to
 choose. Only the place moves: the vitals stay dead, the recorded death
 point stands, and a living player or a corpse inside an instance world
-keeps the place it had. Called from the session-close door (wiring),
-never from inside a character transaction of its own.
+keeps the place it had. A close that leaves the character in the world moves
+nothing: another session holds it, or one this session displaced takes it back
+(handBackAdmission), and its record must stay where its membership is. Called
+from the session-close door (wiring), never from inside a character
+transaction of its own.
 ================
 */
-func (rt *Runtime) SettleDeadExitPlace(division string, c *enterworld.Character) {
+func (rt *Runtime) SettleDeadExitPlace(division string, c *enterworld.Character, session uint64) {
 	if c == nil {
 		return
+	}
+	unlock := rt.lockDivision(division)
+	defer unlock()
+	if value, admitted := rt.characterAdmissions.Load(simulation.WorldKey(division, c.Name)); admitted {
+		owner := value.(populationAdmission)
+		if owner.session != session || len(owner.displaced) > 0 {
+			return
+		}
 	}
 	rt.deps.Update(c, "dead-exit-place", func() bool {
 		if c.DeletePending || c.World == nil || enterworld.CharacterAlive(c) {

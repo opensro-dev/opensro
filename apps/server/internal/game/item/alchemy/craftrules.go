@@ -3,10 +3,12 @@
 
 craftrules.go - which recipes can be crafted and who teaches them
 
-Port-only, later-native (v1.696, #4575). Two settings each bring recipes of
-their own: SRO_CRAFTING the socket stones', which NPCs teach, and
-SRO_JOB_EQUIPMENT the hunters' and thieves' gear's. No NPC of the later
-client teaches those, so here everyone knows them (port choice). The build
+Port-only, later-native (v1.696, #4575). Three settings each bring recipes of
+their own: SRO_CRAFTING the socket stones', which NPCs teach;
+SRO_JOB_EQUIPMENT the hunters' and thieves' gear's, which no NPC of the later
+client teaches, so here everyone knows them (port choice); and
+SRO_FORTRESS_SIEGE_ENGINES the catapult's and the battering ram's, which a
+player learns by using the recipe scroll (#4982). The build
 stages the later client's four tables with the recipes of the settings that
 are on (scripts/content/craft_recipes_import.py):
 
@@ -35,6 +37,7 @@ import (
 const (
 	EnvCrafting     = "SRO_CRAFTING"
 	EnvJobEquipment = "SRO_JOB_EQUIPMENT"
+	EnvSiegeEngines = "SRO_FORTRESS_SIEGE_ENGINES"
 )
 
 const (
@@ -55,6 +58,7 @@ const (
 	recipeOrderColumn   = 8
 	recipeLevelColumn   = 9
 	recipeSecondsColumn = 12
+	recipeWaitColumn    = 13
 	recipeResultColumn  = 21
 	recipeModeColumn    = 22
 	recipeColumns       = 23
@@ -86,9 +90,12 @@ const (
 	resultChanceSlack   = 0.001
 
 	// The later client's pages of recipes: the first holds the socket stones',
-	// the others the job equipment's.
+	// the last the siege engines', the ones between the job equipment's.
 	socketStonePage = 1
-	lastJobPage     = 8
+	siegeEnginePage = 9
+
+	// A recipe scroll is named after its recipe.
+	recipeScrollPrefix = "ITEM_"
 
 	// The domain of one alchemy roll.
 	craftChanceWhole = 32768
@@ -150,7 +157,7 @@ CraftRecipe
 
 Tab is the later client's page of recipes, 1 the socket stones'. OneResult
 makes exactly one of Results; Makes and Icon are what the later client shows
-for it.
+for it. Wait is the seconds before a player can craft the recipe again.
 ================
 */
 type CraftRecipe struct {
@@ -164,6 +171,7 @@ type CraftRecipe struct {
 	Order     int64
 	Level     int64
 	Seconds   uint8
+	Wait      uint32
 	Materials []CraftGroup
 	Results   []CraftResult
 }
@@ -174,12 +182,14 @@ CraftRules
 
 Lessons is the gold each NPC asks for a recipe, by the NPC's codename and the
 recipe's id. Untaught are the recipes no NPC teaches, which everyone knows.
+Scrolls are the recipes learned from an item, by the item's codename.
 ================
 */
 type CraftRules struct {
 	Recipes  map[uint32]CraftRecipe
 	Lessons  map[string]map[uint32]uint64
 	Untaught []uint32
+	Scrolls  map[string]uint32
 }
 
 /*
@@ -192,6 +202,7 @@ Whose recipes the shard runs.
 type CraftSources struct {
 	SocketStones bool
 	JobEquipment bool
+	SiegeEngines bool
 }
 
 /*
@@ -205,7 +216,11 @@ func CraftSourcesFromEnv() (CraftSources, error) {
 		return CraftSources{}, err
 	}
 	jobs, err := craftSwitch(EnvJobEquipment)
-	return CraftSources{SocketStones: stones, JobEquipment: jobs}, err
+	if err != nil {
+		return CraftSources{}, err
+	}
+	engines, err := craftSwitch(EnvSiegeEngines)
+	return CraftSources{SocketStones: stones, JobEquipment: jobs, SiegeEngines: engines}, err
 }
 
 /*
@@ -213,7 +228,24 @@ func CraftSourcesFromEnv() (CraftSources, error) {
 CraftSources.Any
 ================
 */
-func (s CraftSources) Any() bool { return s.SocketStones || s.JobEquipment }
+func (s CraftSources) Any() bool { return s.SocketStones || s.JobEquipment || s.SiegeEngines }
+
+/*
+================
+CraftSources.runs
+
+Whether the setting a page of recipes belongs to is on.
+================
+*/
+func (s CraftSources) runs(page int64) bool {
+	switch page {
+	case socketStonePage:
+		return s.SocketStones
+	case siegeEnginePage:
+		return s.SiegeEngines
+	}
+	return s.JobEquipment
+}
 
 /*
 ================
@@ -238,7 +270,7 @@ a recipe in the build. A build may hold recipes of a setting that is off here.
 ================
 */
 func (c *Catalog) LoadCraftRules(dir string, sources CraftSources) (*CraftRules, error) {
-	rules := &CraftRules{Recipes: map[uint32]CraftRecipe{}, Lessons: map[string]map[uint32]uint64{}}
+	rules := &CraftRules{Recipes: map[uint32]CraftRecipe{}, Lessons: map[string]map[uint32]uint64{}, Scrolls: map[string]uint32{}}
 	materials := craftGroups(filepath.Join(dir, craftMaterialFile))
 	results := craftGroups(filepath.Join(dir, craftResultFile))
 	names := craftRecipeNames(filepath.Join(dir, craftNameFile))
@@ -267,9 +299,9 @@ func (c *Catalog) LoadCraftRules(dir string, sources CraftSources) (*CraftRules,
 CraftRules.keep
 
 Drops the recipes of a setting that is off. The page says whose a recipe is.
-An NPC teaches every socket stone recipe and none of the job equipment's, and
-tables that say otherwise refuse: a recipe that lost its lesson must not
-become one everyone knows.
+An NPC teaches every socket stone recipe and none of the others, and tables
+that say otherwise refuse: a recipe that lost its lesson must not become one
+everyone knows.
 ================
 */
 func (r *CraftRules) keep(sources CraftSources) error {
@@ -285,8 +317,10 @@ func (r *CraftRules) keep(sources CraftSources) error {
 			return fmt.Errorf("alchemy: recipe %s of page %d: taught by an NPC is %t", recipe.Code, recipe.Tab, taught[id])
 		}
 		switch {
-		case stone && !sources.SocketStones, !stone && !sources.JobEquipment:
+		case !sources.runs(recipe.Tab):
 			delete(r.Recipes, id)
+		case recipe.Tab == siegeEnginePage:
+			r.Scrolls[recipeScrollPrefix+recipe.Code] = id
 		case !stone:
 			r.Untaught = append(r.Untaught, id)
 		}
@@ -297,6 +331,9 @@ func (r *CraftRules) keep(sources CraftSources) error {
 	}
 	if sources.JobEquipment && len(r.Untaught) == 0 {
 		return fmt.Errorf("alchemy: %s is on but the build has no recipe of it", EnvJobEquipment)
+	}
+	if sources.SiegeEngines && len(r.Scrolls) == 0 {
+		return fmt.Errorf("alchemy: %s is on but the build has no recipe of it", EnvSiegeEngines)
 	}
 	if !sources.SocketStones {
 		r.Lessons = map[string]map[uint32]uint64{}
@@ -372,11 +409,13 @@ func (c *Catalog) craftRecipe(row []string, materials, results map[string][][]st
 	tab, tabErr := strconv.ParseInt(row[recipeTabColumn], 10, 8)
 	level, levelErr := strconv.ParseInt(row[recipeLevelColumn], 10, 16)
 	seconds, secondsErr := strconv.ParseUint(row[recipeSecondsColumn], 10, 8)
-	if errors.Join(idErr, orderErr, tabErr, levelErr, secondsErr) != nil || id == 0 || seconds == 0 ||
-		tab < socketStonePage || tab > lastJobPage {
+	wait, waitErr := strconv.ParseUint(row[recipeWaitColumn], 10, 32)
+	if errors.Join(idErr, orderErr, tabErr, levelErr, secondsErr, waitErr) != nil || id == 0 || seconds == 0 ||
+		tab < socketStonePage || tab > siegeEnginePage {
 		return recipe, fmt.Errorf("alchemy: recipe %s: invalid row", recipe.Code)
 	}
-	recipe.ID, recipe.Tab, recipe.Order, recipe.Level, recipe.Seconds = uint32(id), tab, order, level, uint8(seconds)
+	recipe.ID, recipe.Tab, recipe.Order, recipe.Level = uint32(id), tab, order, level
+	recipe.Seconds, recipe.Wait = uint8(seconds), uint32(wait)
 	for _, column := range recipeGroupColumns {
 		if row[column] == emptyCell {
 			continue

@@ -47,7 +47,9 @@ import {
 	FOURTH_EXPERIMENTAL_STORAGE_KEY,
 	PREVIOUS_EXPERIMENTAL_STORAGE_KEY,
 	SECOND_EXPERIMENTAL_STORAGE_KEY,
+	browserDisplayClass,
 	experimentalOptions,
+	phoneDisplay,
 	previewInterfaceOption,
 	storedExperimentalOptions,
 	uiScaleFactor,
@@ -575,7 +577,8 @@ export function createPlatform(
 		skip.disabled = true;
 		onSkipIntro();
 	}
-	if ( skip && experimental.skipTitleScene ) skip.checked = true;
+	// A phone has no memory to spare for the intro's city (#4545).
+	if ( skip && (experimental.skipTitleScene || phoneDisplay( browserDisplayClass() )) ) skip.checked = true;
 	skip?.addEventListener( "change", skipIntro, { signal: lifetime.signal } );
 	skipIntro();
 	const loadingLabel = loading?.querySelector( ".sro-boot-loading__label" );

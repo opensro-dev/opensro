@@ -22,6 +22,7 @@ package store
 
 import (
 	"database/sql"
+	"sync"
 	"time"
 )
 
@@ -56,7 +57,8 @@ batchStatement
 
 One recorded statement. args holds plain values only: strings, integers
 and the like, never a slice an encoder reuses, so the statement still
-reads the same bytes when it runs after the lock is released.
+reads the same bytes when it runs after the lock is released. The one
+slice allowed is a record the batch keeps itself (keepRecord).
 ================
 */
 type batchStatement struct {
@@ -73,7 +75,14 @@ One commit attempt's statements in the order the build wrote them.
 */
 type commitBatch struct {
 	statements []batchStatement
+	// records are the buffers keepRecord took, given back by release.
+	records []*[]byte
 }
+
+// Buffers for the records a batch keeps until they are on disk. A text made
+// for each written character was the GameWorld's largest single source of
+// garbage, 6.3% of all bytes it allocated (#4587).
+var recordBuffers = sync.Pool{New: func() any { return new([]byte) }}
 
 /*
 ================
@@ -99,6 +108,39 @@ belongs to the caller.
 func (b *commitBatch) Exec(query string, args ...any) (sql.Result, error) {
 	b.statements = append(b.statements, batchStatement{query: query, args: append([]any(nil), args...)})
 	return batchResult{}, nil
+}
+
+/*
+================
+commitBatch::keepRecord
+
+The batch's own copy of an encoder's borrowed record. It stays as it is
+until release.
+================
+*/
+func (b *commitBatch) keepRecord(record []byte) []byte {
+	kept := recordBuffers.Get().(*[]byte)
+	*kept = append((*kept)[:0], record...)
+	b.records = append(b.records, kept)
+	return *kept
+}
+
+/*
+================
+commitBatch::release
+
+Gives the kept records back for the next commits. Only the batch's last
+owner calls it, when the batch is on disk or given up for good: a retry
+runs the same statements again. The statements go too, so a batch that
+was released can never write another commit's bytes. A batch nobody
+releases is ordinary garbage.
+================
+*/
+func (b *commitBatch) release() {
+	for _, kept := range b.records {
+		recordBuffers.Put(kept)
+	}
+	b.statements, b.records = nil, nil
 }
 
 /*

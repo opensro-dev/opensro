@@ -66,6 +66,7 @@ func newStyriaRuntime(t *testing.T, characters ...*enterworld.Character) (*Runti
 	deps := &enterworld.Deps{
 		Characters: enterworld.StaticCharacterSource{testDivision: characters},
 		Items:      testItems(),
+		Skills:     styriaTestSkills(),
 		NpcSpawns:  enterworld.NpcSpawnConfig{Roster: simulation.DefaultNpcRoster()},
 	}
 	rt := NewRuntime(deps, nil)
@@ -74,9 +75,8 @@ func newStyriaRuntime(t *testing.T, characters ...*enterworld.Character) (*Runti
 	rt.PushCharacterFrames = func(_, _ string, _ []wire.Frame) {}
 	rt.Monsters = simulation.NewMonsterState(monster.TemplateFromParts(nil, nil))
 	rt.Styria = StyriaSettings{StartMinuteOfDay: 20 * 60, MinPerSide: 1}
-	rt.ConfigureStyria("on")
-	if rt.styria == nil {
-		t.Fatal("ConfigureStyria(on) left the engine off")
+	if err := rt.ConfigureStyria("on"); err != nil || rt.styria == nil {
+		t.Fatalf("ConfigureStyria(on) left the engine off: %v", err)
 	}
 	for index, c := range characters {
 		admitInstanceWorldCharacter(t, rt, c, uint64(index+1), instanceWorldTestStart)
@@ -152,9 +152,8 @@ func TestStyriaOffByDefault(t *testing.T) {
 	character := styriaTestCharacter(1, "Hunter", domain.JobHunter)
 	rt, _ := newStyriaRuntime(t, character)
 	rt.styria = nil
-	rt.ConfigureStyria("off")
-	if rt.styria != nil {
-		t.Fatal("the engine installed itself while off")
+	if err := rt.ConfigureStyria("off"); err != nil || rt.styria != nil {
+		t.Fatalf("the engine installed itself while off: %v", err)
 	}
 	if options := rt.styriaTalkOptions(testDivision, character, styria.ManagerCodename); options != nil {
 		t.Fatalf("talk rows while off: %+v", options)
@@ -166,9 +165,14 @@ func TestStyriaOffByDefault(t *testing.T) {
 	bare := NewRuntime(&enterworld.Deps{
 		Characters: enterworld.StaticCharacterSource{testDivision: {character}},
 	}, nil)
-	bare.ConfigureStyria("on")
-	if bare.styria != nil {
-		t.Fatal("the engine installed itself without a monster state")
+	if err := bare.ConfigureStyria("on"); err != nil || bare.styria != nil {
+		t.Fatalf("the engine installed itself without a monster state: %v", err)
+	}
+
+	// A table without the blessings refuses instead of a match without them.
+	bare.Monsters = rt.Monsters
+	if err := bare.ConfigureStyria("on"); err == nil || bare.styria != nil {
+		t.Fatal("the engine installed itself without the blessings' skills")
 	}
 }
 

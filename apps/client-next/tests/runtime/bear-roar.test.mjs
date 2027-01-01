@@ -18,7 +18,7 @@ const { createModelDecoder } = await import( "../../src/engine/runtime/assets/wo
 const { createCharacterPose } = await import( "../../src/engine/foundation/animation/animation-pose.ts" );
 const { withBearRoar } = await import( "../../src/engine/foundation/animation/bear-roar.ts" );
 const { createPresentationState } = await import( "../../src/engine/runtime/characters/presentation-state.ts" );
-const { clipFacts } = await import( "../../src/engine/runtime/characters/presentation-catalog.ts" );
+const { clipFacts } = await import( "../../src/engine/runtime/characters/model-rows.ts" );
 
 for ( const rig of [ "p_bear01", "p_bear02" ] ) {
 	test(`${rig}: a separate roar stands up, opens its jaw and plants its hind feet`, () => {

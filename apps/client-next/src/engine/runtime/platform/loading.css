@@ -732,6 +732,18 @@ Tall portrait phones and the desktop are untouched.
 	}
 }
 
+/*
+A failure's text ends with what the player can do, so all of it shows: one
+line with an ellipsis hid the advice. It stands still, so nothing jumps. Last
+of the detail's rules, to win over the fixed heights above.
+*/
+.sro-boot-loading[data-error="true"] .sro-boot-loading__detail {
+	height: auto;
+	max-height: none;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
 /* Developer diagnostics are a separate, console-enabled neighbor of FPS. */
 #developer-toggle { width: 24px; }
 .sro-developer-readout {

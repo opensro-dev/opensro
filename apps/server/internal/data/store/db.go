@@ -53,7 +53,7 @@ import (
 const (
 	// DBFileName is the authority database.
 	DBFileName = "state.db"
-	// DBBakFileName is the previous-generation copy (VACUUM INTO after boot,
+	// DBBakFileName is the previous-generation copy (copyDatabase after boot,
 	// once per successful main-file load, following one-generation retention).
 	DBBakFileName = DBFileName + ".bak"
 

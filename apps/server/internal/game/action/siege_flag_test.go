@@ -212,8 +212,14 @@ func TestSiegeFlagAuraServesItsOwnersSide(t *testing.T) {
 	if !rt.SpawnQuestMonster(testDivision, c, simulation.QuestMonsterSpawn{Codename: testFlagCodename, Position: at, FixedPosition: true, SiegeGuildID: 88}) {
 		t.Fatal("the flag did not land")
 	}
-	if flags := rt.Monsters.WorldSiegeFlags(testDivision, instance.Pack(2, 1)); len(flags) != 1 {
-		t.Fatalf("%d flags in the fortress world, want 1", len(flags))
+	flags := 0
+	for _, row := range rt.auraStructures(testDivision, instance.Pack(2, 1)) {
+		if monster.SiegeFlag(row.Ref) {
+			flags++
+		}
+	}
+	if flags != 1 {
+		t.Fatalf("%d flags in the fortress world, want 1", flags)
 	}
 	placeResident(rt, attacker, simulation.Spawn{RegionID: 0x62aa, X: 1510, Y: 20, Z: 500})
 	placeResident(rt, c, simulation.Spawn{RegionID: 0x62aa, X: 1505, Y: 20, Z: 500})

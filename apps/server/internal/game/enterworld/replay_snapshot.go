@@ -66,9 +66,7 @@ func (d *Deps) ReplaySnapshotPackets(divisionID, characterName string, objectRow
 		return ReplayPackets{}, false
 	}
 	snapshot := readCharacterSnapshot(d, divisionID, character)
-	if d.NormalizeEntryQuests != nil && d.NormalizeEntryQuests(snapshot) != nil {
-		return ReplayPackets{}, false
-	}
+	d.normalizeQuests(divisionID, snapshot)
 	snapshot.PresentInventoryExpansion()
 	if d.InventoryPages {
 		snapshot.RaiseInventoryFloor(domain.InventoryPagesBase)

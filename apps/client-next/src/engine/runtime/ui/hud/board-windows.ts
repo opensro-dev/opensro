@@ -19,6 +19,7 @@ import { type BoardOp, windowOpPictures } from "@/engine/foundation/ui/window-op
 import type { ScrolledOpsPaint, UiFrame } from "../frame/frame-contract";
 import type { createDynamicRankingHud } from "./dynamic-ranking-hud";
 import { DYNAMIC_RANKING_HEIGHT, DYNAMIC_RANKING_WIDTH, dynamicRankingView } from "./dynamic-ranking-view";
+import { browserNoticeState } from "./browser-notice";
 import type { createUniqueHistoryHud } from "./unique-history-hud";
 import { UNIQUE_HISTORY_HEIGHT, UNIQUE_HISTORY_WIDTH, uniqueHistoryView } from "./unique-history-view";
 import type { createUniqueStatusHud } from "./unique-status-hud";
@@ -131,6 +132,7 @@ export function drawUniqueStatus(
 				feed,
 				draft: hud.draft(),
 				dirty: hud.dirty(),
+				notice: browserNoticeState(),
 				hover: frame.hover,
 				serverNowMs: hud.serverNowMs( feed, timeMs )
 			}, frame.copy ),

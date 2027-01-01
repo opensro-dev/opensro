@@ -7,8 +7,7 @@ Port-only, not native (epic #3648, the treasure-and-scoring slice).
 The later client's own words carry the rules this file builds: the
 arena manager says the side seizing more treasure wins, and the
 registration window says points come from acquiring treasure boxes
-and from PK against the opposing team. The five arena buffs are
-evidenced too (the later client's skills 34622-34626); they land
+and from PK against the opposing team. The five arena buffs land
 with the openings in styria_buffs.go, through the shared effect
 owner - the server-initiated cast lane this slice first needed.
 

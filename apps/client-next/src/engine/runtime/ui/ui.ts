@@ -356,7 +356,8 @@ import { styriaConversationChoices } from "@/engine/foundation/ui/styria";
 import { EVENT_CALENDAR_HEIGHT, EVENT_CALENDAR_WIDTH, eventCalendarView } from "./hud/event-calendar-view";
 import { createNoteList, drawChangelog } from "./hud/changelog-view";
 import { experimentalListItems, experimentalListRange } from "@/engine/foundation/ui/experimental-list";
-import { browserDisplayClass } from "@/engine/foundation/ui/experimental-options";
+import { browserDisplayClass, phoneDisplay } from "@/engine/foundation/ui/experimental-options";
+import { createWarmArt } from "@/engine/foundation/ui/warm-art";
 import {
 	PET_TRAINING_OP,
 	petStateAsk,
@@ -514,7 +515,7 @@ import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
 import { drawJoinProgress } from "./hud/join-progress-window";
 import { createPartyFormHud } from "./hud/party-form-hud";
 import { drawPartyForm } from "./hud/party-form-window";
-import { createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
+import { askBrowserUnique, createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
 import { drawDynamicRanking, drawUniqueHistory, drawUniqueStatus } from "./hud/board-windows";
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
@@ -555,6 +556,7 @@ import { drawMagicOptionWindow } from "./hud/magic-option-window";
 import { premiumCommand } from "@/engine/foundation/gameplay/count-job";
 import { partyChatCommand, partyChatOrder } from "@/engine/foundation/gameplay/party-chat-command";
 import { tradeChatCommand, tradeChatOrder } from "@/engine/foundation/gameplay/trade-chat-command";
+import { vehicleBand } from "@/engine/foundation/gameplay/cos-bands";
 import { cosChatCommand, cosChatStance, type CosChatCommand } from "@/engine/foundation/gameplay/cos-chat-command";
 import { avatarMagicOptionsForItem } from "@/engine/foundation/gameplay/avatar-magic-option";
 import {
@@ -1518,11 +1520,11 @@ export function createUi( ports: UiPorts ) {
 	let academyName = "", academyGrade = 5, academyKind = 2, academyCombo = 0;
 	let academyFilter = { name: "", grade: 5, kind: 2 };
 	const compactHud = createCompactHud();
-	// Read once, as the renderer does for the phone display class: the primary
-	// pointer's coarseness does not change while the interface lives. The
-	// compact HUD is the touch layout; a fine pointer keeps the native HUD at
-	// any window size (the underbar is scaled to fit instead).
-	const displayClass = browserDisplayClass();
+	// Read once: the primary pointer's coarseness does not change while the
+	// interface lives. The compact HUD is the touch layout; a fine pointer
+	// keeps the native HUD at any window size (its underbar scales to fit).
+	const displayClass = browserDisplayClass(), onPhone = phoneDisplay( displayClass );
+	const warmArt = createWarmArt( onPhone );
 	const chatScroll = createMessageScroll( "chat-scroll" );
 	const stallChatScroll = createMessageScroll( "stall-chat-scroll" ),
 		stallMemberScroll = createMessageScroll( "stall-member-scroll", "head" );
@@ -1795,11 +1797,9 @@ export function createUi( ports: UiPorts ) {
 
 	The texture demand finalize appends after the minimap tiles: the
 	prewarm catalogues, the window warm-up set, the world map's art and
-	every held item's icon. It is a function of a few identities and
-	flags, and resources.step never re-reads an unchanged frozen demand,
-	so the tail is built once and handed back frozen until an input
-	moves; before, every assembly rebuilt the icon paths of every held
-	item to learn nothing had changed. The inventories are gameplay
+	every held item's icon. resources.step never re-reads an unchanged
+	frozen demand, so the tail is built once and handed back frozen until
+	an input moves. The inventories are gameplay
 	records the presentation keeps identical while their contents stand
 	(keepUnchanged), so identity is the content test. The stamp is the
 	contract: an input read here without a stamp field would serve
@@ -1859,7 +1859,7 @@ export function createUi( ports: UiPorts ) {
 				if ( path ) tail.push( path );
 			}
 		}
-		Object.freeze( tail );
+		const warm = Object.freeze( warmArt( tail ) );
 		demandStamp = {
 			phase,
 			panel,
@@ -1875,8 +1875,8 @@ export function createUi( ports: UiPorts ) {
 			storageItems: game?.storage?.items,
 			cosRecords: game?.cosRecords
 		};
-		demandCache = tail;
-		return tail;
+		demandCache = warm;
+		return warm;
 	}
 	let servers: readonly ServerRecord[] = [],
 		roster: readonly CharacterRecord[] = [],
@@ -3777,7 +3777,7 @@ export function createUi( ports: UiPorts ) {
 		const link = chatLinkFromActivate( id, {
 			inventory: game.inventory,
 			avatarInventory: game.avatarInventory,
-			storage: game.storage?.items,
+			storage: game.storage,
 			pet: game.cosRecords?.find( record => record.gid === cosGid )?.inventory,
 			petGid: cosGid || undefined
 		} );
@@ -6081,17 +6081,12 @@ export function createUi( ports: UiPorts ) {
 			uniqueRankHud.close();
 			dirty = true;
 		} else if ( id.startsWith( "unique-status-" ) ) {
-			// Port-only (#3531): the window's clicks; the page keeps the
-			// two platform calls a Save can ask for.
+			// Port-only (#3531): the window's clicks, and what a Save asks for.
 			const action = uniqueStatusHud.click( id );
 			if ( action ) {
 				if ( action.save ) extensions.saveUniqueNotify?.( uniqueStatusHud.character(), action.save );
-				if (
-					action.askPermission && typeof Notification !== "undefined" &&
-					Notification.permission === "default"
-				) {
-					void Notification.requestPermission();
-				}
+				if ( action.playSound ) sound( "quest" );
+				if ( action.askPermission ) askBrowserUnique( hudCopy, () => void (dirty = true) );
 				dirty = true;
 			}
 		} else if ( id.startsWith( "unique-history-" ) ) {
@@ -7210,8 +7205,8 @@ export function createUi( ports: UiPorts ) {
 		*/
 		entryReady() {
 			const main = hud.data(), guide = guideResources.data();
-			return !!main && !!guide && resources.residentAll( main.warmPaths ) &&
-				resources.residentAll( guide.warmPaths ) && !!minimapEntry && resources.residentAll( minimapEntry );
+			const lists = main && guide && minimapEntry && [ main.warmPaths, guide.warmPaths, minimapEntry ];
+			return !!lists && lists.every( paths => resources.residentAll( warmArt( paths ) ) );
 		},
 		/*
 		================
@@ -7266,7 +7261,10 @@ export function createUi( ports: UiPorts ) {
 			// equal the value already published, so value comparison would publish
 			// nothing and the field would keep the raw keystrokes. Forget the last
 			// product: the next step republishes and the bridge reconciles the field.
+			// Kept before a window answers the edit: 0/1 the range, 2 its active end.
 			if ( event.kind === "edit" ) {
+				selection = [ event.start, event.end, event.direction === "backward" ? event.start : event.end ];
+				composing = event.composing;
 				lastProduct = null;
 				dirty = true;
 			}
@@ -8510,9 +8508,10 @@ export function createUi( ports: UiPorts ) {
 				) return;
 				if ( "id" in event && event.id !== null && !event.id.startsWith( "ground-drop-" ) ) return;
 			}
-			if ( event.kind === "drag" && !controls.some( c => c.id === event.id && c.draggable && !c.disabled ) ) {
-				return;
-			}
+			if (
+				event.kind === "drag" && event.id !== carriedItem?.source &&
+				!controls.some( c => c.id === event.id && c.draggable && !c.disabled )
+			) return;
 			if ( event.kind === "chat-blocks" ) {
 				blockList.load( event.value );
 				dirty = true;
@@ -9750,7 +9749,7 @@ export function createUi( ports: UiPorts ) {
 					const game = view.gameplay!, equipmentEnd = game.equipmentSlotCount ?? 13;
 					if (
 						item && item.slot >= equipmentEnd && target && !target.disabled &&
-						(target.id === "equipment-drop-zone" ||
+						(target.id === "equipment-drop-zone" || isWornControl( target.id ) ||
 							target.id.startsWith( "slot:" ) && Number( target.id.slice( 5 ) ) < equipmentEnd)
 					) {
 						const destination = equipmentDropSlot(
@@ -9974,8 +9973,9 @@ export function createUi( ports: UiPorts ) {
 					// A store offer lifts by drag only: a click still opens the purchase box.
 					panel === "Shop" && event.id.startsWith( "shop-offer:" ))
 			) {
-				const node = controls.find( c => c.id === event.id && !c.disabled && c.draggable );
-				if ( !node ) return;
+				const rect = controls.find( c => c.id === event.id && !c.disabled && c.draggable )?.rect;
+				// A page arrow (keepsCarry) can turn the lifted item's slot away.
+				const lifted = carriedItem?.source === event.id ? carriedItem : null;
 				const worn = isWornControl( event.id ),
 					slot = event.id === "gacha-card" ?
 						gachaHud.frame( gachaInput() ).cardSlot :
@@ -9986,12 +9986,10 @@ export function createUi( ports: UiPorts ) {
 						worn ?
 						wornItem( event.id, view?.gameplay )?.slot :
 						Number( event.id.slice( event.id.indexOf( ":" ) + 1 ) );
-				if ( slot === undefined ) return;
+				if ( slot === undefined || !rect && !lifted ) return;
 				// Pointer carry replaces click selection; cancel/drop must not leave a second source armed.
 				inventorySlot = -1;
-				const prior = carriedItem?.source === event.id ?
-					carriedItem :
-					{ source: event.id, slot, worn, x: node.rect[0] + 16, y: node.rect[1] + 16 };
+				const prior = lifted ?? { source: event.id, slot, worn, x: rect![0] + 16, y: rect![1] + 16 };
 				carriedItem = { ...prior, x: prior.x + event.dx, y: prior.y + event.dy };
 				dirty = true;
 				return;
@@ -10596,10 +10594,6 @@ export function createUi( ports: UiPorts ) {
 					selectedServer = "";
 					serversRequested = false;
 				}
-				// Keep the normalized range in slots 0/1; slot 2 retains the browser's active endpoint.
-				selection = [ event.start, event.end, event.direction === "backward" ? event.start : event.end ];
-				composing = event.composing;
-				dirty = true;
 			} else if ( event.kind === "key" ) {
 				if ( event.code === "Escape" ) {
 					// A covered shop warning yielded Escape. Do not close the merchant behind it.
@@ -10710,9 +10704,7 @@ export function createUi( ports: UiPorts ) {
 					if ( binding === 15 ) {
 						const game = view.gameplay;
 						const local = view.entities.find( entity => entity.gid === game?.localGid );
-						const record = game?.cosRecords?.find( r =>
-							(r.band === 1 || r.band === 2) && !r.dead && r.hp > 0
-						);
+						const record = game?.cosRecords?.find( r => vehicleBand( r.band ) && !r.dead && r.hp > 0 );
 						if ( record && local ) {
 							sendGameplay( {
 								kind: "cos-ride",
@@ -11714,9 +11706,8 @@ export function createUi( ports: UiPorts ) {
 				// Port-only (#3531): the Unique Status alerts. The notify
 				// list belongs to the character in the world; a marked
 				// unique's spawn (and death, when allowed) raises the
-				// in-game line and, once the player allowed it on Save,
-				// the browser's notification. (The panel itself follows
-				// the menu's gating, like the Event Calendar's.)
+				// in-game line and what the saved list allows: a sound, the
+				// browser's notification. (The menu gates the panel.)
 				uniqueStatusHud.attach( next.session?.character ?? "" );
 				const alertFlips = uniqueStatusHud.reconcile(
 					next.gameplay?.uniqueStatus,
@@ -11730,6 +11721,7 @@ export function createUi( ports: UiPorts ) {
 					notifyBrowserUnique( flip, uniqueStatusHud.savedSettings().browser );
 					dirty = true;
 				}
+				if ( alertFlips.length && uniqueStatusHud.savedSettings().sound ) sound( "quest" );
 			}
 			// Port-only (#3532): the calendar fetches only while its panel is open.
 			eventCalendar.frame( apiBase, Date.now(), panel === "Event Calendar" );
@@ -12173,6 +12165,7 @@ Only the original modal policy retires controls outside the question.
 					value,
 					maxLength,
 					native,
+					wrap: id === GLOBAL_CHAT_TEXT,
 					keepFocusOnAltPress: id === GLOBAL_CHAT_TEXT && chatLinksOn(),
 					display: part => chatLinkHud.display( id, part )
 				} );
@@ -12975,7 +12968,7 @@ Only the original modal policy retires controls outside the question.
 								screenWidth: w,
 								feed: pvpDuel,
 								now: Date.now(),
-								resultUntil: pvpDuelHud.state().resultUntil
+								...pvpDuelHud.state()
 							}, hudCopy )
 						);
 					}
@@ -15728,6 +15721,7 @@ Only the original modal policy retires controls outside the question.
 				inWorld: phase === "world",
 				dead: !!game?.vitals.find( v => v.gid === game.localGid )?.deathState,
 				leaving: leaveRequested,
+				phone: onPhone,
 				nextVariant: experimental.state().saved.safeLoadingScreen ? 1 : nextLoadingVariant
 			} ) );
 			// The minimap shows with the world (native draws the region's minimap on

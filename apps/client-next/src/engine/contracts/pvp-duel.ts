@@ -107,6 +107,20 @@ export interface PvpDuelMatch {
 
 /*
 ================
+PvpDuelReadyCount
+
+This warmup's fighters, how many of them are ready, and whether the
+player is one of those.
+================
+*/
+export interface PvpDuelReadyCount {
+	readonly mine: boolean;
+	readonly ready: number;
+	readonly fighters: number;
+}
+
+/*
+================
 PvpDuelResult
 
 The verdict: win, loss or a void draw, and the Elo it moved.
@@ -200,7 +214,8 @@ PvpDuelFeed
 Everything the HUD draws. available turns true at the first status
 answer or lobby word: the shard runs the queue. leashForfeitAtMs is
 when staying out forfeits, null while inside. lobby is null until the
-shard's first lobby word. live is the last page of running matches
+shard's first lobby word. ready is null until someone is ready in this
+warmup. live is the last page of running matches
 asked for, and watching the id of the match the player spectates (0 or
 absent: none); while watching, match is that match seen from its first
 side.
@@ -212,6 +227,7 @@ export interface PvpDuelFeed {
 	readonly queue: PvpDuelQueue | null;
 	readonly match: PvpDuelMatch | null;
 	readonly leashForfeitAtMs: number | null;
+	readonly ready?: PvpDuelReadyCount | null;
 	readonly result: PvpDuelResult | null;
 	readonly resultRevision: number;
 	readonly board: PvpDuelBoard | null;

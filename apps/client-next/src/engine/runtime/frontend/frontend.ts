@@ -52,6 +52,8 @@ const ART_LOADING_PHASES: readonly string[] = [ "loading-title", "loading-create
 // 0 names no code, so either falls back to the generic (S2).
 const ENTRY_ACCEPTED_CODE = 1;
 const ENTRY_GENERIC_REFUSAL = 2;
+// The title's scripted camera route through Constantinople.
+const TITLE_MANIFEST_PATH = "/assets/title/constantinople/manifest.json";
 /*
 ================
 pageHidden
@@ -155,8 +157,24 @@ export function createFrontend(
 		facts.creation = readiness.creation();
 		facts.art = !ART_LOADING_PHASES.includes( state.phase ) || readiness.art( state.phase, state.generation );
 	}
-	// Native CPSTitle 0x748630 disables terrain LOD; 0x741B80 restores it on release.
-	stage.install( "/assets/title/constantinople/manifest.json", "full", "settle" );
+	/*
+	================
+	installTitle
+
+	The title's scene behind the login. A skipped intro stays skipped for
+	the whole visit: signing out clears the last scene and asks for none.
+	================
+	*/
+	function installTitle() {
+		if ( skipTitle ) {
+			stage.clear();
+			renderer.setWorld( null );
+			return;
+		}
+		// Native CPSTitle 0x748630 disables terrain LOD; 0x741B80 restores it on release.
+		stage.install( TITLE_MANIFEST_PATH, "full", "settle" );
+	}
+	installTitle();
 	/*
 	================
 	stepLoadingWatch
@@ -427,7 +445,6 @@ export function createFrontend(
 				(session?.phase === "authenticating" || session?.phase === "failed" || session?.phase === "signed-out");
 			if ( departed || (authenticated && session?.phase === "signed-out") ) {
 				returnToLogin = departed;
-				skipTitle = false;
 				entryPending = false;
 				entering = false;
 				authenticated = false;
@@ -441,7 +458,7 @@ export function createFrontend(
 				stageName = "title";
 				manifestInstalled = false;
 				lastPhase = "";
-				stage.install( "/assets/title/constantinople/manifest.json", "full", "settle" );
+				installTitle();
 			}
 			if ( session?.phase === "character-select" ) {
 				if ( flow.snapshot().phase === "world" ) {

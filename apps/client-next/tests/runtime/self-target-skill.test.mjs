@@ -91,6 +91,18 @@ test("the catalog reads targetSelf and defaults it to false", () => {
 	assert.throws( () => skillCatalog( { refSkillSnapshot: [ { ...bad, ui: { ...bad.ui, targetSelf: 1 } } ] } ) );
 });
 
+test("rows that ask for the same masteries share one list", () => {
+	const rows = skillCatalog( { refSkillSnapshot: [ skillRef( SELF_SKILL, true ), skillRef( ENEMY_SKILL, false ) ] } );
+	assert.equal( rows[1]?.masteries, rows[0]?.masteries );
+	const other = skillRef( ENEMY_SKILL, false );
+	const masteries = other.ui.masteries.map( row => ({ ...row, Level: row.Level + 1 }) );
+	const [first, second] = skillCatalog( {
+		refSkillSnapshot: [ skillRef( SELF_SKILL, true ), { ...other, ui: { ...other.ui, masteries } } ]
+	} );
+	assert.notEqual( second?.masteries, first?.masteries );
+	assert.deepEqual( second?.masteries, masteries );
+});
+
 test("a self-admitting skill with nothing selected is sent at the local character", () => {
 	const { g, sent } = seededGameplay();
 	g.command( { kind: "skill", skillId: SELF_SKILL }, 100, undefined );

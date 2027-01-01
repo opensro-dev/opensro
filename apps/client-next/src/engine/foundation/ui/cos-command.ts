@@ -13,6 +13,7 @@ class, never on the band directly, as the original does.
 */
 import type { CosRecord } from "@/engine/contracts/gameplay";
 import type { UiRect } from "@/engine/contracts/ui";
+import { siegeEngineBand } from "@/engine/foundation/gameplay/cos-bands";
 import { isTradeGoods } from "@/engine/foundation/gameplay/specialty-deal";
 import { nativeImage, nativeImageState } from "@/engine/foundation/assets/native-image-path";
 
@@ -93,10 +94,12 @@ export interface CosReference {
 cosClass
 
 830EC0 initializes the command class to zero at 830F66. Quest companions
-(band 6) retain that default and receive the riding-class HUD.
+(band 6) retain that default and receive the riding-class HUD, and so do the
+port-only siege engines, which have no bag either.
 ================
 */
 export function cosClass( band: number ): number | null {
+	if ( siegeEngineBand( band ) ) return COS_CLASS_RIDING;
 	switch ( band ) {
 		case 1:
 		case 6:

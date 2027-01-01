@@ -22,7 +22,11 @@ import {
 	resourceGlbOutput
 } from "../../build/char/resourceGlbOutput.mjs";
 import { expandCharacterInfoCodenames, resolveNpcModel } from "../../build/char/buildNpcModelAssets.mjs";
-import { bakeCharacterResource, DEATH_REQUIRED_STATES } from "../../build/char/npcResourceBake.mjs";
+import {
+	bakeCharacterResource,
+	DEATH_REQUIRED_STATES,
+	SIEGE_ENGINE_REQUIRED_STATES
+} from "../../build/char/npcResourceBake.mjs";
 import { loadOptionalDataAsset } from "../../build/shared/optionalDataAsset.mjs";
 import { preserveFreshNpcVatReferences } from "../../build/char/buildNpcVatAssets.mjs";
 import {
@@ -256,6 +260,21 @@ test( "a death model without deathLoop (36) bakes its death motion (Yuno, #4864)
 	assert.equal( baked.animationStates.deathLoop, undefined );
 	assert.ok( baked.clips.includes( "death" ) );
 } );
+
+// Neither siege engine authors a stand (0): both rest in their bind pose.
+const SIEGE_ENGINE_BSRS = [ "res/cos/fortress_catapult.bsr", "res/cos/fortress_battering_ram.bsr" ];
+const SIEGE_ENGINE_CLIPS = [ "walk", "attack1", "hit1", "death", "run", "deathLoop" ];
+
+for ( const bsrPath of SIEGE_ENGINE_BSRS ) {
+	test(`${bsrPath} bakes without a stand motion (#4982)`, async t => {
+		const dir = fs.mkdtempSync( path.join( os.tmpdir(), "siege-engine-bake-" ) );
+		t.after( () => fs.rmSync( dir, { recursive: true, force: true } ) );
+		const output = { publicPath: "/assets/npc/test/engine.glb", diskPath: path.join( dir, "engine.glb" ) };
+		await assert.rejects( bakeCharacterResource( bsrPath, output, true ), /no authored default animation state 0/ );
+		const baked = await bakeCharacterResource( bsrPath, output, true, SIEGE_ENGINE_REQUIRED_STATES );
+		assert.deepEqual( baked.clips, SIEGE_ENGINE_CLIPS );
+	});
+}
 
 test("BSR outputs preserve native hierarchy and reject cross-resource collisions", () => {
 	const europe = resourceGlbOutput( "res/mob/europe/wolf.bsr", {

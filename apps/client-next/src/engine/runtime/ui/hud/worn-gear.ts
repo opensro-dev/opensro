@@ -22,6 +22,7 @@ import {
 	SPIRIT_SLOT,
 	SPIRIT_SOCKET
 } from "@/engine/foundation/gameplay/avatar-socket";
+import { equipmentDropSlot } from "@/engine/foundation/gameplay/equipment-drop";
 import { JOB_GEAR_CONTROL, jobGearPiece, jobGearSlot } from "@/engine/foundation/gameplay/job-gear";
 import { nextWornPage, type WornPage } from "@/engine/foundation/ui/inventory-layout";
 
@@ -31,6 +32,7 @@ type Game = GameplayState | null | undefined;
 const AVATAR_CONTROL = "avatar:";
 // The doll itself, which takes any piece dropped on it.
 const DOLL_CONTROL = "equipment-drop-zone";
+const SLOT_CONTROL = "slot:";
 const DRESS_SOCKET = 2;
 const ATTACHMENT_SOCKET = 3;
 // The bag starts after the thirteen equipment slots.
@@ -91,12 +93,25 @@ export function isWearable( item: InventoryItem ): boolean {
 ================
 takesWorn
 
-Whether a drop of item on this control puts it on: a slot of the two pages,
-and for job gear the doll as well.
+Whether a drop of item on this control is the two pages' business. The
+original takes a drop anywhere on the equipment window and finds the place
+itself (CIFEquipment_DispatchItemDropAction, client 594980), so a piece
+of theirs goes on from the doll and from any slot, and a piece of ordinary
+equipment dropped on their slots is left to the equipment's own rule.
 ================
 */
 export function takesWorn( id: string, item: InventoryItem | undefined ): boolean {
-	return isWornControl( id ) || id === DOLL_CONTROL && !!item && jobGearPiece( item.typeFlags ) !== null;
+	if ( item && isWearable( item ) ) return isWornControl( id ) || id === DOLL_CONTROL || isEquipmentSlot( id );
+	return isWornControl( id ) && (!item || equipmentDropSlot( item.typeFlags, [] ) === undefined);
+}
+
+/*
+================
+isEquipmentSlot
+================
+*/
+function isEquipmentSlot( id: string ): boolean {
+	return id.startsWith( SLOT_CONTROL ) && Number( id.slice( SLOT_CONTROL.length ) ) < FIRST_BAG_SLOT;
 }
 
 /*
@@ -148,18 +163,16 @@ function wearAvatar( item: InventoryItem, game: GameplayState ): WornAction | nu
 ================
 wear
 
-Puts on the bag item in slot: into the control it was dropped on, or into its
-own place. Null when it is not for that page, or the bag is busy. A piece of
-job gear changes places with the one it replaces.
+Puts on the bag item in slot: into the job gear slot it was dropped on when
+it fits there, or into its own place. Null when it is not a piece of the two
+pages, or the bag is busy. A piece of job gear changes places with the one it
+replaces.
 ================
 */
 export function wear( slot: number, game: Game, on?: string ): WornAction | null {
 	const item = slot >= FIRST_BAG_SLOT ? game?.inventory.find( row => row.slot === slot ) : undefined;
 	if ( !game || !item || game.inventoryPending || !isWearable( item ) ) return null;
-	if ( isAvatarItem( item.typeFlags, item.codename ) ) {
-		return on?.startsWith( AVATAR_CONTROL ) === false ? null : wearAvatar( item, game );
-	}
-	if ( on?.startsWith( AVATAR_CONTROL ) ) return null;
+	if ( isAvatarItem( item.typeFlags, item.codename ) ) return wearAvatar( item, game );
 	if ( !game.jobGear || game.jobGearOff ) return { kind: "refuse", text: "UIIT_PORT_JOB_GEAR_OFF" };
 	const asked = on?.startsWith( JOB_GEAR_CONTROL ) ? Number( on.slice( JOB_GEAR_CONTROL.length ) ) : undefined;
 	const destination = jobGearSlot( item.typeFlags, game.jobGear, asked );

@@ -10,6 +10,7 @@ session's release outdated, which the page shows as the update notice.
 
 ===========================================================================
 */
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import { HUNTING_GUIDE_BYTES_LIMIT } from "@/engine/contracts/hunting-guide";
 import { isResponseByteLimitError, readBytes } from "@/engine/foundation/assets/read-bytes";
 import { sha256Hex } from "@/engine/foundation/assets/sha256";
@@ -215,7 +216,7 @@ async function loadWorldReferences(
 	if ( !ref || !source ) throw Error( "Invalid world reference identity" );
 	const bytes = await fetchReference( source, signal, progress );
 	signal.throwIfAborted();
-	const parsed = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) ) as {
+	const parsed = receivedJson( bytes ) as {
 		referencesVersion?: unknown;
 		skillLifecycleVersion?: unknown;
 		refSkillSnapshot?: unknown;

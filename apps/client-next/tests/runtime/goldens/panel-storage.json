@@ -210,8 +210,8 @@
   "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"storage-slot:27\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[1079,637,32,32],\"rightActivate\":false,\"selected\":false}",
   "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"storage-slot:28\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[1115,637,32,32],\"rightActivate\":false,\"selected\":false}",
   "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"storage-slot:29\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[1151,637,32,32],\"rightActivate\":false,\"selected\":false}",
-  "{\"disabled\":true,\"id\":\"storage-prev\",\"kind\":\"button\",\"label\":\"storage-prev\",\"rect\":[1052,676,16,16]}",
-  "{\"disabled\":false,\"id\":\"storage-next\",\"kind\":\"button\",\"label\":\"storage-next\",\"rect\":[1086,676,16,16]}",
+  "{\"disabled\":true,\"id\":\"storage-prev\",\"keepsCarry\":true,\"kind\":\"button\",\"label\":\"storage-prev\",\"rect\":[1052,676,16,16]}",
+  "{\"disabled\":false,\"id\":\"storage-next\",\"keepsCarry\":true,\"kind\":\"button\",\"label\":\"storage-next\",\"rect\":[1086,676,16,16]}",
   "{\"disabled\":false,\"id\":\"storage-gold\",\"kind\":\"button\",\"label\":\"Gold\",\"rect\":[1028,708,20,20]}",
   "{\"disabled\":false,\"id\":\"mall-notice-enter\",\"kind\":\"button\",\"label\":\"Shortcut To Item Mall\",\"rect\":[1380,773,136,24]}",
   "{\"disabled\":false,\"id\":\"mall-notice-close\",\"kind\":\"button\",\"label\":\"Close\",\"rect\":[1530,773,52,24]}"

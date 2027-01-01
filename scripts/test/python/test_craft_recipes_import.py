@@ -133,7 +133,7 @@ class CraftRecipesImportTest(unittest.TestCase):
 	# ================
 	def test_a_build_without_the_stones_refuses(self):
 		with tempfile.TemporaryDirectory() as root:
-			with self.assertRaisesRegex(ValueError, f"needs SRO_SOCKET_ALCHEMY: the build has no {STONE}"):
+			with self.assertRaisesRegex(ValueError, f"needs SRO_SOCKET_ALCHEMY .*: the build has no {STONE}"):
 				self.run_import(self.fixture(Path(root), stones=False))
 
 	# ================

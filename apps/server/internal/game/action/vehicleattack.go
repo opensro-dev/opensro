@@ -11,7 +11,7 @@ and their scrolls say the transport can attack while it is ridden.
 
 The fight itself is the companion's BATTLE (petcombat.go): the same target
 rules, damage, rewards and frames. This file owns what differs in the
-saddle. The vehicle moves in its rider's world, through the one movement
+saddle. The two siege engines fight this way too (siege_engine.go). The vehicle moves in its rider's world, through the one movement
 owner a rider's own move uses, and the monster's anger goes to the rider
 (skillhostility.go). The rider never swings their own weapon.
 
@@ -34,6 +34,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/world/simulation"
@@ -47,11 +48,11 @@ const vehicleResteerMs = 500
 ================
 vehicleFights
 
-A ride or transport with an attack skill of its own.
+A ride, transport or siege engine with an attack skill of its own.
 ================
 */
 func vehicleFights(ref *enterworld.CharacterRef) bool {
-	if band := ref.TidWord >> 11; band != cosBandRiding && band != cosBandTransport {
+	if band := ref.TidWord >> 11; band != cosBandRiding && band != cosBandTransport && !domain.SiegeEngineBand(band) {
 		return false
 	}
 	for _, id := range ref.Parameters.DefaultSkillIDs {

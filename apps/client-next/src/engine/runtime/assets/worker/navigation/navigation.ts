@@ -10,6 +10,7 @@ into admitted NavigationProduct instances.
 ===========================================================================
 */
 
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type {
 	DungeonManifest,
 	NavBsr,
@@ -77,10 +78,12 @@ interface MeshClaim {
 /*
 ================
 parseJson
+
+A file this decoder read or was given, freed once parsed.
 ================
 */
 function parseJson<T>( bytes: Uint8Array ): T {
-	return JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) );
+	return receivedJson( bytes ) as T;
 }
 
 /*
@@ -227,12 +230,10 @@ export function createNavigationResources() {
 			regionId: number,
 			read: ( path: string ) => Promise<Uint8Array>
 		): Promise<NavigationProduct> {
-			const parse = <T>( bytes: Uint8Array ): T =>
-				JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) );
 			if ( !featuresAt( regionId ).terrainGrid ) {
-				return dungeonNavigation( parse<DungeonManifest>( bytes ), regionId );
+				return dungeonNavigation( parseJson<DungeonManifest>( bytes ), regionId );
 			}
-			const bundle = parse<NavBundle>( bytes );
+			const bundle = parseJson<NavBundle>( bytes );
 			if ( !bundle.navmesh?.regions || !bundle.source ) {
 				throw new Error( "Missing native navigation regions" );
 			}
@@ -252,11 +253,11 @@ export function createNavigationResources() {
 			if ( !rows.some( r => r.dx === 0 && r.dz === 0 ) ) {
 				throw Error( "Navigation bundle does not cover requested region " + regionId );
 			}
-			const catalog = parse<Catalog>( await read( CATALOG_PATH ) );
+			const catalog = parseJson<Catalog>( await read( CATALOG_PATH ) );
 			const neighbours = missingNeighbours( sx, sz, rows, catalog );
 			const neighbourBytes = await Promise.all( neighbours.map( n => read( n.path ) ) );
 			for ( let i = 0; i < neighbours.length; i++ ) {
-				const n = neighbours[i]!, neighbour = parse<NavBundle>( neighbourBytes[i]! );
+				const n = neighbours[i]!, neighbour = parseJson<NavBundle>( neighbourBytes[i]! );
 				const row = neighbour.navmesh.regions.find(
 					r => neighbour.source.sectorX + r.dx === n.x && neighbour.source.sectorY + r.dz === n.z
 				);
@@ -264,6 +265,11 @@ export function createNavigationResources() {
 				rows.push( { ...row, dx: n.dx, dz: n.dz } );
 				sources.push( neighbour );
 			}
+			// Bordering sectors list the same object with slightly different
+			// rounding, and a walk keeps the first of two equal candidates:
+			// the server's order (action sectorObjectNavProbes), whichever
+			// sector the bundle belongs to.
+			rows.sort( ( a, b ) => a.dz - b.dz || a.dx - b.dx );
 			bundle.navmesh = { ...bundle.navmesh, regions: rows };
 			const placements = bundle.navmesh.regions.flatMap( r => {
 				const cells = terrainObjectCells( r );
@@ -282,7 +288,7 @@ export function createNavigationResources() {
 				bsr = new Map<number, NavBsr>();
 			const indices = await Promise.all(
 				indexSources( sources ).map( async item =>
-					typeof item === "string" ? parse<NavResources>( await read( item ) ) : item
+					typeof item === "string" ? parseJson<NavResources>( await read( item ) ) : item
 				)
 			);
 			for ( const index of indices ) addBsr( bsr, index, ids );

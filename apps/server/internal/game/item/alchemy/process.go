@@ -13,6 +13,15 @@ const OpCompoundResult uint16 = 0xb16f
 const OpDissolve uint16 = 0x7549
 const OpDissolveResult uint16 = 0xb549
 
+// The stone kinds of TypeID 3/3/11, flag bit 0 cleared: magic (3/3/11/1),
+// attribute (3/3/11/2), and the ones without an assimilation chance
+// (3/3/11/7: Astral, Immortal, Luck, Steady).
+const (
+	magicStoneFlags     uint16 = 0x0dec
+	attributeStoneFlags uint16 = 0x15ec
+	plainStoneFlags     uint16 = 0x3dec
+)
+
 type ProcessRequest struct {
 	Mode     uint8
 	Quantity uint32
@@ -178,17 +187,19 @@ func (c *Catalog) Compound(items []inventory.Item, r ProcessRequest, roll Roll) 
 			}
 		}
 		product, ok := c.Items[ref.Descriptions[4]]
-		stone := product.Flags&0xfffe == 0x0dec || product.Flags&0xfffe == 0x15ec || product.Flags&0xfffe == 0x3dec
+		stone := assimilates(product) || product.Flags&0xfffe == plainStoneFlags
 		potion := product.Flags == wire.PackTypeFlags(3, 3, 13, 1)
 		if !ok || (!stone && !potion) {
 			return out, Refusal(8)
 		}
 		// The server initializes Plus=0 and rolls assimilation only for
-		// stones; its manufacture call grants ONE output. Potion
-		// tablets use the same five inputs but carry a skill/degree parameter,
-		// not an assimilation distribution or manufactured quantity.
+		// magic and attribute stones; its manufacture call grants ONE output.
+		// Astral, Immortal, Luck and Steady stones have no assimilation and
+		// stay at 0. Potion tablets use the same five inputs but carry a
+		// skill/degree parameter, not an assimilation distribution or
+		// manufactured quantity.
 		var plus uint8
-		if stone {
+		if assimilates(product) {
 			var e error
 			plus, e = stoneAssimilation(product, roll)
 			if e != nil {
@@ -200,6 +211,19 @@ func (c *Catalog) Compound(items []inventory.Item, r ProcessRequest, roll Roll) 
 	}
 	out.Items, err = allocateProducts(items, consume, products, r.BagEnd)
 	return out, err
+}
+
+/*
+================
+assimilates
+
+The stones manufacture draws an assimilation chance for. The server tests
+for these two kinds before it draws and leaves any other product at 0.
+================
+*/
+func assimilates(ref Reference) bool {
+	flags := ref.Flags & 0xfffe
+	return flags == magicStoneFlags || flags == attributeStoneFlags
 }
 
 func stoneAssimilation(ref Reference, roll Roll) (uint8, error) {
