@@ -8,7 +8,7 @@ hud-draw.ts - frame-first helpers shared by HUD owners
 import type { UiRect, UiQuad, UiControl } from "@/engine/contracts/ui";
 import { authoredRect, type AuthoredControl } from "@/engine/foundation/ui/authored-layout";
 import type { createRetainedLayout } from "@/engine/foundation/ui/retained-layout";
-import type { UiAuthoredFrame, CloseControlId, TickBox } from "../frame/frame-contract";
+import type { UiAuthoredFrame, CloseControlId, LabelFit, TickBox } from "../frame/frame-contract";
 import type { HudItemSlotContext } from "./hud-view";
 import { gaugeFill } from "@/engine/foundation/ui/progression-bars";
 import type { createGaugePresentation } from "./progression-bars";
@@ -72,6 +72,11 @@ export interface HudDrawPrimitives {
 			tint?: UiQuad["color"];
 		}
 	): void;
+	labelFit(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; room: UiRect; values: readonly string[]; }
+	): LabelFit | undefined;
+	drawLabelFit( frame: UiAuthoredFrame, fit: LabelFit ): void;
 	authoredText(
 		frame: UiAuthoredFrame,
 		spec: {
@@ -237,6 +242,27 @@ export function createHudDraw( primitives: HudDrawPrimitives, gauges: ReturnType
 		fontStyle = 0
 	) {
 		return primitives.authoredText( frame, { node, ox, oy, value, clipToControl, fontStyle } );
+	}
+
+	/*
+	================
+	labelFit
+	================
+	*/
+	function labelFit(
+		frame: UiAuthoredFrame,
+		spec: { node: AuthoredControl; room: UiRect; values: readonly string[]; }
+	) {
+		return primitives.labelFit( frame, spec );
+	}
+
+	/*
+	================
+	drawLabelFit
+	================
+	*/
+	function drawLabelFit( frame: UiAuthoredFrame, fit: LabelFit ) {
+		primitives.drawLabelFit( frame, fit );
 	}
 
 	/*
@@ -412,6 +438,8 @@ export function createHudDraw( primitives: HudDrawPrimitives, gauges: ReturnType
 		retainedHud,
 		authoredImage,
 		authoredText,
+		labelFit,
+		drawLabelFit,
 		authoredSkillPoints,
 		authoredButton,
 		image,

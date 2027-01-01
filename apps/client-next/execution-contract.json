@@ -5683,6 +5683,8 @@
 			"consumer": "src/engine/runtime/ui/hud/minimap-hud.ts",
 			"provider": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"functions": [
+				"labelFit",
+				"drawLabelFit",
 				"authoredImage",
 				"authoredText",
 				"authoredButton"
@@ -10729,6 +10731,20 @@
 			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
 			"expression": "primitives.authoredText",
 			"function": "authoredText",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.labelFit",
+			"function": "labelFit",
+			"kind": "callback",
+			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
+		},
+		{
+			"file": "src/engine/runtime/ui/hud/hud-draw.ts",
+			"expression": "primitives.drawLabelFit",
+			"function": "drawLabelFit",
 			"kind": "callback",
 			"reason": "The UI lends this frame drawing primitive to the HUD drawing owner."
 		},
