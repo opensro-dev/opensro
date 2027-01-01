@@ -11,6 +11,7 @@ and stage-0 ops, CEFEffect_Render B153A0), within the character budgets.
 
 ===========================================================================
 */
+import { receivedJson } from "@/engine/foundation/assets/received-file";
 import { nativeImageName } from "@/engine/foundation/assets/native-image-path";
 import { unboundTextureStage, validTextureStage } from "@/engine/foundation/rendering/texture-stage";
 import { validBlend } from "@/engine/foundation/rendering/blend-state";
@@ -181,7 +182,7 @@ names.
 ================
 */
 export function parseEffectProgram( bytes: Uint8Array ): EffectProgramFile {
-	const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) ) as
+	const value = receivedJson( bytes ) as
 		& EffectProgramFile
 		& { format?: unknown; version?: unknown; framesPerSecond?: unknown; };
 	if ( value.format !== EFFECT_PROGRAM_FORMAT || value.version !== EFFECT_PROGRAM_VERSION ) {
@@ -228,7 +229,7 @@ One published BMS mesh file. The compiler validates the geometry itself
 ================
 */
 function parseEffectMesh( bytes: Uint8Array ): EffectMesh {
-	const value = JSON.parse( new TextDecoder( "utf-8", { fatal: true } ).decode( bytes ) ) as EffectMesh;
+	const value = receivedJson( bytes ) as EffectMesh;
 	if ( !value || typeof value !== "object" || Array.isArray( value ) ) throw new Error( "Invalid effect geometry" );
 	return value;
 }

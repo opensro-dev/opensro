@@ -20,7 +20,8 @@ the loads these reads serve.
 ===========================================================================
 */
 
-import { gunzipBytes, gzipSize, readBytes } from "@/engine/foundation/assets/read-bytes";
+import { gunzipBytes, gzipSize, joinChunks, readBytes } from "@/engine/foundation/assets/read-bytes";
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { assetFailure, transientAssetFailure } from "@/engine/foundation/assets/asset-recovery";
 import type { createPackMirror } from "@/engine/foundation/assets/pack-mirror";
 import type { ByteRange, DownloadMeter } from "./internal/loader-contract";
@@ -244,6 +245,7 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 		if ( compressed.length !== size ) return null;
 		try {
 			const bytes = await gunzipBytes( compressed, limit, gzipSize( compressed ) );
+			freeBytes( compressed );
 			signal.throwIfAborted();
 			observe( tag );
 			return bytes;
@@ -595,7 +597,9 @@ export function createDownloads( meter: DownloadMeter, mirror: ReturnType<typeof
 			) as PerformanceResourceTiming | undefined;
 			meter.transferred( timing?.transferSize ?? 0 );
 		}
-		return prefix === 0 ? bytes : joinPartial( partial );
+		if ( prefix > 0 ) return joinPartial( partial );
+		spendChunks( partial, bytes );
+		return bytes;
 	}
 	/*
 	================
@@ -680,17 +684,27 @@ function forgetPartial( partial: PartialRead ) {
 ================
 joinPartial
 
-The kept chunks as one buffer: the read's bytes, across its attempts.
+The kept chunks as one buffer: the finished read's bytes, across its
+attempts.
 ================
 */
 function joinPartial( partial: PartialRead ): Uint8Array<ArrayBuffer> {
-	const bytes = new Uint8Array( partial.size );
-	let at = 0;
-	for ( const chunk of partial.chunks ) {
-		bytes.set( chunk, at );
-		at += chunk.byteLength;
-	}
+	const bytes = joinChunks( partial.chunks, partial.size );
+	spendChunks( partial, bytes );
 	return bytes;
+}
+
+/*
+================
+spendChunks
+
+Frees a finished read's kept chunks. bytes is its answer, which is the
+chunk itself when a single one held the whole body.
+================
+*/
+function spendChunks( partial: PartialRead, bytes: Uint8Array ) {
+	for ( const chunk of partial.chunks ) if ( chunk.buffer !== bytes.buffer ) freeBytes( chunk );
+	partial.chunks = [];
 }
 
 /*

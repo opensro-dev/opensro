@@ -10,6 +10,7 @@ caller owns cancellation and the returned bytes.
 */
 
 import { viewOf } from "@/engine/foundation/binary/byte-view";
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 
 // A gzip member ends with its decoded size (RFC 1952 ISIZE).
 const GZIP_SIZE_BYTES = 4;
@@ -32,7 +33,8 @@ ReadBytesOptions
 
 The owner may account for asynchronous cancellation without delaying failure.
 kept sees every chunk as it is accepted, so an owner can hold on to the
-bytes of a read that later fails (the asset loader's resume, #3354).
+bytes of a read that later fails (the asset loader's resume, #3354); it
+owns them from then on. Without it a chunk is freed once it is copied.
 ================
 */
 export interface ReadBytesOptions {
@@ -91,15 +93,17 @@ export async function readBytes(
 			const part = await reader.read();
 			signal?.throwIfAborted();
 			if ( part.done ) break;
-			size += part.value.byteLength;
+			const length = part.value.byteLength;
+			size += length;
 			if ( size > limit ) {
 				throw overLimit();
 			}
 			if ( output && size > output.length ) throw Error( "Unexpected decoded size" );
-			if ( output ) output.set( part.value, size - part.value.length );
+			if ( output ) output.set( part.value, size - length );
 			else chunks.push( part.value );
-			kept?.( part.value );
-			received?.( part.value.byteLength );
+			if ( kept ) kept( part.value );
+			else if ( output ) freeBytes( part.value );
+			received?.( length );
 		}
 	} catch ( error ) {
 		// Not awaited: a source whose cancel never settles must not hold the read.
@@ -118,6 +122,19 @@ export async function readBytes(
 	) {
 		return only as Uint8Array<ArrayBuffer>;
 	}
+	const bytes = joinChunks( chunks, size );
+	if ( !kept ) chunks.forEach( freeBytes );
+	return bytes;
+}
+
+/*
+================
+joinChunks
+
+The chunks' size bytes in one buffer, in order.
+================
+*/
+export function joinChunks( chunks: readonly Uint8Array[], size: number ): Uint8Array<ArrayBuffer> {
 	const bytes = new Uint8Array( size );
 	let offset = 0;
 	for ( const chunk of chunks ) {

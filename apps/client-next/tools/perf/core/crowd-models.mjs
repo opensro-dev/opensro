@@ -134,9 +134,12 @@ export async function loadCrowdModels( renderer, actors ) {
 				if ( id.startsWith( EFFECT_PROGRAM_PREFIX ) ) {
 					// One effect file and its meshes, as the asset worker reads them.
 					const path = decodeURIComponent( id.slice( EFFECT_PROGRAM_PREFIX.length ) );
-					const program = effects.program( await readAsset( effectProgramFile( path ) ) );
+					// The decoder frees what it parsed; effects share meshes.
+					const program = effects.program( (await readAsset( effectProgramFile( path ) )).slice() );
 					const meshBytes = [];
-					for ( const key of program.meshes ) meshBytes.push( await readAsset( effectMeshFile( key ) ) );
+					for ( const key of program.meshes ) {
+						meshBytes.push( (await readAsset( effectMeshFile( key ) )).slice() );
+					}
 					const decoded = effects.model( program, effects.meshes( program, meshBytes ), path );
 					const raw = [];
 					let imageBytes = 0;

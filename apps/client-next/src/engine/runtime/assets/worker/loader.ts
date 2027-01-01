@@ -139,7 +139,21 @@ export function createLoader( send: Send ) {
 		send( { kind: "release-stale" }, [] );
 	}
 	const packs = createPacks( download, progress.activity, hdAvailability, packGone, downloads.liveManifestValidator );
-	const characterModel = ( bytes: Uint8Array ) => models.character( models.decode( bytes ) );
+	/*
+	================
+	characterModel
+
+	A received GLB as a character model. The file and its binary chunk are
+	freed: the model's arrays and images are copies.
+	================
+	*/
+	function characterModel( bytes: Uint8Array ) {
+		const document = models.decode( bytes );
+		freeBytes( bytes );
+		const model = models.character( document );
+		freeBytes( document.binary );
+		return model;
+	}
 	const worldLoads = createWorldLoads( {
 		characterModel,
 		packs,
