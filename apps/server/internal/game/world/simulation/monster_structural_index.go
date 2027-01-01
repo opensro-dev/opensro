@@ -80,15 +80,23 @@ read from either tier without waking them.
 ================
 */
 func (s *monsterStorage) structuralRows(keep func(monster.MonsterRef) bool) []monster.Instance {
-	if len(s.structural) == 0 {
-		return nil
-	}
-	out := make([]monster.Instance, 0, len(s.structural))
+	return s.appendStructuralRows(nil, keep)
+}
+
+/*
+================
+appendStructuralRows
+
+structuralRows into a list the caller owns.
+================
+*/
+func (s *monsterStorage) appendStructuralRows(dst []monster.Instance, keep func(monster.MonsterRef) bool) []monster.Instance {
+	dst = slices.Grow(dst, len(s.structural))
 	for _, gid := range s.structural {
 		row, ok := s.lookup(gid)
 		if ok && keep(row.Ref) {
-			out = append(out, row)
+			dst = append(dst, row)
 		}
 	}
-	return out
+	return dst
 }

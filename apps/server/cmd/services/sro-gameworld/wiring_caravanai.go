@@ -38,6 +38,9 @@ import (
 // player, in world units.
 const caravanSightRange = 320
 
+// caravanGroundReadMs is how long one read of the ground serves every agent.
+const caravanGroundReadMs = 1000
+
 /*
 ================
 caravanRuntimeState
@@ -798,19 +801,18 @@ func (game *gameplayPlane) showCaravanLoot(c *enterworld.Character, unit *carava
 	}
 	here := caravanai.Waypoint{RegionID: unit.RegionID, X: unit.X, Z: unit.Z}
 	loaded := thief && game.items.ServerActorHasTransportGoods(game.divisionID, c.Name)
-	ground := game.caravanGround
-	if loaded {
-		// A return decision must see cargo dropped since the shared scan.
-		ground = game.items.GroundItems(game.divisionID)
-	} else if nowMs >= game.caravanGroundAtMs {
-		ground = game.items.GroundItems(game.divisionID)
-		game.caravanGround, game.caravanGroundAtMs = ground, nowMs+1000
+	// A return decision must see cargo dropped since the last shared read.
+	// The list is filled again in place: reading the whole ground into a new
+	// one was 2.1% of all the live GameWorld allocated (2027-01-01).
+	if loaded || nowMs >= game.caravanGroundAtMs {
+		game.caravanGround = game.items.GroundItems(game.caravanGround[:0], game.divisionID)
+		game.caravanGroundAtMs = nowMs + caravanGroundReadMs
 	}
 	var best caravanai.Waypoint
 	var bestGID uint32
 	var bestGoods bool
 	bestDist := caravanai.LootReach
-	seen := game.items.ServerActorLootNear(game.divisionID, c.Name, trader || loaded, ground, func(p grounditem.Point) bool {
+	seen := game.items.ServerActorLootNear(game.divisionID, c.Name, trader || loaded, game.caravanGround, func(p grounditem.Point) bool {
 		return caravanai.WaypointDistance(here, caravanai.Waypoint{RegionID: p.RegionID, X: p.X, Z: p.Z}) <= caravanai.LootReach
 	})
 	refused := game.caravanLootRefused[c.Name]

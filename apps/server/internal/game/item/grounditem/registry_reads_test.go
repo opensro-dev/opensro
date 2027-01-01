@@ -15,6 +15,7 @@ price them against it at the live plane's size (1,600 drops).
 package grounditem
 
 import (
+	"reflect"
 	"testing"
 
 	"opensro.online/server/internal/domain"
@@ -219,4 +220,36 @@ func BenchmarkRegistryReadCosts(b *testing.B) {
 			_ = r.Codenames("global-official")
 		}
 	})
+}
+
+/*
+================
+TestRegistryAppendAllRefillsTheCallersList
+
+AppendAll answers what All answers, after what dst already holds and into
+dst's own memory, detached from the registry's rows the same way.
+================
+*/
+func TestRegistryAppendAllRefillsTheCallersList(t *testing.T) {
+	r := NewRegistry()
+	r.Add("a", Item{Codename: "ITEM_A", MagicOptions: []uint64{7, 8}})
+	gone := r.Add("a", Item{Codename: "ITEM_B"})
+	r.Add("b", Item{Codename: "ITEM_ELSEWHERE"})
+
+	first := r.AppendAll(nil, "a")
+	if !reflect.DeepEqual(first, r.All("a")) {
+		t.Fatalf("read %+v, want %+v", first, r.All("a"))
+	}
+	first[0].MagicOptions[0] = 99
+	if got := r.All("a")[0].MagicOptions[0]; got != 7 {
+		t.Fatalf("the reader's write reached the registry: option %d", got)
+	}
+	r.Remove("a", gone.Gid)
+	second := r.AppendAll(first[:0], "a")
+	if !reflect.DeepEqual(second, r.All("a")) || &second[0] != &first[0] {
+		t.Fatalf("second read %+v, want %+v in the same list", second, r.All("a"))
+	}
+	if kept := r.AppendAll(second, "b"); len(kept) != 2 || kept[0].Codename != "ITEM_A" || kept[1].Codename != "ITEM_ELSEWHERE" {
+		t.Fatalf("appended %+v, want ITEM_A then ITEM_ELSEWHERE", kept)
+	}
 }
