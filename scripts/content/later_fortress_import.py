@@ -55,6 +55,9 @@ What a source authors, and what the engine does with it:
 	          siegestructupgradedata.txt rows that lead to them. Without
 	          them a holder's gates and stone stay at level 1
 	          (later_fortress_upgrades.py).
+	ruins     the damaged and destroyed models, sounds and fires of the
+	          structures v1.150 does not list. Without them a broken gate
+	          looks whole (later_fortress_ruins.py).
 	flags     the source's force_addobject.txt crest banners on the
 	          fortress's and its town's walls, which show the holder's
 	          crest.
@@ -73,6 +76,9 @@ What a source authors, and what the engine does with it:
 	          source's prices), in the native ids of the same item
 	          codenames. An item v1.150 lacks is left out, not
 	          imported: the v1.150 client defines what exists (#5433).
+	shop      the stores of its clerk and its combat assistant
+	          (later_fortress_shop.py). Without the rows they
+	          open empty.
 
 ===========================================================================
 """
@@ -83,7 +89,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from content import later_fortress_gates
+from content import later_field_gates, later_fortress_gates
+from content import later_fortress_ruins
+from content import later_fortress_shop
 from content import later_fortress_upgrades
 from content import later_sectors
 from content import alexandria_npcs as characters
@@ -421,8 +429,11 @@ def remove_owned(spec, variant, prior):
 		sky.keep_rows(variant, FORGE_TABLE, lambda row: len(row) <= 1 or row[1] != forge_fortress)
 	sky.keep_rows(variant, FLAG_TABLE,
 		lambda row: len(row) <= FLAG_FORTRESS_COLUMN or not prior.get("flags") or row[FLAG_FORTRESS_COLUMN] != spec.fortress_code)
+	later_fortress_shop.remove_shop(spec, variant, prior.get("shopGoods"))
 	later_fortress_gates.remove_gates(variant, prior.get("gates", {}))
+	later_field_gates.remove_field_gates(variant, prior.get("fieldGateRegions", []))
 	later_fortress_upgrades.remove_upgrades(variant, set(prior.get("upgrades", [])))
+	later_fortress_ruins.remove_ruins(variant, prior.get("upgrades", []))
 	page_ids = {str(page) for page in prior.get("mapPageIds", [])}
 	sky.keep_rows(variant, MAPINFO_TABLE, lambda row: not row or row[0] not in page_ids)
 	pin_ids = {str(pin) for pin in prior.get("localInfoIds", [])}
@@ -537,11 +548,13 @@ def write_provisional(spec, variant, prior, source, sectors, standings):
 		"fortressRow": True,
 		"summonFortress": int(source["fortressRow"][FORTRESS_ID_COLUMN]),
 		"forgeFortress": int(source["fortressRow"][FORTRESS_ID_COLUMN]),
+		"shopGoods": True,
 		"regions": sorted(source["regions"]),
 		"nameSymbols": prior.get("nameSymbols", []),
 		"npcStandings": standings,
 		"flags": True,
 		"gates": source["gates"],
+		"fieldGateRegions": source["fieldGateRegions"],
 		"upgrades": sorted(set(source["needed"]) - shipped_codes),
 		"files": sorted(set(prior.get("files", [])) | planned),
 	}
@@ -879,20 +892,27 @@ def stage_fortress(spec, variant, run):
 	archive_hashes = {"Media": tables.sha256_of(media_archive.data)}
 	read = later_tables.Archive.media(media_archive.data, media_archive.index)
 	source = fortress_source(spec, read)
+	map_archive = sky.source_archive(run.open("Map"), spec.source_label)
+	field_gates = later_field_gates.field_gates(spec, read, map_archive, source["gates"].get("buildings", []), source["regions"])
+	source["fieldGateRegions"] = later_field_gates.changed_regions(field_gates)
 	owned_standings = staff_owned(spec, variant, source, run.prior)
 	write_provisional(spec, variant, run.prior, source, later_sectors.region_sectors(source["regions"]), owned_standings)
 	refs, shipped_chars = stage_characters(spec, variant, source, run.prior, read)
 	upgrade_count = later_fortress_upgrades.stage_upgrades(variant, source["upgrades"], refs)
+	ruin_seeds = later_fortress_ruins.stage_ruins(variant, read, refs)
 	stage_zone_rows(spec, variant, source)
 	summon_fortress = stage_summons(spec, variant, read, source, shipped_chars)
 	forge_fortress, forge_skipped = stage_forge(spec, variant, read, source)
+	shop_goods = later_fortress_shop.stage_shop(spec, variant, read)
 	if source["pageRows"]:
 		append_new_rows(variant, MAPINFO_TABLE, source["pageRows"])
 		append_new_rows(variant, LOCALINFO_TABLE, source["pinRows"])
 	stage_staff(variant, owned_standings)
 	data_archive = sky.source_archive(run.open("Data"), spec.source_label)
-	gate_links = later_fortress_gates.stage_gates(spec, variant, read, source["gates"],
-		later_fortress_gates.region_grounds(variant, data_archive, source["regions"]))
+	grounds = later_fortress_gates.region_grounds(variant, data_archive, source["regions"])
+	# The gates' own rows stand on the ground as the buildings leave it.
+	field_gate_count = later_field_gates.stage_field_gates(variant, field_gates, grounds)
+	gate_links = later_fortress_gates.stage_gates(spec, variant, read, source["gates"], grounds)
 	flags = stage_flags(spec, variant, read)
 	sky.merge_regions(variant, tables.table_rows(read(sky.REGION_TABLE)), source["regions"])
 	sky.merge_zone_names(variant, read, source["regions"], ())
@@ -902,7 +922,6 @@ def stage_fortress(spec, variant, run):
 	# characters' names ship with them.
 	wanted_symbols = {spec.name_symbol} | {row[5] for row in refs.values()} | label_symbols(source["pinRows"])
 	texts = sky.stage_names(variant, (spec.object_texts or sky.later_object_texts)(read), wanted_symbols, run.prior)
-	map_archive = sky.source_archive(run.open("Map"), spec.source_label)
 	archive_hashes["Map"] = tables.sha256_of(map_archive.data)
 	terrain = later_sectors.stage_map(variant, map_archive, later_sectors.region_sectors(source["regions"]), spec.label)
 	particles = run.open("Particles")
@@ -914,6 +933,7 @@ def stage_fortress(spec, variant, run):
 	seeds = later_sectors.object_seeds(variant, terrain, spec.label)
 	seeds |= {"res/" + row[characters.MODEL_COLUMN].replace("\\", "/")
 		for row in refs.values() if row[characters.MODEL_COLUMN] not in ("", "xxx")}
+	seeds |= ruin_seeds
 	archives = {"Data": (data_archive.data, data_archive.index), "Particles": (particles, tables.archive_index(particles))}
 	closure_result = run.closure(seeds, archives, variant)
 	copied += closure_result["files"]
@@ -929,8 +949,11 @@ def stage_fortress(spec, variant, run):
 		"summonFortress": summon_fortress,
 		"forgeFortress": forge_fortress,
 		"forgeSkipped": forge_skipped,
+		"shopGoods": shop_goods,
 		"gates": source["gates"],
 		"gateLinks": gate_links,
+		"fieldGateRegions": source["fieldGateRegions"],
+		"fieldGates": field_gate_count,
 		"flags": flags,
 		"upgrades": sorted(refs),
 		"upgradeRows": upgrade_count,

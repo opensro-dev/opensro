@@ -78,8 +78,21 @@ now uses too. Each import stages:
 - the fortress's gates with their buildings and links: the field gates that lead in, the fortress gates
   behind them, and the charge, glory and revival gates. The names ship with v1.150. A field gate stands on
   v1.150's own land, which v1.188 reshaped near Hotan, so the import moves it by the difference of the two
-  grounds; as authored, one gate would hang 32 units in the air;
+  grounds; as authored, one gate would hang 32 units in the air. The building at a field gate is a map
+  placement of the later client (`fort_gate.bsr`, Jangan's own), which v1.150's map lacks: the import adds
+  it to the region's `.o2` and navmesh, moved by the same rule (`later_field_gates.py`). It has no
+  foundation, and v1.150's land falls up to 23 units over its width, so the ground under it is brought level
+  with its foot and runs out over 110 units, in the drawn and the walked ground alike
+  (`later_gate_ground.py`); the later client reshaped the hills around as well, which stays out;
 - the upgrade levels of its gates and stone (levels 2 to 4) with their `siegestructupgradedata` rows;
+- the look of its structures when damaged and destroyed, with the sounds and fires (`atstructeffect.txt`,
+  `later_fortress_ruins.py`): v1.150 lists Jangan's and the Bandits' structures only, and a structure without a
+  block keeps its whole model at 0 hit points;
+- the store of the fortress's combat assistant (`later_fortress_shop.py`): v1.150 ships a store for every
+  fortress and all the guard scrolls, but opened and stocked Jangan's alone. The rows that open the store are
+  Jangan's with the fortress's letters and ids, the goods are v1.188's (Persian guards for Hotan, Chinese for
+  the Bandits, whose opening rows v1.188 forgot and v1.696 has). A fortress with a clerk of its own gets the
+  clerk's store too, with the goods Jangan's clerk sells in v1.150;
 - the crest banners on the fortress's and its town's walls (`force_addobject.txt`);
 - the zones' placements as `Data_extracted/navmesh/objectstring.<fortress>.portonly.ifo`.
 
@@ -100,6 +113,12 @@ A fortress gate blocks movement while it stands shut: its BMS cells name the gen
 structure-zone placement gives that name the gate's zone, and the server stops a mover at the doorway
 until the pulley opens it or it is destroyed (`movement/event_zone_gate.go`, `action/gate_blocking.go`,
 #4894). Leaving an open gate's cells never blocks.
+
+Hotan's bridges and stairs run over one flat plate that lies under the whole castle, closed all round.
+A closed object at a deck's height is a wall to the walker there (port-only, #3668), so the plate shut all three
+gates for good. A walker on one of this fortress's own buildings, known by the Hotan zones its mesh names, passes
+(`movement/fortress_ground.go`, `deck-wall.ts`). Every other deck keeps the rule, Jangan's included.
+`TestEveryFortressStructureCanBeReachedOnFoot` walks from a camp to every structure of every fortress.
 
 Guard towers and barricades block at their own event zones too: a tower's zone is its footing and stops
 an entering mover always (standing, destroyed or not yet built), and a barricade stops an entering mover

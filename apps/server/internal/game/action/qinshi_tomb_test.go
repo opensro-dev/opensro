@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +58,29 @@ func TestQinShiTombEmbeddedTeleportLinks(t *testing.T) {
 	for i, row := range rows {
 		if len(row) != 21 {
 			t.Fatalf("row %d column count = %d, want 21", i+1, len(row))
+		}
+	}
+}
+
+/*
+================
+TestAuthoredTeleportIDsLeaveTheImportedGatesFree
+
+A data set with v1.188's later fortresses carries their gates under
+v1.188's own ids, so an authored row on one of them stops the server.
+================
+*/
+func TestAuthoredTeleportIDsLeaveTheImportedGatesFree(t *testing.T) {
+	const firstImported, lastImported = 142, 205
+	for name, text := range map[string]string{"tomb": qinshiTombTeleportDataTSV, "arena": muhanTeleportDataTSV} {
+		for _, row := range monster.SplitTabbedText(text) {
+			id, err := strconv.Atoi(row[1])
+			if err != nil {
+				t.Fatalf("%s row %q: %v", name, row[2], err)
+			}
+			if id >= firstImported && id <= lastImported {
+				t.Errorf("%s row %q has id %d, an imported gate's", name, row[2], id)
+			}
 		}
 	}
 }
@@ -110,11 +134,11 @@ func TestQinShiTombPortalsAndWalkIns(t *testing.T) {
 		"GATE_JINSI_05X01-1":  {136, 139},
 		"GATE_JINSI_05X01-2":  {137, 140},
 		"GATE_JINSI_05X01-3":  {138, 141},
-		"GATE_JINSI_06X01_06": {144, 143},
-		"GATE_JINSI_06X02_06": {145, 142},
-		"GATE_JINSI_06X03_09": {146, 142},
-		"GATE_JINSI_06X04_12": {147, 142},
-		"GATE_JINSI_06X05_03": {148, 142},
+		"GATE_JINSI_06X01_06": {208, 207},
+		"GATE_JINSI_06X02_06": {209, 206},
+		"GATE_JINSI_06X03_09": {210, 206},
+		"GATE_JINSI_06X04_12": {211, 206},
+		"GATE_JINSI_06X05_03": {212, 206},
 	} {
 		link, ok := tombCatalog.walkIns[zone]
 		if !ok || link.source != want[0] || link.target != want[1] {

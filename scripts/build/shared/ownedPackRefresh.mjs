@@ -10,8 +10,26 @@ admission. The caller holds the generated-assets lock.
 ===========================================================================
 */
 import { readFile } from "node:fs/promises";
+import { packedJsonSource } from "../assetPackMembers.mjs";
 import { normalizePublicAssetPath } from "./assetPaths.mjs";
 import { PACK_INDEX_PATH, refreshPackGroups } from "./packGroupRefresh.mjs";
+
+/*
+================
+ownerGroups
+
+lower-cased path -> the group that holds it, of a pack index's members. A
+large JSON is packed as its derived .json.gz and refreshed by the path of
+its source, so it is found under both.
+================
+*/
+export function ownerGroups( assets ) {
+	return new Map(
+		assets.flatMap( row =>
+			[ row.path, packedJsonSource( row.path ) ].map( name => [ name.toLowerCase(), row.group ] )
+		)
+	);
+}
 
 /*
 ================
@@ -25,7 +43,7 @@ path is refused instead of guessing its ownership.
 export async function refreshOwnedPackFiles( request ) {
 	const previous = JSON.parse( await readFile( PACK_INDEX_PATH, "utf8" ) );
 	const groupOf = typeof request.defaultGroup === "function" ? request.defaultGroup : () => request.defaultGroup;
-	const owners = new Map( previous.assets.map( row => [ row.path.toLowerCase(), row.group ] ) );
+	const owners = ownerGroups( previous.assets );
 	const files = new Map();
 	for ( const value of request.files ) {
 		const file = normalizePublicAssetPath( value );

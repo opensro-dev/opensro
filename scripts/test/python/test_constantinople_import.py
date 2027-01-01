@@ -253,6 +253,11 @@ def build_trees(base):
 	write_table(output / text, "siegefortress.txt",
 		[["1", "1", "FORTRESS_JANGAN", "Korean", "SN_FORTRESS_JANGAN", "GATE_CH", "0", "300",
 			"30", "25", "63", "5000000", "etc\\fort_jangan.ddj", "NPC_CH_FORTRESS_OFFICIAL"]])
+	# The stores stand, but nothing opens or stocks one.
+	write_table(output / text, "refshop.txt", [["1", "11", str(number), code] for number, code in (
+		(828, "STORE_CH_OFFICIAL"), (831, "STORE_EU_OFFICIAL"), (833, "STORE_JA_BATTLEAIDE"), (836, "STORE_CT_BATTLEAIDE"))])
+	for name in ("refshopgroup", "refmappingshopgroup", "refmappingshopwithtab", "refshoptabgroup", "refshoptab", "refshopgoods", "refpackageitem"):
+		write_table(output / text, name + ".txt", [])
 	write_table(output / text, "npcpos.txt", [NATIVE_STANDING])
 	write_table(output / text, "regioncode.txt",
 		[["1", "25000", "RN_CH_JANGAN", ""], ["1", "15194", "xxx", ""]])

@@ -85,7 +85,8 @@ func (v *WaterValidator) InsideClosedObject(pose simulation.Spawn) (int, bool) {
 				continue
 			}
 			if closedMesh(mesh) && meshCellContains(mesh, lx, lz) &&
-				!v.rooms[roomAsset{pose.RegionID, object.placement.assetID}] {
+				!v.rooms[roomAsset{pose.RegionID, object.placement.assetID}] &&
+				!v.standsOverCastlePlate(surface, pose) {
 				return object.placement.assetID, true
 			}
 		}

@@ -62,6 +62,34 @@ function linkLevelBand( columns ) {
 
 /*
 ================
+requireDistinctTeleports
+
+The client and the server both refuse a catalogue that names one teleport
+id or one link twice, the client by showing no interface at all. The rows
+come from several sources (the tables, imported gates, the server's
+overlays), so two of them can take the same id: stop the build instead.
+================
+*/
+export function requireDistinctTeleports( teleportRows, linkRows ) {
+	const codeById = new Map();
+	for ( const { id, codeName } of teleportRows ) {
+		if ( codeById.has( id ) ) {
+			throw new Error( `[teleportdata] teleport ${id} is both ${codeById.get( id )} and ${codeName}` );
+		}
+		codeById.set( id, codeName );
+	}
+	const links = new Set();
+	for ( const { sourceId, destinationId } of linkRows ) {
+		const link = `${sourceId} -> ${destinationId}`;
+		if ( links.has( link ) ) {
+			throw new Error( `[teleportdata] link ${link} (${codeById.get( sourceId )}) is listed twice` );
+		}
+		links.add( link );
+	}
+}
+
+/*
+================
 buildTeleportDataAsset
 ================
 */
@@ -148,6 +176,7 @@ export function buildTeleportDataAsset() {
 			fee: Number( columns[3] ) | 0,
 			...linkLevelBand( columns )
 		}) );
+	requireDistinctTeleports( teleportRows, linkRows );
 	const catalog = {
 		sourcePaths: [
 			teleportDataPath,

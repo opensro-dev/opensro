@@ -36,6 +36,8 @@ from content import constantinople_import as constantinople
 from content import hotan_fortress_import as hotan
 from content import later_fortress_gates as gates
 from content import later_fortress_import as fortress
+from content import later_fortress_ruins as ruins
+from content import later_fortress_shop as shop
 from content import later_fortress_upgrades as upgrades
 from content import later_sectors
 from content import alexandria_npcs as characters
@@ -206,7 +208,8 @@ class InterruptedRunTest(unittest.TestCase):
 		spec = dataclasses.replace(hotan.SPEC, staff_codes=("NPC_KT_FORTRESS_OFFICIAL",))
 		own, staff = ["1", "100", "1.0", "2.0", "3.0"], ["22456", "24199", "154.38", "151.53", "811.03998"]
 		source = {"later": {"NPC_KT_FORTRESS_OFFICIAL": ["1", "9001"]}, "laterNpcpos": [["9001"] + staff[1:]],
-			"zones": [], "needed": [], "fortressRow": ["1", "3"], "regions": set(), "gates": {}, "pageRows": []}
+			"zones": [], "needed": [], "fortressRow": ["1", "3"], "regions": set(), "gates": {}, "fieldGateRegions": [],
+			"pageRows": []}
 		row = ["1", "22456", "NPC_KT_FORTRESS_OFFICIAL"]
 		native = {text("npcpos.txt"): monsters.encode_rows([own])}
 		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, native) as variant, \
@@ -251,6 +254,109 @@ class UpgradesTest(unittest.TestCase):
 			self.assertEqual(tables.table_rows(variant.read(table)), [self.NATIVE] + rows)
 			upgrades.remove_upgrades(variant, imported)
 			self.assertEqual(tables.table_rows(variant.read(table)), [self.NATIVE])
+
+
+class ShopTest(unittest.TestCase):
+	"""
+	================
+	ShopTest
+
+	Hotan's and the Bandits' assistants and Hotan's clerk open the stores
+	v1.150 left empty, with the ids it left free. An assistant sells what
+	v1.188 lists for it, the clerk what Jangan's sells.
+	================
+	"""
+
+	PARAMS = ["-1", "xxx"] * 4
+	STORES = {"STORE_CH_OFFICIAL": 828, "STORE_KT_OFFICIAL": 830, "STORE_JA_BATTLEAIDE": 833, "STORE_HT_BATTLEAIDE": 835, "STORE_BJ_BATTLEAIDE": 838}
+	# The two stores v1.150 opens: keeper, group id, tab group id, tab id, goods.
+	OPEN = {
+		"STORE_CH_OFFICIAL": ("NPC_CH_FORTRESS_OFFICIAL", "839", "910", "2059", "PACKAGE_HAMMER"),
+		"STORE_JA_BATTLEAIDE": ("NPC_CH_FORTRESS_BATTLEAIDE1", "844", "915", "2064", "PACKAGE_SPEAR"),
+	}
+
+	def opened(self, code, keeper, group, tabs, tab, package):
+		return {
+			"refshopgroup.txt": [["1", "11", group, f"GROUP_{code}", keeper] + self.PARAMS],
+			"refmappingshopgroup.txt": [["1", "11", f"GROUP_{code}", code]],
+			"refmappingshopwithtab.txt": [["1", "11", code, f"{code}_GROUP1"]],
+			"refshoptabgroup.txt": [["1", "11", tabs, f"{code}_GROUP1", "SN_STORE_GROUP1"]],
+			"refshoptab.txt": [["1", "11", tab, f"{code}_TAB1", f"{code}_GROUP1", "SN_TAB"]],
+			"refshopgoods.txt": [["1", "11", f"{code}_TAB1", package, "0"] + self.PARAMS],
+		}
+
+	def shipped(self):
+		files = {
+			"refshop.txt": [["1", "11", str(number), code] + self.PARAMS for code, number in self.STORES.items()],
+			"refpackageitem.txt": [["1", "11", str(20605 + number), f"PACKAGE_{name}"] for number, name in enumerate(("HAMMER", "SPEAR", "DAGGER"))],
+		}
+		for code, row in self.OPEN.items():
+			for name, rows in self.opened(code, *row).items():
+				files.setdefault(name, []).extend(rows)
+		return files
+
+	def source(self, package):
+		return later_tables.Archive.of({"refshopgoods.txt": monsters.encode_rows(
+			[["1", "15", f"STORE_{letters}_TAB1", package, "0"] + self.PARAMS for letters in ("HT_BATTLEAIDE", "BJ_BATTLEAIDE", "KT_OFFICIAL")])})
+
+	def test_each_keeper_opens_its_own_store_and_closes_it_again(self):
+		native = self.shipped()
+		wanted = {
+			hotan.SPEC: {"STORE_KT_OFFICIAL": ("NPC_KT_FORTRESS_OFFICIAL", "841", "912", "2061", "PACKAGE_HAMMER"),
+				"STORE_HT_BATTLEAIDE": ("NPC_KT_FORTRESS_BATTLEAIDE", "846", "917", "2066", "PACKAGE_DAGGER")},
+			bandit.SPEC: {"STORE_BJ_BATTLEAIDE": ("NPC_CH_FORTRESS_BATTLEAIDE2", "849", "920", "2069", "PACKAGE_DAGGER")},
+		}
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, {text(name): monsters.encode_rows(rows) for name, rows in native.items()}) as variant:
+			for spec, stores in wanted.items():
+				for _ in range(2):
+					self.assertEqual(shop.stage_shop(spec, variant, self.source("PACKAGE_DAGGER")), len(stores))
+				opened = [self.opened(code, *row) for code, row in stores.items()]
+				for name in opened[0]:
+					added = [row for row in tables.table_rows(variant.read(text(name))) if row not in native[name]]
+					self.assertEqual(added, [row for store in opened for row in store[name]], name)
+				shop.remove_shop(spec, variant, True)
+				for name, rows in native.items():
+					self.assertEqual(tables.table_rows(variant.read(text(name))), rows, name)
+
+	def test_a_package_v150_lacks_is_refused(self):
+		files = {text(name): monsters.encode_rows(rows) for name, rows in self.shipped().items()}
+		with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, files) as variant:
+			with self.assertRaisesRegex(ValueError, "PACKAGE_UNKNOWN"):
+				shop.stage_shop(hotan.SPEC, variant, self.source("PACKAGE_UNKNOWN"))
+
+
+class RuinsTest(unittest.TestCase):
+	"""
+	================
+	RuinsTest
+
+	A structure v1.150 does not list gets its damaged and destroyed looks
+	from the source, in either client's layout, and loses them again.
+	================
+	"""
+
+	# v1.150's file: a comment with a bare line feed, blank rows, two blocks.
+	NATIVE = ("\ufeff//step\talways=0\nupgrade=2\t\r\n#TARGET\tGATE_JA\t\r\n#BSR\t2\tres\\ja.bsr\t\r\n\t\t\r\n"
+		"#TARGET\tGATE_BJ\t\r\n#SOUND\t2\tSND_STRUCT1\t1\t\r\n").encode("utf-16-le")
+	BY_TARGET = ("\ufeff#TARGET\tGATE_HT\t\t\r\n#BSR\t2\tres\\ht_destroy.bsr\t\r\n\t\r\n#SOUND\t2\tSND_STRUCT2\t1\r\n"
+		"#EFFECT\t1\tmap\\fire.efp\t27\t39\t0\t0\t1\t0\t\r\n#TARGET\tGATE_BJ\r\n#SOUND\t2\tSND_LATER\t1\r\n").encode("utf-16-le")
+	BY_ROW = ("\ufeffGATE_HT\t#BSR\t2\tres\\ht_destroy.bsr\r\nGATE_HT\t#SOUND\t2\tSND_STRUCT2\t1\r\n"
+		"GATE_HT\t#EFFECT\t1\tmap\\fire.efp\t27\t39\t0\t0\t1\t0\r\nGATE_BJ\t#SOUND\t2\tSND_LATER\t1\r\n").encode("utf-16-le")
+
+	def test_the_ruins_join_and_leave(self):
+		path, codes = text(ruins.RUIN_TABLE), ["GATE_BJ", "GATE_HT"]
+		for source in (self.BY_TARGET, self.BY_ROW):
+			with tempfile.TemporaryDirectory() as tmp, scratch_variant(tmp, {path: self.NATIVE}) as variant:
+				read = later_tables.Archive.of({ruins.RUIN_TABLE: source})
+				for _ in range(2):
+					self.assertEqual(ruins.stage_ruins(variant, read, codes),
+						{("Data", "res\\ht_destroy.bsr"), ("Particles", "map\\fire.efp")})
+				found = ruins.blocks(variant.read(path).decode("utf-16-le"))
+				self.assertEqual([row[:3] for row in found["GATE_HT"]],
+					[["#BSR", "2", "res\\ht_destroy.bsr"], ["#SOUND", "2", "SND_STRUCT2"], ["#EFFECT", "1", "map\\fire.efp"]])
+				self.assertEqual(found["GATE_BJ"], [["#SOUND", "2", "SND_STRUCT1", "1", ""]])
+				ruins.remove_ruins(variant, codes)
+				self.assertEqual(variant.read(path), self.NATIVE)
 
 
 class NativeIdsTest(unittest.TestCase):
