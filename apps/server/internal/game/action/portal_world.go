@@ -343,6 +343,16 @@ func (rt *Runtime) moveWorldMembership(division string, c *enterworld.Character,
 
 /*
 ================
+permanentWorld
+================
+*/
+func permanentWorld(world instance.ID) bool {
+	definition, known := instance.Lookup(world.Definition())
+	return known && definition.NativeType == 0
+}
+
+/*
+================
 setCharacterWorld
 
 Writes the semantic world a PC now resides in. The default world is the
@@ -364,8 +374,11 @@ func setCharacterWorld(c *enterworld.Character, world instance.ID) {
 	// membership, whichever exit carried the character there (the
 	// lane's return, a return scroll, a town rebirth, a GM warp).
 	// Clearing it in this write, not a later one, leaves no exit that
-	// strands it until the next login's repair (#5678).
-	if c.World.InstanceReturn != nil && uint32(world) == c.World.InstanceReturn.PackedInstance {
+	// strands it until the next login's repair (#5678). Any other
+	// permanent world ends it as well: entered from a dungeon and left by
+	// a town scroll, the anchor still named the dungeon, and every
+	// programme refused the character until it logged in again.
+	if c.World.InstanceReturn != nil && (uint32(world) == c.World.InstanceReturn.PackedInstance || permanentWorld(world)) {
 		c.World.InstanceReturn = nil
 	}
 	if uint32(world) == domain.DefaultWorldInstance {

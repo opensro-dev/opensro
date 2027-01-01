@@ -703,10 +703,7 @@ func (rt *Runtime) flagWarReconcile(match *flagWarMatch, nowMs int64) []simulati
 		if s.character != nil && s.gone {
 			character := s.character
 			rt.deps.UpdateDeferred(character, "flagwar-anchor-clear", func() bool {
-				if character.World != nil {
-					character.World.InstanceReturn = nil
-				}
-				return true
+				return dropOldReturn(character)
 			})
 		}
 		sightings = append(sightings, s)

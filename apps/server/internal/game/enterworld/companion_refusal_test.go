@@ -3,17 +3,25 @@
 
 companion_refusal_test.go - a refused companion restore names its record
 
-The player sees S2 for every refusal of this kind; the log line is the
-only place that says which companion failed and which check (#4019).
+The player enters without such a companion; the log line is the only place
+that says which one failed and which check (#4019).
 
 ===========================================================================
 */
 package enterworld
 
 import (
-	"errors"
 	"strings"
 	"testing"
+
+	"opensro.online/server/internal/game/item/wire"
+)
+
+const (
+	// One byte past the u16 length of a trade good's owner name.
+	tradeOwnerTooLong = 65536
+	// The trade-goods band, whose body carries that name.
+	tradeGoodsTypeFlags = 0x46c
 )
 
 /*
@@ -22,8 +30,7 @@ TestCompanionRefusalNamesTheMovedID
 
 A fox stored under an id the catalogue moved (50853, now 51295) is
 refused with both ids named; an unknown codename and a GID held twice
-name their own check, and FailureCause keeps the detail off nothing but
-the log.
+name their own check.
 ================
 */
 func TestCompanionRefusalNamesTheMovedID(t *testing.T) {
@@ -50,12 +57,54 @@ func TestCompanionRefusalNamesTheMovedID(t *testing.T) {
 			}
 		}
 	}
+}
 
-	result := FailureCause(nativeErrorInvalidRequest, "invalidCOSRestoration", errors.New("detail"))
-	if result.cause != "detail" || result.Reason != "invalidCOSRestoration" || result.NativeErrorCode != 0x02 {
-		t.Fatalf("FailureCause = %+v", result)
+/*
+================
+TestUnknownCompanionLeavesTheOwnerPlayable
+
+The entry of an owner whose summoned companion the catalogue lost used to be
+refused, every time.
+================
+*/
+func TestUnknownCompanionLeavesTheOwnerPlayable(t *testing.T) {
+	t.Parallel()
+
+	lost := &CharacterCOS{RefObjID: 50853, Codename: "COS_P_FOX_001", GID: 7, CurrentHP: 1, Summoned: true, Mounted: true}
+	character := &Character{ID: 3, Name: "owner", ActiveCOS: lost}
+	entry := &LocalPlayerEntry{StartProfile: StartProfileForRaceProfile()}
+	packets := buildBootstrapPackets(&Deps{Items: cosBootstrapRefSource{}}, "global-official", character, entry, nil, ObjectIDForCharacter(character))
+	finalized := false
+	for _, packet := range packets {
+		switch packet.NativeOpcode {
+		case wire.OpCosRecordCreate, wire.OpCosRideState, OpcodeObjectListChunk:
+			t.Fatalf("the lost companion was sent: %+v", packet)
+		case OpcodeObjectListFinalize:
+			finalized = true
+		}
 	}
-	if blob, err := EnterWorldBlob(result); err != nil || strings.Contains(string(blob), "detail") {
-		t.Fatalf("the cause reached the client blob: %s (%v)", blob, err)
+	if !finalized {
+		t.Fatal("the entry has no object list")
+	}
+}
+
+/*
+================
+TestItemWithoutBodyLeavesTheBagPresentable
+================
+*/
+func TestItemWithoutBodyLeavesTheBagPresentable(t *testing.T) {
+	t.Parallel()
+
+	tooLong := strings.Repeat("x", tradeOwnerTooLong)
+	character := &Character{Name: "owner", MissionInventory: []InventoryRow{
+		{Slot: 13, RefObjID: 5, TypeFlags: tradeGoodsTypeFlags, StackCount: 1, TradeOwner: tooLong},
+		{Slot: 14, RefObjID: 5, TypeFlags: tradeGoodsTypeFlags, StackCount: 1, TradeOwner: "seller"},
+	}}
+	if rows := presentableItems("global-official", character); len(rows) != 1 || rows[0].Slot != 14 {
+		t.Fatalf("presentable rows = %+v, want only slot 14", rows)
+	}
+	if len(character.MissionInventory) != 2 {
+		t.Fatal("the saved bag lost a row")
 	}
 }

@@ -318,38 +318,6 @@ func (s *MonsterState) CheckPopulationTransfer(division string, destination inst
 
 /*
 ================
-AdmitPopulationPC
-================
-*/
-func (s *MonsterState) AdmitPopulationPC(division string, lease instance.Lease, gid uint32, capacityBypass bool) instance.Status {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.populationForLease(division, lease) == nil {
-		return instance.InvalidLayer
-	}
-	return s.worldAllocators[division].AdmitPC(lease, gid, capacityBypass)
-}
-
-/*
-================
-LeavePopulationPC
-================
-*/
-func (s *MonsterState) LeavePopulationPC(division string, lease instance.Lease, gid uint32) (instance.Status, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.populationForLease(division, lease) == nil {
-		return instance.MissingLayer, false
-	}
-	status, request := s.worldAllocators[division].LeavePC(lease, gid)
-	if request {
-		s.requestPopulationRetirement(division, lease)
-	}
-	return status, request
-}
-
-/*
-================
 BeginPopulationRetirement
 ================
 */

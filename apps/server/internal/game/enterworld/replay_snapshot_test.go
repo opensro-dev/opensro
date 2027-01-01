@@ -12,6 +12,7 @@ the packets are those a fresh entry receives, in its order.
 package enterworld
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -82,6 +83,27 @@ func TestReplaySnapshotPacketsAreAFreshEntryWithoutWrites(t *testing.T) {
 	}
 	if !hasPacket(halves.Ready, OpcodeGameTime) {
 		t.Fatal("the game-ready half lacks the game time")
+	}
+}
+
+/*
+================
+TestAnUnreadableQuestKeepsNoSceneBack
+
+The login leaves the quest out. The rebirth in town refused it instead, so a
+dead character logged in and could never return to town.
+================
+*/
+func TestAnUnreadableQuestKeepsNoSceneBack(t *testing.T) {
+	character := chinaSpearman()
+	character.MissionInventory = []InventoryRow{}
+	deps := testDeps(character)
+	deps.NormalizeEntryQuests = func(*Character) error { return errors.New("unreadable quest") }
+	if _, ok := deps.PrepareReentry(DefaultDivisionID, character); !ok {
+		t.Fatal("the rebirth in town was refused")
+	}
+	if _, ok := deps.ReplaySnapshotPackets(DefaultDivisionID, character.Name, nil); !ok {
+		t.Fatal("the replay was refused")
 	}
 }
 

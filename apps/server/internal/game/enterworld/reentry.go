@@ -103,11 +103,7 @@ func (d *Deps) PrepareReentry(divisionID string, character *Character) (Prepared
 	defer hold.Report(d.PublicationHold)
 	snapshot := character.Snapshot()
 	hold.Mark("snapshot")
-	if d.NormalizeEntryQuests != nil {
-		if err := d.NormalizeEntryQuests(snapshot); err != nil {
-			return PreparedReentry{}, false
-		}
-	}
+	d.normalizeQuests(divisionID, snapshot)
 	projection := *d
 	// The caller holds the division lock and commits the returned stand only
 	// after preparation succeeds. Login adoption would re-enter that lock.

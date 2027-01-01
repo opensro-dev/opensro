@@ -684,10 +684,7 @@ func (rt *Runtime) battleArenaReconcile(match *battleArenaMatch) {
 		gone = append(gone, p)
 		if character != nil {
 			rt.deps.UpdateDeferred(character, "battle-arena-anchor-clear", func() bool {
-				if character.World != nil {
-					character.World.InstanceReturn = nil
-				}
-				return true
+				return dropOldReturn(character)
 			})
 		}
 	}

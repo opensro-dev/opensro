@@ -85,10 +85,41 @@ so without this line a refusal is found only by reading the store
 func logRefusedEntry(request BootstrapRequest, result *BootstrapResult) {
 	fields := log.Fields{"division": request.DivisionID, "character": request.CharacterName,
 		"code": fmt.Sprintf("0x%02X", result.NativeErrorCode), "reason": result.Reason}
-	if result.cause != "" {
-		fields["cause"] = result.cause
-	}
 	log.WithFields(fields).Warn("enterworld: entry refused")
+}
+
+/*
+================
+logLeftOutOfEntry
+
+A saved record this build cannot present (a companion, an item, a quest) is
+left out of the entry and kept in the store. The character still enters: one
+bad record must never keep a player out of the game.
+================
+*/
+func logLeftOutOfEntry(divisionID, name string, cause error) {
+	log.WithFields(log.Fields{"division": divisionID, "character": name, "cause": cause}).
+		Warn("enterworld: a saved record was left out of the entry")
+}
+
+/*
+================
+presentableItems
+
+The bag's wire rows, less any row that has no item body.
+================
+*/
+func presentableItems(divisionID string, character *Character) []WireItem {
+	rows := InventoryWireItems(character.MissionInventory)
+	kept := rows[:0]
+	for _, row := range rows {
+		if len(BuildItemBody(row)) == 0 {
+			logLeftOutOfEntry(divisionID, character.Name, fmt.Errorf("slot %d item %d has no item body", row.Slot, row.RefObjID))
+			continue
+		}
+		kept = append(kept, row)
+	}
+	return kept
 }
 
 /*
@@ -190,11 +221,7 @@ func buildBootstrap(deps *Deps, request BootstrapRequest) *BootstrapResult {
 		character = readCharacterSnapshot(deps, divisionID, liveCharacter)
 	}
 	request.hold.Mark("prepare")
-	if deps.NormalizeEntryQuests != nil {
-		if err := deps.NormalizeEntryQuests(character); err != nil {
-			return Failure(nativeErrorInvalidRequest, "invalidQuestState: "+err.Error())
-		}
-	}
+	deps.normalizeQuests(divisionID, character)
 	if deps.EntryBetaSilk != nil {
 		deps.EntryBetaSilk(character)
 	}
@@ -304,13 +331,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 	bubbleGuideStateMask := ResolveBubbleGuideStateMask(character)
 
 	// Inventory, appearance, and wire rows derive from one detached snapshot.
-	inventoryRows := InventoryWireItems(character.MissionInventory)
-	for _, row := range inventoryRows {
-		if len(BuildItemBody(row)) == 0 {
-			return FailureCause(nativeErrorInvalidRequest, "invalidPersistentItem",
-				fmt.Errorf("slot %d item %d has no item body", row.Slot, row.RefObjID))
-		}
-	}
+	inventoryRows := presentableItems(divisionID, character)
 
 	localPlayerPayload := BuildLocalPlayerEntryPayload(character, &entry, eventGuideStateMask, inventoryRows)
 	hold.Mark("entry")
@@ -336,10 +357,7 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		systemMessages = deps.SystemMessages(character)
 	}
 
-	packets, packetErr := buildBootstrapPackets(deps, divisionID, character, &entry, localPlayerPayload, objectID)
-	if packetErr != nil {
-		return FailureCause(nativeErrorInvalidRequest, "invalidCOSRestoration", packetErr)
-	}
+	packets := buildBootstrapPackets(deps, divisionID, character, &entry, localPlayerPayload, objectID)
 	hold.Mark("packets")
 	academyMember := false
 	var skillSnapshot []SpawnSkillRow
@@ -534,6 +552,114 @@ func companionRefusal(cos *CharacterCOS, ref *CharacterRef, expectedGID uint32, 
 
 /*
 ================
+normalizeQuests
+
+Every scene a character gets goes through here: the login, the rebirth in
+town and the replay. One that refused a record the login leaves out would
+keep a dead character from ever returning to town. character is the detached
+snapshot, never the saved record.
+================
+*/
+func (d *Deps) normalizeQuests(divisionID string, character *Character) {
+	if d.NormalizeEntryQuests == nil {
+		return
+	}
+	if err := d.NormalizeEntryQuests(character); err != nil {
+		logLeftOutOfEntry(divisionID, character.Name, err)
+	}
+}
+
+/*
+================
+companionEntry
+
+One restored companion's two rows: its record and its object. An error says
+why it cannot be presented; the owner then enters without it and its record
+stays saved. Refusing the entry over it kept the owner out for as long
+as the record stood (#4019, live 12-06).
+================
+*/
+func companionEntry(deps *Deps, divisionID string, character *Character, entry *LocalPlayerEntry, cos *CharacterCOS, objectID uint32) (Packet, Packet, error) {
+	characters, ok := deps.Items.(CharacterRefSource)
+	ref, found := (*CharacterRef)(nil), false
+	if ok {
+		ref, found = characters.CharacterRefByCodename(cos.Codename)
+	}
+	expectedGID, gidOK := CosObjectIDForCharacter(character)
+	if cos != character.ActiveCOS && ref != nil {
+		expectedGID, gidOK = PersistentCOSObjectID(character, ref.TidWord>>11)
+	}
+	if ref != nil && ref.TidWord>>11 == domain.MercenaryBand {
+		expectedGID, gidOK = cos.GID, character.OwnsMercenaryID(cos.GID)
+	}
+	if !found || ref == nil || ref.RefObjID != cos.RefObjID || (ref.TidWord>>11 < 1 || ref.TidWord>>11 > 5) ||
+		!gidOK || cos.GID != expectedGID || character.CompanionByGID(cos.GID) != cos {
+		return Packet{}, Packet{}, companionRefusal(cos, ref, expectedGID, gidOK, character.CompanionByGID(cos.GID) == cos)
+	}
+	record, recordErr := BuildCOSRecord(cos, ref, deps.Items)
+	if recordErr != nil {
+		return Packet{}, Packet{}, fmt.Errorf("companion %s: %w", cos.Codename, recordErr)
+	}
+	name := cos.Name
+	if name == "" {
+		name = ref.Name
+	}
+	position := wire.Position{
+		RegionID: uint16(entry.StartProfile.RegionID),
+		X:        float32(entry.StartProfile.X), Y: float32(entry.StartProfile.Y), Z: float32(entry.StartProfile.Z),
+		Heading: uint16(entry.StartProfile.Angle),
+	}
+	if deps.EntryCompanionSpawn != nil {
+		pose := deps.EntryCompanionSpawn(divisionID, character, cos)
+		position = wire.Position{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z), Heading: pose.Angle}
+	}
+	actionSpeed := float32(100)
+	if deps.EntryCompanionActionSpeed != nil {
+		actionSpeed = deps.EntryCompanionActionSpeed(divisionID, character, cos)
+	}
+	ownerName, holdType, pvpState := PartyMemberName(character), uint8(0), uint8(0)
+	if ref.TidWord>>11 == domain.MercenaryBand {
+		ownerName, holdType, pvpState = guildNameOf(deps, divisionID, character), DressedJob(character), character.PVPState()
+	}
+	walk, run := ref.WalkSpeed, ref.RunSpeed
+	if deps.EntryCompanionMovementSpeeds != nil {
+		walk, run = deps.EntryCompanionMovementSpeeds(divisionID, character, cos)
+	}
+	spawnPayload := wire.EncodeCosSpawnBand2(wire.CosSpawnBand2{
+		BodyStatus: cos.NativeBodyStatus,
+		Band:       uint8(ref.TidWord >> 11),
+		RefObjID:   cos.RefObjID,
+		Gid:        cos.GID,
+		Position:   position,
+		Walk:       walk,
+		Run:        run,
+		Scale:      actionSpeed,
+		Name:       name,
+		OwnerName:  ownerName, HoldType: holdType, PvpState: pvpState,
+		OwnerGid:      objectID,
+		OwnerModelRef: CharacterModelRef(character, deps.Roster),
+	})
+	return NewPacket(wire.OpCosRecordCreate, record), NewPacket(OpcodeObjectListChunk, spawnPayload[:len(spawnPayload)-1]), nil
+}
+
+/*
+================
+guildNameOf
+================
+*/
+func guildNameOf(deps *Deps, divisionID string, character *Character) string {
+	if character.GuildID == nil || deps.Guilds == nil {
+		return ""
+	}
+	guild, found := deps.Guilds.GuildRecord(divisionID, *character.GuildID)
+	if !found {
+		return ""
+	}
+	return guild.Name
+}
+
+/*
+================
 buildBootstrapPackets
 
 buildBootstrapPackets assembles the packet sequence in the exact Node
@@ -544,7 +670,7 @@ latch (after the flush so the local player exists before CICPlayer_SetGID
 re-latches), then the object list.
 ================
 */
-func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, entry *LocalPlayerEntry, localPlayerPayload []byte, objectID uint32) ([]Packet, error) {
+func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, entry *LocalPlayerEntry, localPlayerPayload []byte, objectID uint32) []Packet {
 	regionID := entry.StartProfile.RegionID
 	packets := []Packet{
 		NewPacket(OpcodeResetClient, []byte{byte(regionID & 0xff), byte((regionID >> 8) & 0xff)}),
@@ -552,12 +678,6 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 		NewPacket(OpcodeMyCharacterChunk, localPlayerPayload),
 		NewPacket(OpcodeMyCharacterFlush, nil),
 		NewPacket(OpcodeServerClockGidLatch, BuildServerClockGidLatchPayload(objectID)),
-	}
-	mercenaryGuildName := ""
-	if character.GuildID != nil && deps.Guilds != nil {
-		if guild, found := deps.Guilds.GuildRecord(divisionID, *character.GuildID); found {
-			mercenaryGuildName = guild.Name
-		}
 	}
 	var activeCOSRows []Packet
 	var activeCOSRide *Packet
@@ -568,77 +688,20 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 		// portal, GM warp) serialize the same rule. A brood actor
 		// (port-only Stormbrood egg or clone, action/petbrood.go) is the
 		// brood lane's transient: it never survives a logout and its GID is
-		// no companion's, so a re-entry while one lives left it to fail the
-		// identity check below and refused the whole entry (live 12-06).
+		// no companion's, so it is no record to leave out with a warning.
 		if !restoresAtEntry(cos) {
 			continue
 		}
-		characters, ok := deps.Items.(CharacterRefSource)
-		ref, found := (*CharacterRef)(nil), false
-		if ok {
-			ref, found = characters.CharacterRefByCodename(cos.Codename)
+		record, row, err := companionEntry(deps, divisionID, character, entry, cos, objectID)
+		if err != nil {
+			logLeftOutOfEntry(divisionID, character.Name, err)
+			continue
 		}
-		expectedGID, gidOK := CosObjectIDForCharacter(character)
-		if cos != character.ActiveCOS && ref != nil {
-			expectedGID, gidOK = PersistentCOSObjectID(character, ref.TidWord>>11)
-		}
-		if ref != nil && ref.TidWord>>11 == domain.MercenaryBand {
-			expectedGID, gidOK = cos.GID, character.OwnsMercenaryID(cos.GID)
-		}
-		if !found || ref == nil || ref.RefObjID != cos.RefObjID || (ref.TidWord>>11 < 1 || ref.TidWord>>11 > 5) ||
-			!gidOK || cos.GID != expectedGID || character.CompanionByGID(cos.GID) != cos {
-			return nil, companionRefusal(cos, ref, expectedGID, gidOK, character.CompanionByGID(cos.GID) == cos)
-		} else {
-			record, recordErr := BuildCOSRecord(cos, ref, deps.Items)
-			if recordErr != nil {
-				return nil, recordErr
-			}
-			packets = append(packets, NewPacket(wire.OpCosRecordCreate, record))
-			name := cos.Name
-			if name == "" {
-				name = ref.Name
-			}
-			position := wire.Position{
-				RegionID: uint16(entry.StartProfile.RegionID),
-				X:        float32(entry.StartProfile.X), Y: float32(entry.StartProfile.Y), Z: float32(entry.StartProfile.Z),
-				Heading: uint16(entry.StartProfile.Angle),
-			}
-			if deps.EntryCompanionSpawn != nil {
-				pose := deps.EntryCompanionSpawn(divisionID, character, cos)
-				position = wire.Position{RegionID: pose.RegionID, X: float32(pose.X), Y: float32(pose.Y), Z: float32(pose.Z), Heading: pose.Angle}
-			}
-			actionSpeed := float32(100)
-			if deps.EntryCompanionActionSpeed != nil {
-				actionSpeed = deps.EntryCompanionActionSpeed(divisionID, character, cos)
-			}
-			ownerName, holdType, pvpState := PartyMemberName(character), uint8(0), uint8(0)
-			if ref.TidWord>>11 == domain.MercenaryBand {
-				ownerName, holdType, pvpState = mercenaryGuildName, DressedJob(character), character.PVPState()
-			}
-			walk, run := ref.WalkSpeed, ref.RunSpeed
-			if deps.EntryCompanionMovementSpeeds != nil {
-				walk, run = deps.EntryCompanionMovementSpeeds(divisionID, character, cos)
-			}
-			spawnPayload := wire.EncodeCosSpawnBand2(wire.CosSpawnBand2{
-				BodyStatus: cos.NativeBodyStatus,
-				Band:       uint8(ref.TidWord >> 11),
-				RefObjID:   cos.RefObjID,
-				Gid:        cos.GID,
-				Position:   position,
-				Walk:       walk,
-				Run:        run,
-				Scale:      actionSpeed,
-				Name:       name,
-				OwnerName:  ownerName, HoldType: holdType, PvpState: pvpState,
-				OwnerGid:      objectID,
-				OwnerModelRef: CharacterModelRef(character, deps.Roster),
-			})
-			row := NewPacket(OpcodeObjectListChunk, spawnPayload[:len(spawnPayload)-1])
-			activeCOSRows = append(activeCOSRows, row)
-			if cos.Mounted {
-				ride := NewPacket(wire.OpCosRideState, wire.EncodeCosRideState(objectID, true, cos.GID))
-				activeCOSRide = &ride
-			}
+		packets = append(packets, record)
+		activeCOSRows = append(activeCOSRows, row)
+		if cos.Mounted {
+			ride := NewPacket(wire.OpCosRideState, wire.EncodeCosRideState(objectID, true, cos.GID))
+			activeCOSRide = &ride
 		}
 	}
 	var rows []Packet
@@ -681,7 +744,7 @@ func buildBootstrapPackets(deps *Deps, divisionID string, character *Character, 
 	if character.MostWanted != nil && deps.TrackMostWanted != nil {
 		deps.TrackMostWanted(divisionID, character.Name)
 	}
-	return packets, nil
+	return packets
 }
 
 /*

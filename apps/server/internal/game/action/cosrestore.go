@@ -59,6 +59,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 		}
 		now := rt.Now().Unix()
 		var ridden *enterworld.CharacterCOS
+		restored := make(map[uint32]bool)
 		for i := range c.MissionInventory {
 			row := &c.MissionInventory[i]
 			pet := row.Summon
@@ -74,7 +75,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			changed = pet.RefreshRentalTimes(now) || changed
 			ref, valid := rt.cosReference(pet, c)
 			if !valid || row.Slot < 0 || row.Slot > 255 {
-				changed = forgetUnrestoredRide(pet) || changed
+				changed = seatUnrestored(pet) || changed
 				continue
 			}
 			pet.InventorySlot = uint8(row.Slot)
@@ -100,6 +101,12 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			}
 			if pet.Summoned {
 				pet.GID, _ = enterworld.PersistentCOSObjectID(c, ref.TidWord>>11)
+				// One pet of a band is out at a time; a second claim has no
+				// object id of its own and stays on its item.
+				if pet.GID == 0 || restored[pet.GID] {
+					seatUnrestored(pet)
+				}
+				restored[pet.GID] = true
 			}
 			if pet.Mounted {
 				if ridden == nil && pet.Summoned && pet.GID != 0 && ref.TidWord>>11 == attackPetBand &&
@@ -137,10 +144,7 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 			// No ride is restored beside the owner, so the record must
 			// not claim one: a mounted claim with no ride in the world
 			// refuses every on-foot ground command (#5167).
-			if forgetUnrestoredRide(pet) {
-				changed = true
-			}
-			return changed
+			return forgetUnrestoredRide(pet) || changed
 		}
 		// A transport summoned before summons kept the reference capacity
 		// (itemuse.go) was saved without its cargo bag; it
@@ -159,4 +163,20 @@ func (rt *Runtime) restoreCharacterCOS(division, name string) {
 		rt.refreshCosAbnormalSpeed(rt.newCosAbnormalOwner(division, c, rt.Now().UnixMilli()))
 		return changed
 	})
+}
+
+/*
+================
+seatUnrestored
+
+A summoned record this build cannot put in the world goes back onto its
+summoner item. Left summoned, the entry could not present it, and it refused
+the owner's login every time.
+================
+*/
+func seatUnrestored(pet *enterworld.CharacterCOS) bool {
+	changed := forgetUnrestoredRide(pet) || pet.Summoned || pet.StateFlags&cosStateSummoned != 0
+	pet.Summoned = false
+	pet.StateFlags &^= cosStateSummoned
+	return changed
 }

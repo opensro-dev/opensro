@@ -10,6 +10,7 @@ package action
 import (
 	"fmt"
 
+	log "github.com/sirupsen/logrus"
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/world/instance"
@@ -44,6 +45,10 @@ type populationAdmission struct {
 /*
 ================
 admitPopulationSession
+
+Gives a login its membership. Any world it was saved in can close, fill up or
+be switched off while it is away, so only a failed save may refuse it: every
+other case ends at the return point. The caller holds the division lock.
 ================
 */
 func (rt *Runtime) admitPopulationSession(division, name string, session uint64) error {
@@ -59,54 +64,131 @@ func (rt *Runtime) admitPopulationSession(division, name string, session uint64)
 	if !rt.recoverClosedSanctum(division, rt.findCharacter(division, name)) {
 		return fmt.Errorf("the move out of a closed temple sanctum was not saved")
 	}
-	c := rt.characterSnapshot(division, rt.findCharacter(division, name))
+	c := rt.findCharacter(division, name)
 	if c == nil || session == 0 || rt.Monsters == nil {
 		return fmt.Errorf("missing actor, session or population authority")
 	}
 	rt.Monsters.StartDivision(division)
+	refusal := "the saved world is not open"
+	if lease, open := rt.savedWorldLease(division, c); open {
+		status := rt.joinPopulation(division, c, session, lease, rt.characterSnapshot(division, c).GMPrivilege)
+		if status == instance.Success {
+			return nil
+		}
+		refusal = fmt.Sprintf("the saved world refused the membership (native status %d)", status)
+	}
+	return rt.admitAtReturnPoint(division, c, session, refusal)
+}
+
+/*
+================
+savedWorldLease
+
+The live layer the character's record names, or false when that layer is
+gone: never allocated since the restart, released, or handed to another
+group under the same packed ID. The keeper identifies an allocation, not
+just a reusable wire slot (port choice, finding claim 6), and a member still
+admitted under an older generation outlived its layer.
+================
+*/
+func (rt *Runtime) savedWorldLease(division string, actor *enterworld.Character) (instance.Lease, bool) {
+	c := rt.characterSnapshot(division, actor)
 	id := instance.ID(domain.CharacterWorldInstance(c))
-	lease, exists := rt.Monsters.PopulationLease(division, id)
-	// The keeper identifies an allocation, not just a reusable wire slot
-	// (port choice, finding claim 6). Login cannot silently adopt a newly
-	// opened temple allocation with the old character's packed ID.
-	if keeper, held := c.InstanceGroupCooldowns[temple.Group]; exists && held && keeper.Layer == uint32(id) &&
-		keeper.Allocation != rt.instanceAllocation(division, lease) {
-		exists = false
+	lease, open := rt.Monsters.PopulationLease(division, id)
+	if !open {
+		return instance.Lease{}, false
 	}
-	if !exists {
-		actor := rt.findCharacter(division, name)
-		if !rt.recoverClosedInstance(division, actor) {
-			return fmt.Errorf("world %08x is not allocated", uint32(id))
-		}
-		c = rt.characterSnapshot(division, actor)
-		id = instance.ID(domain.CharacterWorldInstance(c))
-		lease, exists = rt.Monsters.PopulationLease(division, id)
-		if !exists {
-			return fmt.Errorf("return world %08x is not allocated", uint32(id))
+	keeper, held := c.InstanceGroupCooldowns[temple.Group]
+	if held && keeper.Layer == uint32(id) && keeper.Allocation != rt.instanceAllocation(division, lease) {
+		return instance.Lease{}, false
+	}
+	if value, admitted := rt.characterAdmissions.Load(simulation.WorldKey(division, c.Name)); admitted {
+		owner := value.(populationAdmission)
+		return lease, owner.lease.ID != id || owner.lease == lease
+	}
+	return lease, true
+}
+
+/*
+================
+admitAtReturnPoint
+
+The saved world cannot take the character: it closed, its switch is off, or
+it is full. Refusing the login there would lock the character out for as long
+as that lasts, so it enters at its return point instead. That world is
+permanent and takes a returning PC past its player limit, as every other
+return does (moveWorldMembership).
+================
+*/
+func (rt *Runtime) admitAtReturnPoint(division string, c *enterworld.Character, session uint64, refusal string) error {
+	from := domain.CharacterWorldInstance(rt.characterSnapshot(division, c))
+	if !rt.returnForEntry(division, c) {
+		return fmt.Errorf("world %08x: %s, and the move to the return point was not saved", from, refusal)
+	}
+	to := instance.ID(domain.CharacterWorldInstance(rt.characterSnapshot(division, c)))
+	log.WithFields(log.Fields{"character": c.Name, "from": from, "to": uint32(to), "reason": refusal}).
+		Info("world admission: entered at the return point")
+	lease, open := rt.Monsters.PopulationLease(division, to)
+	if !open {
+		return fmt.Errorf("return world %08x is not allocated", uint32(to))
+	}
+	if status := rt.joinPopulation(division, c, session, lease, true); status != instance.Success {
+		return fmt.Errorf("return world %08x refused membership (native status %d)", uint32(to), status)
+	}
+	return nil
+}
+
+/*
+================
+joinPopulation
+
+Gives the character's membership in lease to session. A socket that replaces
+another one in the same world takes the membership over: no second PC is
+inserted and no capacity rechecked. A membership that stands in another world
+than the record is stale, whatever left it there. The record is the authority
+the scene is built from, so the membership follows it; refusing the entry kept
+the character out until the server stopped. The new layer is joined before the
+old one is left, so a refusal changes nothing.
+================
+*/
+func (rt *Runtime) joinPopulation(division string, actor *enterworld.Character, session uint64, lease instance.Lease, capacityBypass bool) instance.Status {
+	c := rt.characterSnapshot(division, actor)
+	key, gid := simulation.WorldKey(division, c.Name), enterworld.ObjectIDForCharacter(c)
+	admission := populationAdmission{session: session, gid: gid, lease: lease, division: division, name: c.Name, runtimeOnly: c.RuntimeOnly}
+	value, admitted := rt.characterAdmissions.Load(key)
+	owner, _ := value.(populationAdmission)
+	resident := admitted && owner.lease == lease && owner.gid == gid
+	if resident {
+		admission = owner
+		admission.session = session
+	}
+	// A predecessor of another identity (a deleted character whose name was
+	// taken again) is no session of this one.
+	if admitted && owner.gid == gid && owner.session != session {
+		admission.displaced = append(withoutSession(owner.displaced, session), owner.session)
+	}
+	if resident {
+		rt.characterAdmissions.Store(key, admission)
+		return instance.Success
+	}
+	// Nothing else removes a member, so one without an admission is a
+	// leftover of this character and its slot is its own. Asked first: a full
+	// layer answers with its limit, not with the membership.
+	if !rt.Monsters.PopulationHoldsPC(division, lease, gid) {
+		if status := rt.Monsters.AdmitPopulationPC(division, lease, gid, capacityBypass); status != instance.Success {
+			return status
 		}
 	}
-	key := simulation.WorldKey(division, name)
-	gid := enterworld.ObjectIDForCharacter(c)
-	if previous, exists := rt.characterAdmissions.Load(key); exists {
-		owner := previous.(populationAdmission)
-		if owner.lease != lease || owner.gid != gid {
-			return fmt.Errorf("world transfer requires retiring the previous membership")
-		}
-		// Replacing the socket does not insert a second PC or recheck capacity.
-		if owner.session != session {
-			owner.displaced = append(withoutSession(owner.displaced, session), owner.session)
-		}
-		owner.session = session
-		rt.characterAdmissions.Store(key, owner)
-		return nil
+	rt.characterAdmissions.Store(key, admission)
+	if admitted {
+		log.WithFields(log.Fields{"character": c.Name, "held": uint32(owner.lease.ID), "saved": uint32(lease.ID), "session": owner.session}).
+			Warn("world admission: the held membership was in another world than the record; moved")
+		rt.Monsters.LeavePopulationPC(division, owner.lease, owner.gid)
+		rt.noteInstanceOccupancy(division, owner.lease)
 	}
-	if status := rt.Monsters.AdmitPopulationPC(division, lease, gid, c.GMPrivilege); status != instance.Success {
-		return fmt.Errorf("world %08x refused membership (native status %d)", uint32(id), status)
-	}
-	rt.characterAdmissions.Store(key, populationAdmission{session: session, gid: gid, lease: lease, division: division, name: name, runtimeOnly: c.RuntimeOnly})
 	rt.noteInstanceOccupancy(division, lease)
 	rt.bindResidentRegion(key, rt.Now().UnixMilli())
-	return nil
+	return instance.Success
 }
 
 /*

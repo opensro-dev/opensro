@@ -47,10 +47,7 @@ func TestBootstrapRehydratesCosBeforeObjectListAndRideAfterFinalize(t *testing.T
 		},
 	}
 	entry := &LocalPlayerEntry{StartProfile: StartProfileForRaceProfile()}
-	packets, err := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
-	if err != nil {
-		t.Fatal(err)
-	}
+	packets := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
 
 	indexes := map[uint16]int{}
 	for index, packet := range packets {
@@ -119,10 +116,7 @@ func TestBootstrapCosOwnerNameFollowsTheJobSuit(t *testing.T) {
 		},
 	}
 	entry := &LocalPlayerEntry{StartProfile: StartProfileForRaceProfile()}
-	packets, err := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
-	if err != nil {
-		t.Fatal(err)
-	}
+	packets := buildBootstrapPackets(deps, "global-official", character, entry, nil, ObjectIDForCharacter(character))
 	alias := append([]byte{byte(len("Trader")), 0}, "Trader"...)
 	realName := append([]byte{byte(len(character.Name)), 0}, character.Name...)
 	found := false
