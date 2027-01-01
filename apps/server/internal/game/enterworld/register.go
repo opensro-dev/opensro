@@ -659,6 +659,23 @@ const OpcodeResetClientAck uint16 = 0x36DD
 // them apart.
 const ConsentAnswerLength = 9
 
+/*
+================
+dropSessionCharacter
+
+Takes the character off a session that stays open and gives back its world
+membership. The close that follows no longer knows the character, so a
+membership kept here would refuse its next entry until the server stops.
+================
+*/
+func dropSessionCharacter(deps *Deps, s *transport.Session) {
+	division, name, bound := s.CharacterBinding()
+	s.ClearGameplayContext()
+	if bound && deps.RetireCharacterSession != nil {
+		deps.RetireCharacterSession(division, name, s.ID)
+	}
+}
+
 // RegisterGameReady registers the 0x3012 handler: the client announces the
 // scene is live, receives the game-time + vitals runtime push, and only then
 // becomes visible to the simulation ticker. Send() is a FIFO reliable enqueue;
@@ -687,7 +704,7 @@ func RegisterGameReady(hub *transport.Hub, deps *Deps) {
 		if !ok {
 			// BindCharacter is the owner of admission identity. A vanished
 			// authority record cannot remain admitted to an empty world.
-			s.ClearGameplayContext()
+			dropSessionCharacter(deps, s)
 			return
 		}
 		snapshot := readCharacterSnapshot(deps, divisionID, character)
@@ -702,7 +719,7 @@ func RegisterGameReady(hub *transport.Hub, deps *Deps) {
 			stats, err = deps.PlayerBaseStats(snapshot)
 			if err != nil {
 				log.Warnf("bootstrap: game-ready refused for %q - %v", character.Name, err)
-				s.ClearGameplayContext()
+				dropSessionCharacter(deps, s)
 				return
 			}
 		}

@@ -47,7 +47,12 @@ admitPopulationSession
 ================
 */
 func (rt *Runtime) admitPopulationSession(division, name string, session uint64) error {
-	rt.recoverSookArena(division, rt.findCharacter(division, name))
+	// A login that replaces a live session keeps its arena run, as a resumed
+	// socket does. Sent home here, the record named the town while the
+	// membership stayed in the arena, and every later entry was refused.
+	if _, admitted := rt.characterAdmissions.Load(simulation.WorldKey(division, name)); !admitted {
+		rt.recoverSookArena(division, rt.findCharacter(division, name))
+	}
 	rt.recoverBattleArena(division, rt.findCharacter(division, name))
 	rt.clearStrandedInstanceReturn(division, rt.findCharacter(division, name))
 	rt.recoverSiegeWorldLogin(division, rt.findCharacter(division, name), session)
