@@ -60,4 +60,9 @@ export interface Geometry {
 	// dynamicVertices mesh, already built by the asset worker. The renderer
 	// uploads it and keeps it as the mirror instead of packing on its thread.
 	readonly vertices?: Float32Array;
+	// A region terrain group's corner byte a vertex and its uv rule
+	// (terrain-vertices.ts), in place of the packed stream: the renderer
+	// expands them, with the positions, whenever it writes the vertices.
+	readonly corners?: Uint8Array;
+	readonly cornerUv?: readonly [x: number, z: number, repeat: number];
 }

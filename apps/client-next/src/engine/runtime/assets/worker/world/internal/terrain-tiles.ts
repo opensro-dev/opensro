@@ -3,9 +3,10 @@
 
 terrain-tiles.ts - terrain association geometry for one block and detail level
 
-Within a solid pass of a fixed stage the mask is one everywhere. Adjacent
-quads can use the same corner. Blend passes need their own mask coordinates.
-Distance terrain keeps independent corners for its existing seam updates.
+Within a solid pass the mask is one everywhere, so adjacent quads use the
+same corner. Blend passes need their own mask coordinates. A seam update
+moves a corner by its grid sample alone, so a shared corner moves as its
+copies did.
 
 ===========================================================================
 */
@@ -77,7 +78,6 @@ export function terrainTiles(
 	cx: number,
 	cz: number,
 	step: number,
-	fixed: boolean,
 	reserve: ( bytes: number ) => void
 ) {
 	const builders = new Map<number, Batch>();
@@ -87,8 +87,7 @@ export function terrainTiles(
 		const id = p.key * 2 + (solid ? 0 : 1);
 		let g = builders.get( id );
 		if ( !g ) {
-			const share = fixed && solid;
-			reserve( PASS_RESERVE + (share ? SAMPLES * Uint16Array.BYTES_PER_ELEMENT : 0) );
+			reserve( PASS_RESERVE + (solid ? SAMPLES * Uint16Array.BYTES_PER_ELEMENT : 0) );
 			g = {
 				positions: [],
 				normals: [],
@@ -96,7 +95,7 @@ export function terrainTiles(
 				colors: [],
 				indices: [],
 				maskUVs: [],
-				grid: share ? new Uint16Array( SAMPLES ) : undefined
+				grid: solid ? new Uint16Array( SAMPLES ) : undefined
 			};
 			builders.set( id, g );
 		}

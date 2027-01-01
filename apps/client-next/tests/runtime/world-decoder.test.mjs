@@ -281,6 +281,26 @@ test("a lightmapped mesh carries its lightmap texture and second UV set; a broke
 	assert.equal( field[0].geometry.maskUVs, undefined );
 });
 
+/*
+================
+quadsOf
+
+A range's quads, six indices each, as "x:z:association:mask:solid" of
+their first corner.
+================
+*/
+function quadsOf( group, range ) {
+	const g = group.geometry, quads = [];
+	for ( let i = range.indexStart; i < range.indexStart + range.indexCount; i += 6 ) {
+		const corners = [ ...g.indices.subarray( i, i + 6 ) ];
+		const v = corners[0],
+			x = Math.min( ...corners.map( c => g.positions[c * 3] ) ),
+			z = Math.min( ...corners.map( c => g.positions[c * 3 + 2] ) ),
+			mask = [ 0, 1, 2, 3 ].reduce( ( bits, bit ) => bits | g.colors[v * 4 + bit] << bit, 0 );
+		quads.push( [ x / 20, z / 20, group.material.order, mask, !group.material.blend ].join( ":" ) );
+	}
+	return quads;
+}
 test("terrain association masks match the reference at each sampled grid resolution", async () => {
 	// Test-only reference: no legacy module enters the replacement runtime.
 
@@ -322,27 +342,9 @@ test("terrain association masks match the reference at each sampled grid resolut
 			tilesPerBlockAxis: axis - 1,
 			textureData: sampled
 		} ).map( p => [ p.tileX * step, p.tileZ * step, p.associationKey, p.cornerMask, p.opaque ].join( ":" ) ).sort();
-		const actual = [];
-		for ( const group of scene.groups ) {
-			for ( const range of group.ranges ?? [] ) {
-				if ( range.lod === lod ) {
-					for ( let v = range.vertexStart; v < range.vertexStart + range.vertexCount; v += 4 ) {
-						const g = group.geometry,
-							mask = g.colors[v * 4] | g.colors[v * 4 + 1] << 1 | g.colors[v * 4 + 2] << 2 |
-								g.colors[v * 4 + 3] << 3;
-						actual.push(
-							[
-								g.positions[v * 3] / 20,
-								g.positions[v * 3 + 2] / 20,
-								group.material.order,
-								mask,
-								!group.material.blend
-							].join( ":" )
-						);
-					}
-				}
-			}
-		}
+		const actual = scene.groups.flatMap( group =>
+			(group.ranges ?? []).filter( range => range.lod === lod ).flatMap( range => quadsOf( group, range ) )
+		);
 		assert.deepEqual( actual.sort(), expected, `LOD ${lod}` );
 	}
 });

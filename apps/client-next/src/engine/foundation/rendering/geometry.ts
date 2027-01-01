@@ -163,7 +163,11 @@ export function validateGeometry(
 		// A worker-packed stream belongs to a dynamic mesh and covers every vertex.
 		data.vertices !== undefined &&
 			(!(data.vertices instanceof Float32Array) || data.vertices.length !== vertices * 14 ||
-				!data.dynamicVertices)
+				!data.dynamicVertices) ||
+		// A corner stream stands in for the packed one.
+		data.corners !== undefined &&
+			(!(data.corners instanceof Uint8Array) || data.corners.length !== vertices || !data.dynamicVertices ||
+				data.cornerUv?.length !== 3 || !data.cornerUv.every( Number.isFinite ))
 	) {
 		throw new Error( "Invalid geometry dimensions" );
 	}
@@ -245,7 +249,9 @@ export function copyGeometry( data: Geometry, byteLimit = 64 << 20, instanceLimi
 		rowStates: data.rowStates,
 		weather: data.weather && { region: data.weather.region, uvs: data.weather.uvs.slice() },
 		clothStream: data.clothStream?.slice(),
-		vertices: data.vertices?.slice()
+		vertices: data.vertices?.slice(),
+		corners: data.corners?.slice(),
+		cornerUv: data.cornerUv && [ ...data.cornerUv ] as [number, number, number]
 	} satisfies Record<keyof Geometry, unknown>;
 	return owned;
 }
