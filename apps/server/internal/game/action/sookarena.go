@@ -627,9 +627,9 @@ func sookChestHoldsNothing(chest *domain.ArenaChest) bool {
 ================
 recoverSookArena - persisted arena markers survive a disabled flag/restart.
 
-Runs at every admission. An interrupted run's unfinished chest becomes
-claimable; a chest that holds nothing is dropped instead, here and on a
-character whose run ended long ago.
+Runs at every admission of a character who is not in the world yet. An
+interrupted run's unfinished chest becomes claimable; a chest that holds
+nothing is dropped instead, here and on a character whose run ended long ago.
 ================
 */
 func (rt *Runtime) recoverSookArena(division string, c *enterworld.Character) {

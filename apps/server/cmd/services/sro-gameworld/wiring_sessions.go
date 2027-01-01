@@ -89,6 +89,10 @@ func (game *gameplayPlane) worldBound(
 	key := divisionID + ":" + strings.ToLower(character.Name)
 	if previous, replaced := hub.BindExclusive(key, session); replaced {
 		previous.ClearGameplayContext()
+		// Without its context the replaced session's close cannot name the
+		// character. Settled here, or the character would go back to a closed
+		// session when this one ends, and never leave the world.
+		game.items.ForgetCharacterSession(divisionID, character.Name, previous.ID)
 		log.Infof(
 			"transport: session %d replaced session %d as %s",
 			session.ID,
@@ -114,6 +118,7 @@ func (game *gameplayPlane) worldBound(
 	})
 	if deletePending {
 		session.ClearGameplayContext()
+		game.items.ForgetCharacterSession(divisionID, character.Name, session.ID)
 		session.CloseWhenDrained(transport.ByeReasonNormal)
 		log.Warnf(
 			"transport: session %d bound delete-pending character %s; closing",
