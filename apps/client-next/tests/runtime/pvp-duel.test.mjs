@@ -22,7 +22,8 @@ const {
 	PVP_DUEL_BOARD,
 	PVP_DUEL_JOIN,
 	PVP_DUEL_STATUS,
-	PVP_DUEL_STATUS_LOBBY
+	PVP_DUEL_STATUS_LOBBY,
+	PVP_DUEL_STATUS_READY
 } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/pvp-duel/pvp-duel.ts"
 );
@@ -262,7 +263,7 @@ test("the requests carry the server's command layouts", () => {
 	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_JOIN, 2 ) ], [ 1, 2 ] );
 	// The status ask sets the lobby flag: the shard sends the lobby word
 	// only to askers that can read it.
-	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_STATUS ) ], [ 3, PVP_DUEL_STATUS_LOBBY ] );
+	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_STATUS ) ], [ 3, PVP_DUEL_STATUS_LOBBY | PVP_DUEL_STATUS_READY ] );
 	assert.deepEqual( [ ...pvpDuelRequest( PVP_DUEL_BOARD, 1, 258 ) ], [ 4, 1, 2, 1 ] );
 });
 
@@ -350,7 +351,7 @@ test("scene loading holds only the latest duel reads and never replays actions",
 	g.worldReady();
 	g.worldReady();
 	assert.deepEqual( sent, [
-		[ PVP_DUEL_STATUS, PVP_DUEL_STATUS_LOBBY ],
+		[ PVP_DUEL_STATUS, PVP_DUEL_STATUS_LOBBY | PVP_DUEL_STATUS_READY ],
 		[ PVP_DUEL_BOARD, 1, 11, 0 ],
 		[ PVP_DUEL_BOARD, 2, 0, 0 ],
 		[ PVP_DUEL_MATCHES, 11, 0 ]

@@ -37,6 +37,7 @@ func TestPvpDuelFramesAreFrozen(t *testing.T) {
 				{Side: 0, Name: "Al", Rating: 1000}, {Side: 1, Name: "Bo", Rating: 1000}}}}}),
 			[]byte{8, 0, 0, 3, 0, 1, 7, 0, 0, 0, 1, 2, 2, 1, 0, 2, 0, 2, 'A', 'l', 0xE8, 0x03, 1, 2, 'B', 'o', 0xE8, 0x03}},
 		{"watch", EncodePvpDuelWatch(7), []byte{9, 7, 0, 0, 0}},
+		{"ready", EncodePvpDuelReady(true, 1, 2), []byte{10, 1, 1, 2}},
 		{"result", EncodePvpDuelResult(PvpDuelWin, -16, 1016), []byte{5, 1, 0xF0, 0xFF, 0xF8, 0x03}},
 		{"status", EncodePvpDuelStatus(PvpDuelStatusInfo{QueuedMode: 1, WaitedMs: 1, EstimateMs: 2,
 			Standings: [2]PvpDuelStanding{{Rating: 1000, Wins: 3, Losses: 4, Rank: 5}}}),

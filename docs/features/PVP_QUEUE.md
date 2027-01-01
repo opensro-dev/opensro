@@ -40,12 +40,16 @@ the client shows no duel icon, and `/public/v1/leaderboards/pvp` answers 404.
    - at least 60 m from every monster nest.
 
    The sides stand 15 m apart, and everyone is healed.
-2. **Countdown:** 30 s in which nobody can hit anybody.
+2. **Countdown:** 30 s in which nobody can hit anybody. Each fighter has a Ready
+   button (0x7FE1 command 9); 5 s after the last one pressed it, the round
+   begins. One who doesn't press keeps the whole 30 s, and in 2v2 all four must.
 3. **Rounds:**
    - A round ends when one side has nobody standing.
    - If both sides go down together, the round is replayed.
    - A round lasting 120 s goes to the side with the larger share of its health
-     left. A tie replays it.
+     left. If both stand within 10% of each other (per fighter), it goes to the
+     side that dealt more damage in the round. Only health really lost counts:
+     not what a shield absorbed. A tie in both replays it.
    - Between rounds there's a 5 s protected reset: the dead stand up where they
      fell, and everyone is healed. A fighter who stands outside the 50 m
      radius then goes back to their own mark, so a death out there costs the

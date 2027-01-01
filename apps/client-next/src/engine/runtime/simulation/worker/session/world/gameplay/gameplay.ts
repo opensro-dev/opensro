@@ -4129,7 +4129,7 @@ state here before a command can claim a native wire conversation.
 				command.kind === "pvp-duel-status" ||
 				command.kind === "pvp-duel-board" || command.kind === "pvp-duel-matches" ||
 				command.kind === "pvp-duel-watch" || command.kind === "pvp-duel-unwatch" ||
-				command.kind === "pvp-duel-surrender"
+				command.kind === "pvp-duel-surrender" || command.kind === "pvp-duel-ready"
 			) {
 				if ( !localGid ) return null;
 				const frame = readyDuelRequest( command, live, deferredSends );

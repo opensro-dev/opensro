@@ -44,6 +44,8 @@ export const PVP_UNWATCH_ID = "pvp-duel-unwatch";
 // press waits for the second, which sends it.
 export const PVP_SURRENDER_ID = "pvp-duel-surrender";
 export const PVP_SURRENDER_CONFIRM_MS = 4000;
+// The overlay's button that says the player is ready for the round.
+export const PVP_READY_ID = "pvp-duel-ready";
 
 // How long the verdict card stays after the result arrives.
 export const PVP_VERDICT_MS = 6000;
@@ -117,4 +119,18 @@ export function pvpDuelSurrenderOpen( feed: PvpDuelFeed | null | undefined, now:
 	const match = pvpDuelLiveMatch( feed, now );
 	if ( !match || feed?.watching || match.phase === "over" ) return false;
 	return match.round > 1 || match.phase !== "countdown";
+}
+
+/*
+================
+pvpDuelReadyOpen
+
+Whether the player may say they are ready now: a fighter, not a
+spectator, in a warmup whose clock runs.
+================
+*/
+export function pvpDuelReadyOpen( feed: PvpDuelFeed | null | undefined, now: number ): boolean {
+	const match = pvpDuelLiveMatch( feed, now );
+	if ( !match || feed?.watching || match.held ) return false;
+	return match.phase === "countdown" && match.phaseEndsAtMs > now;
 }

@@ -63,12 +63,17 @@ who then hears every change.
 */
 func (rt *Runtime) pvpDuelStatusAnswer(division string, characterID int64, payload []byte) OpResult {
 	frames := []wire.Frame{rt.pvpDuelStatusFrame(division, characterID)}
-	if len(payload) <= pvpDuelStatusFlags || payload[pvpDuelStatusFlags]&wire.PvpDuelStatusLobby == 0 {
-		return OpResult{Frames: frames}
+	var flags uint8
+	if len(payload) > pvpDuelStatusFlags {
+		flags = payload[pvpDuelStatusFlags]
 	}
 	event := rt.pvpDuel
 	event.mu.Lock()
 	defer event.mu.Unlock()
+	event.noteReadyAware(characterID, flags)
+	if flags&wire.PvpDuelStatusLobby == 0 {
+		return OpResult{Frames: frames}
+	}
 	event.forgetListener(characterID)
 	if event.listeners[division] == nil {
 		event.listeners[division] = map[int64]bool{}
