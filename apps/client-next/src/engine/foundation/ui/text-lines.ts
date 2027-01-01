@@ -283,20 +283,27 @@ textBoardLines
 
 7824F0 / 7832C0: text boards wrap at glyph boundaries, preserving spaces,
 which is the native per-glyph break. This differs from the word wrap the
-port keeps for tooltips and guide prose (textLines).
+port keeps for tooltips and guide prose (textLines). measure also gets where
+the glyph starts in value: an item link's marker is as wide as its own name.
 ================
 */
-export function textBoardLines( value: string, width: number, measure: ( value: string ) => number ): string[] {
+export function textBoardLines(
+	value: string,
+	width: number,
+	measure: ( value: string, start: number ) => number
+): string[] {
 	const lines: string[] = [];
-	let line = "", advance = 0;
+	let line = "", advance = 0, start = 0;
 	for ( const glyph of value ) {
+		const at = start;
+		start += glyph.length;
 		if ( glyph === "\n" ) {
 			lines.push( line );
 			line = "";
 			advance = 0;
 			continue;
 		}
-		const next = measure( glyph );
+		const next = measure( glyph, at );
 		if ( advance + next > width ) {
 			lines.push( line );
 			line = "";
