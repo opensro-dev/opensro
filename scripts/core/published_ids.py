@@ -83,15 +83,20 @@ OBJECTS = ("characters", "items")
 # itemdata.txt and characterdata.txt are manifests and hold no row ids.
 OBJECT_TABLES = ("itemdata_", "characterdata_", "teleportbuilding")
 SKILLS = ("skills",)
+# The tables of the skill id space, by file name prefix; skilldata.txt is their
+# manifest.
+SKILL_TABLES = ("skilldata_",)
 MAPS = OBJECTS + SKILLS
 
 # The wire width of a reference id (cap110_skills.MAX_ID, the same bound).
 MAX_ID = 0xFFFFFFFF
 # How many colliding codes a collide refusal names before counting the rest.
 COLLISIONS_NAMED = 12
-# An object table row: its service flag, its id, its code name.
+# An object table row: its service flag, its id, its code name. A skill row has
+# its group before the code name.
 ID_COLUMN = 1
 CODE_COLUMN = 2
+SKILL_CODE_COLUMN = 3
 # The suffix of a table file (object_rows).
 TABLE_SUFFIX = ".txt"
 # An id two maps pin is shared: one character and one item (settle_shared).
@@ -613,21 +618,30 @@ def moved_objects(tree):
 # ================
 # object_rows
 #
-# (file name, row) for every id row of the object tables among tables
-# ((name, read) pairs: tree_tables or folder_tables), less the shards own
-# names.
+# The id rows of the object tables (id_rows).
 # ================
 def object_rows(tables_of, own=()):
+	return id_rows(tables_of, OBJECT_TABLES, own)
+
+
+# ================
+# id_rows
+#
+# (file name, row) for every id row of the tables named by prefixes among
+# tables_of ((name, read) pairs: tree_tables or folder_tables), less the
+# shards own names.
+# ================
+def id_rows(tables_of, prefixes, own=()):
 	skipped = {name.lower() for name in own}
 	for name, read in tables_of:
 		name = name.lower()
-		if name in skipped or not name.startswith(OBJECT_TABLES) or not name.endswith(TABLE_SUFFIX):
+		if name in skipped or not name.startswith(prefixes) or not name.endswith(TABLE_SUFFIX):
 			continue
 		yield from ((name, row) for row in tables.table_rows(read()) if is_id_row(row))
 
 
 def is_id_row(row):
-	"""A table row that carries an object id."""
+	"""A table row that carries an id."""
 	return len(row) > ID_COLUMN and row[ID_COLUMN].isdigit()
 
 

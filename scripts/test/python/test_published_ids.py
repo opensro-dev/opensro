@@ -337,6 +337,31 @@ class PinToolTest(unittest.TestCase):
 				pin_tool.build_pin(folder, {}, Path(folder))
 
 	# ================
+	# test_build_pin_pins_every_served_skill
+	#
+	# The catalogue lists the skills a player learns. A monster's skill and a
+	# scroll's effect were never pinned, so new rows in an early import moved
+	# them: five bosses used the wrong attacks (#7223), and a running effect is
+	# saved by its number. A disabled row still holds its number.
+	# ================
+	def test_build_pin_pins_every_served_skill(self):
+		with tempfile.TemporaryDirectory() as folder:
+			for file, key, rows in (("monsters.json", "monsters", []), ("items.json", "items", []),
+					("skills.json", "skills", [{"codename": "SKILL_LEARNED", "id": 3}])):
+				(Path(folder) / file).write_text(json.dumps({"release": "abc", key: rows}), encoding="utf-8")
+			textdata = served_textdata(folder, "1\t3\tMOB\n", "1\t4\tITEM\n",
+				"1\t3\t0\tSKILL_LEARNED\tx\n1\t35780\t0\tMSKILL_BOSS\tx\n0\t36514\t0\tSKILL_SCROLL\tx\n")
+			document = pin_tool.build_pin(folder, {}, textdata)
+			self.assertEqual(document["skills"], {"MSKILL_BOSS": 35780, "SKILL_LEARNED": 3, "SKILL_SCROLL": 36514})
+			skills = textdata / "skilldata_5000.txt"
+			skills.write_text("1\t8\t0\tSKILL_LEARNED\tx\n", encoding="utf-8")
+			with self.assertRaises(ValueError):
+				pin_tool.build_pin(folder, {}, textdata)
+			skills.unlink()
+			with self.assertRaises(ValueError):
+				pin_tool.build_pin(folder, {}, textdata)
+
+	# ================
 	# test_a_refresh_settles_a_shared_id_and_keeps_the_former_map
 	#
 	# A refresh from a catalogue that still lists a monster on a scroll's
@@ -360,11 +385,12 @@ class PinToolTest(unittest.TestCase):
 # A served textdata folder under folder with one character shard and one
 # item shard holding the given rows.
 # ================
-def served_textdata(folder, characters, items):
+def served_textdata(folder, characters, items, skills="1\t3\t0\tSKILL\tx\n"):
 	root = Path(folder) / "textdata"
 	root.mkdir(exist_ok=True)
 	(root / "characterdata_10000.txt").write_text(characters, encoding="utf-8")
 	(root / "itemdata_10000.txt").write_text(items, encoding="utf-8")
+	(root / "skilldata_5000.txt").write_text(skills, encoding="utf-8")
 	return root
 
 

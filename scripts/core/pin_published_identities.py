@@ -14,7 +14,8 @@ data/published-identities.json from what live serves:
 	characters  monsters.json, and every characterdata and
 	            teleportbuilding row of the served textdata
 	items       items.json, and every itemdata row of the served textdata
-	skills      skills.json     codename -> id
+	skills      skills.json, and every skilldata row of the served textdata
+	            codename -> id
 
 The catalogue lists monsters and the items it shows; a player's records
 name more objects than that by id: a stored pet, a ride, an appointed
@@ -23,6 +24,11 @@ the catalogue alone, the fox pets and the desert gates were numbered
 afresh by the next full build (r203r moved 316 objects) and a summoned
 fox locked its owner out (#4019). The served textdata is the release's
 own server data, so every object it served keeps its id.
+
+The catalogue's skills are those a player learns. A scroll's effect runs by
+the number of its skill and is saved with it, and a boss is told its attacks
+by number. Unpinned, they moved with the rows of the imports before them, and
+five bosses used the wrong attacks (#7223).
 
 Refresh it from each published release, before the next one is built:
 
@@ -87,31 +93,30 @@ def merge_pin(previous, current):
 	return dict(sorted(merged.items()))
 
 
-# The object map each served table joins, by the table-name prefixes
-# published_ids.object_rows reads (one _RefObjCommon id space).
+# The map each served table joins: the table-name prefixes and the column of
+# the code name. Characters and items share one id space (_RefObjCommon).
 SERVED_TABLES = {
-	"characters": ("characterdata_", "teleportbuilding"),
-	"items": ("itemdata_",),
+	"characters": (("characterdata_", "teleportbuilding"), published_ids.CODE_COLUMN),
+	"items": (("itemdata_",), published_ids.CODE_COLUMN),
+	"skills": (published_ids.SKILL_TABLES, published_ids.SKILL_CODE_COLUMN),
 }
 
 
 # ================
-# served_objects
+# served_identities
 #
-# map -> codename -> id for every object row of the served textdata, a
-# disabled row too (it still holds its id). The rows come from the one
-# reader of the object tables (published_ids.object_rows).
+# map -> codename -> id for every row of the served textdata, a disabled
+# row too (it still holds its id). The rows come from the one reader of the
+# id tables (published_ids.id_rows).
 # ================
-def served_objects(textdata):
-	rows = {name: [] for name in SERVED_TABLES}
-	for table, row in published_ids.object_rows(published_ids.folder_tables(textdata)):
-		if len(row) < 3 or not row[2]:
-			continue
-		for name, prefixes in SERVED_TABLES.items():
-			if table.startswith(prefixes):
-				rows[name].append({"codename": row[2], "id": int(row[1])})
+def served_identities(textdata):
+	rows = {}
+	for name, (prefixes, code) in SERVED_TABLES.items():
+		served = published_ids.id_rows(published_ids.folder_tables(textdata), prefixes)
+		rows[name] = [{"codename": row[code], "id": int(row[published_ids.ID_COLUMN])}
+			for _, row in served if len(row) > code and row[code]]
 	if not all(rows.values()):
-		raise ValueError(f"{textdata} holds no character or no item table; pass the release's server textdata")
+		raise ValueError(f"{textdata} holds no character, item or skill table; pass the release's server textdata")
 	return {name: pin_rows(named) for name, named in rows.items()}
 
 
@@ -126,11 +131,11 @@ def build_pin(catalogue, previous, textdata):
 	document = {"format": published_ids.PIN_FORMAT, "release": ""}
 	if previous.get(published_ids.FORMER):
 		document[published_ids.FORMER] = previous[published_ids.FORMER]
-	served = served_objects(textdata)
+	served = served_identities(textdata)
 	for name, (file, key) in SOURCES.items():
 		source = json.loads((Path(catalogue) / file).read_text(encoding="utf-8"))
 		document["release"] = document["release"] or str(source.get("release") or "")
-		current = merge_pin(served.get(name, {}), pin_rows(source[key]))
+		current = merge_pin(served[name], pin_rows(source[key]))
 		document[name] = merge_pin(previous.get(name, {}), current)
 	return published_ids.settle_shared(document)
 
@@ -142,7 +147,7 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__.split("\n")[3])
 	parser.add_argument("catalogue", type=Path, help="the published catalogue's folder (monsters, items, skills)")
 	parser.add_argument("--textdata", type=Path, required=True,
-		help="the same release's server textdata (every object it served)")
+		help="the same release's server textdata (every object and skill it served)")
 	arguments = parser.parse_args()
 	previous = published_ids.read_pin(published_ids.PIN) if published_ids.PIN.exists() else {}
 	document = build_pin(arguments.catalogue, previous, arguments.textdata)
