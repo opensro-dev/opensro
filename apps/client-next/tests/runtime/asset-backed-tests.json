@@ -282,6 +282,7 @@
 		"v1696-windows-ui.test.mjs",
 		"weapon-switch-ui.test.mjs",
 		"weather-publication.test.mjs",
+		"window-drop.test.mjs",
 		"window-fit.test.mjs",
 		"window-position-lifecycle.test.mjs",
 		"wing-retained-cast.test.mjs",
