@@ -250,9 +250,9 @@ func (b *MemoryBook) RecordRobberyOrKill(
 ) domain.CaravanAgentMemoryRow {
 	if note == "" {
 		if goldStolen > 0 {
-			note = fmt.Sprintf("Ambushed caravan in region %d (%d gold stolen)", regionID, goldStolen)
+			note = fmt.Sprintf("Ambushed caravan near %s (%d gold stolen)", mapPlace(regionID), goldStolen)
 		} else {
-			note = fmt.Sprintf("Slain in region %d", regionID)
+			note = fmt.Sprintf("Slain near %s", mapPlace(regionID))
 		}
 	}
 	row := b.mutateMemory(division, agentName, playerName, func(cur *domain.CaravanAgentMemoryRow) {
@@ -283,7 +283,7 @@ func (b *MemoryBook) RecordAgentKill(
 	nowMs int64,
 ) domain.CaravanAgentMemoryRow {
 	if note == "" {
-		note = fmt.Sprintf("Defeated attacker in region %d", regionID)
+		note = fmt.Sprintf("Defeated attacker near %s", mapPlace(regionID))
 	}
 	return b.mutateMemory(division, agentName, playerName, func(cur *domain.CaravanAgentMemoryRow) {
 		cur.TrustScore = domain.ClampCaravanTrust(cur.TrustScore - 15)
@@ -359,7 +359,7 @@ func (b *MemoryBook) RecordParleyHonored(
 		}
 		cur.LastRegion = regionID
 		cur.LastNote = domain.TruncateCaravanNote(
-			fmt.Sprintf("Honored parley truce in region %d (%d gold tribute)", regionID, goldDropped),
+			fmt.Sprintf("Honored parley truce near %s (%d gold tribute)", mapPlace(regionID), goldDropped),
 		)
 		cur.UpdatedAtMs = nowMs
 	})

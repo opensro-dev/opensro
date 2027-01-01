@@ -18,6 +18,11 @@ const (
 	OutdoorRegionSize = 1920.0
 	// DungeonRegionBit marks the non-sectorized dungeon coordinate plane.
 	DungeonRegionBit uint16 = 0x8000
+	// The sector under the origin of the coordinates a player reads.
+	mapOriginSectorX = 135
+	mapOriginSectorY = 92
+	// mapUnitsPerMetre is how many world units one shown coordinate spans.
+	mapUnitsPerMetre = 10
 )
 
 /*
@@ -65,6 +70,21 @@ cancel the dungeon bit, preserving the native region-word convention.
 */
 func SectorY(regionID uint16) int {
 	return (int(regionID) >> 8) & 0xff
+}
+
+/*
+================
+MapCoordinates
+
+The X and Y a player reads on the minimap for an outdoor point. The HUD
+truncates the local offset before it adds the signed sector.
+================
+*/
+func MapCoordinates(at RegionXZ) (x, y int) {
+	const sectorMetres = int(OutdoorRegionSize / mapUnitsPerMetre)
+	x = (SectorX(at.RegionID)-mapOriginSectorX)*sectorMetres + int(at.X/mapUnitsPerMetre)
+	y = (SectorY(at.RegionID)-mapOriginSectorY)*sectorMetres + int(at.Z/mapUnitsPerMetre)
+	return x, y
 }
 
 /*
