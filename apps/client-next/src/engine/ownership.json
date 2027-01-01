@@ -784,6 +784,7 @@
     "src/engine/runtime/ui/hud/battle-arena-step.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/achievement-page-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/layout-painter.ts": "src/engine/runtime/ui/ui.ts",
+    "src/engine/runtime/ui/hud/browser-notice.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-status-hud.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-status-view.ts": "src/engine/runtime/ui/ui.ts",
     "src/engine/runtime/ui/hud/unique-history-hud.ts": "src/engine/runtime/ui/ui.ts",

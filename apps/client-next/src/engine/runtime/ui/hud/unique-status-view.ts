@@ -30,12 +30,14 @@ import {
 	type UniqueNotifySettings,
 	type UniqueStatusTab
 } from "@/engine/foundation/gameplay/unique-status";
+import type { BrowserNoticeState } from "./browser-notice";
 
 type Color = readonly [number, number, number, number];
 
 const WHITE: Color = [ 1, 1, 1, 1 ];
 const HEADER: Color = [ 180 / 255, 180 / 255, 180 / 255, 1 ];
 const ALIVE: Color = [ .62, 1, .62, 1 ];
+const WARNING: Color = [ 1, .72, .35, 1 ];
 
 export const UNIQUE_STATUS_WIDTH = 560;
 export const UNIQUE_STATUS_PAGE_ROWS = 12;
@@ -49,6 +51,8 @@ const TOGGLES_TOP = LIST_TOP + LIST_HEIGHT + 12;
 // Three toggle rows under the list, each a pitch apart.
 const TOGGLE_ROWS = 3;
 const TOGGLE_PITCH = 22;
+// Room for the browser toggle's longest line.
+const TOGGLE_TEXT_WIDTH = UNIQUE_STATUS_WIDTH - 54;
 // The footer line and the Save button sit below the last toggle row, so
 // the footer never runs into "Browser notifications" (#5856).
 const FOOTER_TOP = TOGGLES_TOP + TOGGLE_ROWS * TOGGLE_PITCH + 6;
@@ -61,6 +65,13 @@ const STATE_LABELS = {
 	alive: "UIIT_PORT_UNIQUE_STATUS_ALIVE",
 	dead: "UIIT_PORT_UNIQUE_STATUS_DEAD",
 	waiting: "UIIT_PORT_UNIQUE_STATUS_WAITING"
+} as const;
+
+// What the browser toggle says while its notices cannot arrive.
+const BROWSER_LABELS = {
+	denied: "UIIT_PORT_UNIQUE_STATUS_BROWSER_BLOCKED",
+	default: "UIIT_PORT_UNIQUE_STATUS_BROWSER_ASK",
+	missing: "UIIT_PORT_UNIQUE_STATUS_BROWSER_MISSING"
 } as const;
 
 // [left, width, hAlign] of the name, level, status, died and killer columns.
@@ -96,6 +107,8 @@ export interface UniqueStatusViewInput {
 	// The notify draft being edited (the saved list's shape).
 	readonly draft: UniqueNotifySettings;
 	readonly dirty: boolean;
+	// What the browser answered about notifications.
+	readonly notice: BrowserNoticeState;
 	readonly hover: string | null;
 	readonly serverNowMs: number;
 }
@@ -111,6 +124,21 @@ thumb routing scrolls by.
 export interface UniqueStatusView {
 	readonly ops: readonly BoardOp[];
 	readonly list: { readonly rect: UiRect; readonly total: number; readonly page: number; };
+}
+
+/*
+================
+browserLabel
+
+The browser toggle's text key: its plain name, or why no notice can
+arrive while it is on. An unsaved list keeps the plain name until Save
+has asked.
+================
+*/
+function browserLabel( input: UniqueStatusViewInput ): string {
+	const unasked = input.notice === "default" && input.dirty;
+	if ( !input.draft.browser || input.notice === "granted" || unasked ) return "UIIT_PORT_UNIQUE_STATUS_BROWSER";
+	return BROWSER_LABELS[input.notice];
 }
 
 /*
@@ -246,16 +274,18 @@ export function uniqueStatusView(
 		} );
 	}
 
+	const browserKey = browserLabel( input );
 	const toggles = [
 		[ "unique-status-spawns", "UIIT_PORT_UNIQUE_STATUS_SPAWNS", input.draft.spawns ],
 		[ "unique-status-deaths", "UIIT_PORT_UNIQUE_STATUS_DEATHS", input.draft.deathsToo ],
-		[ "unique-status-browser", "UIIT_PORT_UNIQUE_STATUS_BROWSER", input.draft.browser ]
+		[ "unique-status-browser", browserKey, input.draft.browser ]
 	] as const;
 	toggles.forEach( ( [id, key, on], i ) => {
 		const label = copy( key );
 		const top = py + TOGGLES_TOP + i * TOGGLE_PITCH;
 		ops.push( { kind: "image", path: tickBoxArt( "check", on ), rect: [ px + 16, top + 2, 16, 16 ] } );
-		ops.push( boardText( label, [ px + 40, top, 240, ROW_PITCH ], WHITE, 0 ) );
+		const color = key.startsWith( "UIIT_PORT_UNIQUE_STATUS_BROWSER_" ) ? WARNING : WHITE;
+		ops.push( boardText( label, [ px + 40, top, TOGGLE_TEXT_WIDTH, ROW_PITCH ], color, 0 ) );
 		ops.push( {
 			kind: "button",
 			id,
@@ -279,7 +309,7 @@ export function uniqueStatusView(
 		id: "unique-status-save",
 		label: copy( "UIIT_PORT_UNIQUE_STATUS_SAVE" ),
 		rect: [ px + UNIQUE_STATUS_WIDTH - 134, py + SAVE_TOP, 120, SAVE_HEIGHT ],
-		disabled: !input.dirty,
+		disabled: !input.dirty && browserKey !== BROWSER_LABELS.default,
 		selected: false
 	} );
 
