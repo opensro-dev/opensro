@@ -96,10 +96,10 @@ func (character *Character) SnapshotEquipment() *Character {
 SnapshotCombat
 
 Snapshot's normalized view for the combat roots (#1943): the mission
-inventory keeps only its equipment rows, and the avatar inventory is
-copied whole, because the stat projection reads its option rows. Bag
-rows are absent, companions included, so a reader must never resolve
-companions or read a bag row from it.
+inventory keeps its equipment rows and the bag rows that carry a
+companion, and the avatar inventory is copied whole, because the stat
+projection reads all of them. Plain bag rows are absent, and a companion
+in a bag row comes without its container and rentals.
 ================
 */
 func (character *Character) SnapshotCombat() *Character {

@@ -221,10 +221,10 @@ func (rt *Runtime) advancePeriodicEffectInDivision(step linkedpulse.Step, now in
 	// source resolves no target below - its life verdict already retires
 	// the effect, exactly as the copy's did. The copy is the combat
 	// copy: every reader below weighs combat inputs only - the stat
-	// projection reads equipment rows and the avatar inventory, target
-	// resolution weighs the attacker's name, ID and world instance, and
-	// the hit commits read the name and pose. No reader resolves the
-	// caster's companions or bag rows; the one companion resolution
+	// projection reads equipment rows, the avatar inventory and the
+	// summoned pets, target resolution weighs the attacker's name, ID
+	// and world instance, and the hit commits read the name and pose. No
+	// reader needs a plain bag row; the one resolution of a target's pet
 	// (resolveCOSTarget) walks the target owner's own full copy;
 	// the pulse's own resolution (resolvePulseTarget) judges a COS
 	// recipient on the live record instead and takes no copy of it.

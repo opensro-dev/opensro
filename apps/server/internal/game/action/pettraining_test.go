@@ -734,12 +734,26 @@ The shared combat fixture starts in town; admit an actual field target.
 */
 func roarField(t *testing.T, rt *Runtime, c *enterworld.Character, clock *fakeClock) monster.Instance {
 	t.Helper()
+	const apart = 30
+	mob := fieldTarget(t, rt, c, clock, apart)
+	rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID).mover.FollowFrom(c.ActiveCOS.GID, rt.LiveSpawnFor(testDivision, c))
+	return mob
+}
+
+/*
+================
+fieldTarget
+
+Takes the character out of town and puts a monster that far from them.
+================
+*/
+func fieldTarget(t *testing.T, rt *Runtime, c *enterworld.Character, clock *fakeClock, apart float64) monster.Instance {
+	t.Helper()
 	c.World.Spawn.RegionID = testInt64(0x62a6)
 	rt.Worlds.Forget(simulation.WorldKey(testDivision, c.Name))
 	at := rt.LiveSpawnFor(testDivision, c)
-	rt.petSessionFor(testDivision, c.Name, c.ActiveCOS.GID).mover.FollowFrom(c.ActiveCOS.GID, at)
 	lease, ok := rt.casterPopulation(testDivision, c)
-	at.X += 30
+	at.X += apart
 	if !ok || rt.Monsters.SpawnGMMonsters(simulation.GMMonsterSpawn{Division: testDivision, Population: lease, RefObjID: 1933, Count: 1, Position: at, NowMs: clock.NowMs()}) != 1 {
 		t.Fatal("no field target")
 	}

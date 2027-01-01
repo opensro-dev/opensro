@@ -82,9 +82,10 @@ func cloneCharacterEquipment(source *Character) *Character {
 cloneCharacterCombat
 
 cloneCharacter for the combat stat readers (#1943): the mission
-inventory keeps only its equipment rows, and the avatar inventory is
-copied whole, since the stat projection reads its option rows. The same
-companion rule as cloneCharacterEquipment applies.
+inventory keeps its equipment rows and the bag rows that carry a
+companion, and the avatar inventory is copied whole. The stat projection
+reads all three: a summoned pet can raise its owner's stats, and its
+record sits in the bag row of its scroll.
 ================
 */
 func cloneCharacterCombat(source *Character) *Character {
@@ -229,10 +230,10 @@ const (
 	// rowsEquipment keeps the equipment rows and no avatar inventory or
 	// worn job gear.
 	rowsEquipment
-	// rowsCombat keeps the equipment rows, the whole avatar inventory and
-	// the worn job gear.
+	// rowsCombat keeps the equipment rows, every companion-carrying bag
+	// row, the whole avatar inventory and the worn job gear.
 	rowsCombat
-	// rowsCast keeps the combat rows and every companion-carrying bag row.
+	// rowsCast keeps the combat rows; its active companion is narrower.
 	rowsCast
 )
 
@@ -307,7 +308,7 @@ func cloneCharacterFilteredFrom(source *Character, rows cloneRows, previous *Cha
 	switch rows {
 	case rowsAll:
 		clone.MissionInventory = stagedInventoryRows(source.MissionInventory, previousChild.MissionInventory)
-	case rowsCast:
+	case rowsCombat, rowsCast:
 		clone.MissionInventory = cloneCastRows(source.MissionInventory)
 	default:
 		clone.MissionInventory = cloneEquipmentRows(source.MissionInventory)
