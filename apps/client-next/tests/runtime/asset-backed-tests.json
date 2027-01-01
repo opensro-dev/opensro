@@ -157,6 +157,7 @@
 		"npc-talk-fit.test.mjs",
 		"option-window.test.mjs",
 		"packs.test.mjs",
+		"page-arrow-carry.test.mjs",
 		"particle-catalog.test.mjs",
 		"particle-ribbon.test.mjs",
 		"party-join-progress.test.mjs",
