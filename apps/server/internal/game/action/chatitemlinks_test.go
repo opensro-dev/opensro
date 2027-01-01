@@ -87,6 +87,28 @@ func TestLinkedItemEmptySlotAndClosedStorage(t *testing.T) {
 
 /*
 ================
+TestGuildStorageLinksNothing
+
+The guild's warehouse opens the same window. A link from it read the
+account's own warehouse at that slot and showed that item in chat.
+================
+*/
+func TestGuildStorageLinksNothing(t *testing.T) {
+	rt, c, authority := storageFixture(t)
+	authority.room.Rows = append(authority.room.Rows, enterworld.InventoryRow{Slot: 2, RefObjID: 3630,
+		Codename: "ITEM_ETC_HP_POTION_01", TypeFlags: wire.PackTypeFlags(3, 3, 1, 1), StackCount: 5, VarianceBits: "0"})
+	refs := []chat.LinkRef{{Source: chat.LinkSourceStorage, Slot: 2}}
+	if read := rt.StorageLinks(testDivision, c, refs); len(read) != 1 {
+		t.Fatalf("fixture: the account's warehouse linked %d items", len(read))
+	}
+	rt.openGuildStorageSession(testDivision, c.Name, guildManagerGid)
+	if read := rt.StorageLinks(testDivision, c, refs); len(read) != 0 {
+		t.Fatalf("a guild warehouse link read the account's own: %+v", read)
+	}
+}
+
+/*
+================
 TestLinkedItemPetAndAvatar
 ================
 */
@@ -182,7 +204,7 @@ func storeLinkFixture(t *testing.T) (*doorRuntime, *enterworld.ItemRef, enterwor
 	}); err != nil {
 		t.Fatalf("seed the warehouse: %v", err)
 	}
-	d.rt.openStorageSession(testDivision, d.character.Name, 17)
+	d.rt.openAccountStorageSession(testDivision, d.character, 17)
 	d.rt.ChatItemLinks = &chat.ItemLinks{Source: d.rt, Limit: 1}
 	return d, ref, stored
 }
