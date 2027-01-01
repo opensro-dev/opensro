@@ -191,12 +191,13 @@ The push walks as a move (the reference server's step move for a
 dismounted player, then the object move): the move query runs
 from the victim's own cell, a refused walk leaves it where it stood, and an
 admitted one ends where the walk came to rest, short of a blocked edge.
+A ranked duel's push ends inside its arena (port-only, pvpDuelPushEnd).
 ================
 */
 func (rt *Runtime) commitPlayerDisplacementInDoor(division string, victim *enterworld.Character, d *playerDisplacement) (wire.SkillCastFacingPoint, []wire.Frame, bool) {
 	key := simulation.WorldKey(division, victim.Name)
 	from, fromOwner := rt.liveNav(key, victim, rt.Now().UnixMilli())
-	landed, owner := rt.walkDisplacement(victim.Name, from, fromOwner, d.pose)
+	landed, owner := rt.walkDisplacement(victim.Name, from, fromOwner, rt.pvpDuelPushEnd(victim, from, d.pose))
 	d.pose = simulation.Spawn{RegionID: landed.RegionID, X: landed.X, Y: landed.Y, Z: landed.Z}
 	point, valid := wire.NewSkillCastFacingPoint(d.pose.RegionID, d.pose.X, d.pose.Y, d.pose.Z)
 	if !valid {

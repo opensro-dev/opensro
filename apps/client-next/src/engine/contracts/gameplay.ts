@@ -744,6 +744,8 @@ export type GameplayCommand =
 	| { readonly kind: "pvp-duel-matches"; readonly page: number; }
 	| { readonly kind: "pvp-duel-watch"; readonly id: number; }
 	| { readonly kind: "pvp-duel-unwatch"; }
+	// A fighter gives the running match up.
+	| { readonly kind: "pvp-duel-surrender"; }
 	// The Title window's ask (#3502, title-window.ts): the window
 	// opened; the worker sends 0x7FDB and the answer is the owned set.
 	| { readonly kind: "title-window"; }

@@ -13101,7 +13101,7 @@ Only the original modal policy retires controls outside the question.
 								screenWidth: w,
 								feed: pvpDuel,
 								now: Date.now(),
-								resultUntil: pvpDuelHud.state().resultUntil
+								...pvpDuelHud.state()
 							}, hudCopy )
 						);
 					}

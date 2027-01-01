@@ -40,6 +40,10 @@ export const PVP_LIVE_ROW_ID = "pvp-duel-live:";
 export const PVP_LIVE_PREVIOUS_ID = "pvp-duel-live-previous";
 export const PVP_LIVE_NEXT_ID = "pvp-duel-live-next";
 export const PVP_UNWATCH_ID = "pvp-duel-unwatch";
+// The overlay's button that gives the match up, and how long its first
+// press waits for the second, which sends it.
+export const PVP_SURRENDER_ID = "pvp-duel-surrender";
+export const PVP_SURRENDER_CONFIRM_MS = 4000;
 
 // How long the verdict card stays after the result arrives.
 export const PVP_VERDICT_MS = 6000;
@@ -98,4 +102,19 @@ export function pvpDuelLiveMatch( feed: PvpDuelFeed | null | undefined, now: num
 	const match = feed?.match ?? null;
 	if ( !match || (match.phase === "over" && match.phaseEndsAtMs <= now) ) return null;
 	return match;
+}
+
+/*
+================
+pvpDuelSurrenderOpen
+
+Whether the player may give the match up now: a fighter, not a
+spectator, from the first fight on (the shard refuses it before) until
+the verdict.
+================
+*/
+export function pvpDuelSurrenderOpen( feed: PvpDuelFeed | null | undefined, now: number ): boolean {
+	const match = pvpDuelLiveMatch( feed, now );
+	if ( !match || feed?.watching || match.phase === "over" ) return false;
+	return match.round > 1 || match.phase !== "countdown";
 }

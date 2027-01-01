@@ -19,6 +19,7 @@ Request (C->S 0x7FE1), little-endian, u8 command first:
 	matches: u8 5, u16 page        (the live matches, to watch one)
 	watch:   u8 6, u32 matchID     (spectate it)
 	unwatch: u8 7                  (leave spectating)
+	surrender: u8 8                (give the running match up)
 
 	A status ask's flags byte, bit 0 (PvpDuelStatusLobby), asks for the
 	lobby word as well, at once and at every change after. A client that
@@ -78,6 +79,8 @@ const (
 	PvpDuelMatches uint8 = 5
 	PvpDuelWatch   uint8 = 6
 	PvpDuelUnwatch uint8 = 7
+	// A fighter gives the match up.
+	PvpDuelSurrender uint8 = 8
 )
 
 // PvpDuelStatusLobby is the status ask's flag for the lobby word.
