@@ -65,7 +65,7 @@ func (rt *Runtime) ownedCOSContainer(c *enterworld.Character, gid uint32) (*doma
 	if !found || ref == nil {
 		return nil, nil, false
 	}
-	if _, err := enterworld.BuildCOSRecord(cos, ref, rt.deps.ItemReferences()); err != nil {
+	if err := enterworld.CheckCOSRecord(cos, ref, rt.deps.ItemReferences()); err != nil {
 		return nil, nil, false
 	}
 	inv, fault := inventory.NewContainer(invItemsFromRowsWithin(cos.Container.Rows, int64(cos.Container.Capacity)), cos.Container.Capacity)

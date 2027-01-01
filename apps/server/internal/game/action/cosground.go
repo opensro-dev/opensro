@@ -237,7 +237,7 @@ func (rt *Runtime) applyCosGroundAt(division string, c *enterworld.Character, q 
 				refusalCause = "grant-build"
 				return false
 			}
-			if _, err := enterworld.BuildCOSRecord(&candidate, ref, rt.deps.ItemReferences()); err != nil {
+			if err := enterworld.CheckCOSRecord(&candidate, ref, rt.deps.ItemReferences()); err != nil {
 				refusalCause = "grant-build"
 				return false
 			}
@@ -512,7 +512,7 @@ func (rt *Runtime) grantPeerCosPickup(division string, picker, recipient *enterw
 		if !ok {
 			return false
 		}
-		if _, err := enterworld.BuildCOSRecord(&candidate, ref, rt.deps.ItemReferences()); err != nil {
+		if err := enterworld.CheckCOSRecord(&candidate, ref, rt.deps.ItemReferences()); err != nil {
 			return false
 		}
 		granted, ok := inv.At(grant.DestSlot)

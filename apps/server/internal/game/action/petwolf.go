@@ -108,7 +108,8 @@ elementalPetFacts
 
 One companion's record-filter row in an owner's armed facts (#2030):
 the fields hasElementalCandidate judges per pet - gid, kind, and the
-two passives any elemental query names.
+two passives any elemental query names - and a wolf's own skills
+(petwolftick.go).
 ================
 */
 type elementalPetFacts struct {
@@ -116,6 +117,7 @@ type elementalPetFacts struct {
 	kind     string
 	tailwind bool
 	feathers bool
+	wolf     wolfPassives
 }
 
 /*
@@ -138,6 +140,7 @@ type elementalWalkFacts struct {
 	expansionOK bool
 	townJudged  bool
 	inTown      bool
+	at          simulation.Spawn // where the owner stands, with townJudged
 	pets        []elementalPetFacts
 	snapshot    *enterworld.Character
 }
@@ -226,12 +229,16 @@ func (rt *Runtime) armElementalFactsSession(key petOwnerKey, state *petSession, 
 	if facts.ownerViable {
 		owner.VisitCompanions(func(pet *domain.CharacterCOS) bool {
 			if pet.BroodStage == 0 && pet.Summoned && pet.CurrentHP != 0 {
-				facts.pets = append(facts.pets, elementalPetFacts{
+				row := elementalPetFacts{
 					gid:      pet.GID,
 					kind:     companion.PetKind(pet.Codename),
 					tailwind: hasPassive(pet, "Tailwind"),
 					feathers: hasPassive(pet, "Raven's Refuge"),
-				})
+				}
+				if row.kind == wolfKind {
+					row.wolf = rt.readWolfPassives(pet)
+				}
+				facts.pets = append(facts.pets, row)
 			}
 			return true
 		})
@@ -240,7 +247,7 @@ func (rt *Runtime) armElementalFactsSession(key petOwnerKey, state *petSession, 
 	guard.Release()
 	if facts.ownerViable {
 		if at, ok := rt.Worlds.LivePoseAt(simulation.WorldKey(key.division, owner.Name), now); ok {
-			facts.townJudged = true
+			facts.townJudged, facts.at = true, at
 			facts.inTown = townRegion(at.RegionID)
 		}
 	}
@@ -496,36 +503,6 @@ func (rt *Runtime) elementalSelect(division string, snapshot *enterworld.Charact
 		return step, true
 	}
 	return step, false
-}
-
-/*
-================
-resetWolfExecution
-
-Book changes, separation, death, unsummon and eligibility loss clear progress.
-================
-*/
-func (rt *Runtime) resetWolfExecution(key petOwnerKey, now int64) {
-	rt.resetWolfExecutionSession(key, rt.petSessionFor(key.division, key.name, key.gid), now)
-}
-
-/*
-================
-resetWolfExecutionSession
-================
-*/
-func (rt *Runtime) resetWolfExecutionSession(key petOwnerKey, state *petSession, now int64) {
-	if state == nil {
-		return
-	}
-	step, skill, _, ok := rt.wolfSource(key.division, state.character, key.gid, now)
-	if !ok || skill.Option != 3 || state.wolfBook != skill.ID {
-		state.wolfHits = [2]uint8{}
-		state.wolfBook = 0
-		if ok && skill.Option == 3 {
-			step.state.wolfBook = skill.ID
-		}
-	}
 }
 
 /*

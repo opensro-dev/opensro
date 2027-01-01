@@ -12,6 +12,7 @@ package enterworld
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 
 	"opensro.online/server/internal/domain"
@@ -57,13 +58,14 @@ client's mirror of 830EC0 reads none for bands 1, 5 and 6).
 ================
 */
 func BuildCOSRecord(cos *CharacterCOS, ref *CharacterRef, items ItemRefSource) ([]byte, error) {
-	if cos == nil || ref == nil || cos.RefObjID != ref.RefObjID || cos.GID == 0 || ref.TidWord&0x7fe != 0x1c6 {
-		return nil, fmt.Errorf("invalid COS record identity")
+	if err := checkCOSIdentity(cos, ref); err != nil {
+		return nil, err
+	}
+	rows, err := checkCOSContainer(cos.Container, items)
+	if err != nil {
+		return nil, err
 	}
 	band := ref.TidWord >> 11
-	if band < 1 || band > 6 || len([]byte(cos.Name)) > 65535 {
-		return nil, fmt.Errorf("unsupported COS record family or name")
-	}
 	w := wire.NewWriter(64).U32(cos.GID).U32(cos.RefObjID).U32(cos.CurrentHP).U32(cos.CurrentMP)
 	if band == 3 {
 		w.U64(cos.Experience).U8(cos.Level).U16(cos.Satiety)
@@ -71,9 +73,7 @@ func BuildCOSRecord(cos *CharacterCOS, ref *CharacterRef, items ItemRefSource) (
 	if band == 3 || band == 4 {
 		w.U32(cos.CommandMode).U16(uint16(len([]byte(cos.Name)))).Bytes([]byte(cos.Name))
 	}
-	if err := writeCOSContainer(w, cos.Container, items); err != nil {
-		return nil, err
-	}
+	writeCOSContainer(w, cos.Container, rows, items)
 	dead := uint32(0)
 	if cos.CurrentHP == 0 {
 		dead = 1
@@ -89,90 +89,153 @@ func BuildCOSRecord(cos *CharacterCOS, ref *CharacterRef, items ItemRefSource) (
 
 /*
 ================
-catalogedCOSRows
+CheckCOSRecord
 
-The bag rows whose item the catalogue still names. A row the catalogue
-dropped (live 12-06: the siege-engine scrolls left the published data
-with #5552 while bags still held them) stays on the record untouched and
-is left off the wire, as the main inventory does; refusing it refused the
-owner's whole world entry with code 0x02 on every login.
+Whether BuildCOSRecord would build this record, without building it. A pet's
+pickup asks three times for each item, and the record of a full bag is
+several kilobytes.
 ================
 */
-func catalogedCOSRows(rows []InventoryRow, items ItemRefSource) []InventoryRow {
-	kept := rows[:0:0]
-	for _, row := range rows {
-		if _, ok := items.ItemRefByCodename(row.Codename); ok {
-			kept = append(kept, row)
-		}
+func CheckCOSRecord(cos *CharacterCOS, ref *CharacterRef, items ItemRefSource) error {
+	if err := checkCOSIdentity(cos, ref); err != nil {
+		return err
 	}
-	return kept
+	_, err := checkCOSContainer(cos.Container, items)
+	return err
 }
 
 /*
 ================
-writeCOSContainer
-
-A companion bag: capacity, row count and each catalogued row's body. A
-nil bag writes capacity 0. Every row the catalogue names must be the
-persistent item grammar; one that is not refuses the record.
+checkCOSIdentity
 ================
 */
-func writeCOSContainer(w *wire.Writer, bag *domain.COSContainer, items ItemRefSource) error {
-	if bag == nil {
-		w.U8(0)
-		return nil
+func checkCOSIdentity(cos *CharacterCOS, ref *CharacterRef) error {
+	if cos == nil || ref == nil || cos.RefObjID != ref.RefObjID || cos.GID == 0 || ref.TidWord&0x7fe != 0x1c6 {
+		return fmt.Errorf("invalid COS record identity")
 	}
-	if bag.Capacity == 0 || len(bag.Rows) > int(bag.Capacity) {
-		return fmt.Errorf("invalid COS container capacity")
-	}
-	if items == nil {
-		if len(bag.Rows) > 0 {
-			return fmt.Errorf("missing COS item references")
-		}
-		w.U8(bag.Capacity).U8(0)
-		return nil
-	}
-	rows := catalogedCOSRows(bag.Rows, items)
-	w.U8(bag.Capacity).U8(uint8(len(rows)))
-	seen := map[int64]bool{}
-	for _, row := range rows {
-		body, err := cosContainerRowBody(row, bag.Capacity, seen, items)
-		if err != nil {
-			return err
-		}
-		seen[row.Slot] = true
-		w.U8(uint8(row.Slot)).Bytes(body)
+	band := ref.TidWord >> 11
+	if band < 1 || band > 6 || len(cos.Name) > 65535 {
+		return fmt.Errorf("unsupported COS record family or name")
 	}
 	return nil
 }
 
 /*
 ================
-cosContainerRowBody
+checkCOSContainer
 
-One catalogued bag row's wire body, after the row-shape checks.
+The checks of a companion bag and how many of its rows the wire carries.
+Every row the catalogue names must be the persistent item grammar; one that
+is not refuses the record.
+
+A row the catalogue dropped (live 12-06: the siege-engine scrolls left the
+published data with #5552 while bags still held them) stays on the record
+untouched and is left off the wire, as the main inventory does; refusing it
+refused the owner's whole world entry with code 0x02 on every login.
 ================
 */
-func cosContainerRowBody(row InventoryRow, capacity uint8, seen map[int64]bool, items ItemRefSource) ([]byte, error) {
-	r, _ := items.ItemRefByCodename(row.Codename)
-	_, varianceErr := strconv.ParseUint(row.VarianceBits, 10, 64)
-	if r == nil || r.RefObjID != row.RefObjID || r.TypeFlags() != row.TypeFlags || row.Slot < 0 || row.Slot >= int64(capacity) || seen[row.Slot] || row.StackCount < 1 || row.StackCount > 65535 || len(row.MagicOptions) > 12 || row.Plus < 0 || row.Plus > 255 || row.Durability < 0 || row.Durability > 0xffffffff || varianceErr != nil && row.VarianceBits != "" {
-		return nil, fmt.Errorf("invalid COS container row")
+func checkCOSContainer(bag *domain.COSContainer, items ItemRefSource) (int, error) {
+	if bag == nil {
+		return 0, nil
+	}
+	if bag.Capacity == 0 || len(bag.Rows) > int(bag.Capacity) {
+		return 0, fmt.Errorf("invalid COS container capacity")
+	}
+	if items == nil && len(bag.Rows) > 0 {
+		return 0, fmt.Errorf("missing COS item references")
+	}
+	var seen [math.MaxUint8 + 1]bool
+	count := 0
+	for i := range bag.Rows {
+		row := &bag.Rows[i]
+		ref, known := items.ItemRefByCodename(row.Codename)
+		if !known {
+			continue
+		}
+		if row.Slot < 0 || row.Slot >= int64(bag.Capacity) || seen[row.Slot] {
+			return 0, fmt.Errorf("invalid COS container row")
+		}
+		if err := checkCOSContainerRow(row, ref); err != nil {
+			return 0, err
+		}
+		seen[row.Slot] = true
+		count++
+	}
+	return count, nil
+}
+
+/*
+================
+checkCOSContainerRow
+
+One catalogued bag row, its slot apart.
+================
+*/
+func checkCOSContainerRow(row *InventoryRow, r *ItemRef) error {
+	if r == nil || r.RefObjID != row.RefObjID || r.TypeFlags() != row.TypeFlags || row.StackCount < 1 || row.StackCount > 65535 || len(row.MagicOptions) > 12 || row.Plus < 0 || row.Plus > 255 || row.Durability < 0 || row.Durability > 0xffffffff || !wireVariance(row.VarianceBits) {
+		return fmt.Errorf("invalid COS container row")
 	}
 	// Every container shares the reference-selected persistent item grammar.
 	if row.TypeFlags&0x60 != 0x20 && row.TypeFlags&0x60 != 0x60 && !wire.IsCosSummoner(row.TypeFlags) && !wire.IsMonsterCapsule(row.TypeFlags) {
-		return nil, fmt.Errorf("unsupported COS item body")
+		return fmt.Errorf("unsupported COS item body")
 	}
 	// A gold heap is never a container item; the shop tokens in its
 	// group are, and ItemBody carries their u32 amount.
 	if wire.IsGoldHeap(row.TypeFlags) {
-		return nil, fmt.Errorf("COS container cannot hold a gold heap")
+		return fmt.Errorf("COS container cannot hold a gold heap")
 	}
-	body := BuildItemBody(InventoryWireItems([]InventoryRow{row})[0])
-	if len(body) == 0 {
-		return nil, fmt.Errorf("invalid COS summoner body")
+	// Only a summoner's pet and a trade owner's name can leave a body the
+	// wire cannot write (wire.ItemBody.Encode).
+	if (wire.IsCosSummoner(row.TypeFlags) || row.TradeOwner != "") && len(cosContainerRowBody(row)) == 0 {
+		return fmt.Errorf("invalid COS summoner body")
 	}
-	return body, nil
+	return nil
+}
+
+/*
+================
+wireVariance
+
+A row's variance is a decimal u64, or not set at all.
+================
+*/
+func wireVariance(bits string) bool {
+	if bits == "" {
+		return true
+	}
+	_, err := strconv.ParseUint(bits, 10, 64)
+	return err == nil
+}
+
+/*
+================
+writeCOSContainer
+
+A checked companion bag: capacity, row count and each catalogued row's body.
+A nil bag writes capacity 0.
+================
+*/
+func writeCOSContainer(w *wire.Writer, bag *domain.COSContainer, count int, items ItemRefSource) {
+	if bag == nil {
+		w.U8(0)
+		return
+	}
+	w.U8(bag.Capacity).U8(uint8(count))
+	for i := range bag.Rows {
+		row := &bag.Rows[i]
+		if _, known := items.ItemRefByCodename(row.Codename); known {
+			w.U8(uint8(row.Slot)).Bytes(cosContainerRowBody(row))
+		}
+	}
+}
+
+/*
+================
+cosContainerRowBody
+================
+*/
+func cosContainerRowBody(row *InventoryRow) []byte {
+	return BuildItemBody(InventoryWireItems([]InventoryRow{*row})[0])
 }
 
 /*

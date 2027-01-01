@@ -212,17 +212,14 @@ func (rt *Runtime) advanceWolfKitSession(key petOwnerKey, state *petSession, now
 	if state == nil {
 		return nil
 	}
-	step, eligible := rt.wolfCompanion(key.division, state.character, key.gid, now)
+	passives, eligible := rt.wolfTick(key, state, now)
 	run := &state.wolf
 	if !eligible {
 		*run = wolfKitState{}
 	} else {
-		mods := companion.ModifiersFor(step.pet)
-		_, _, hunting := companion.Passive(step.pet, "Blood Hunt", mods)
-		run.hunt.ready = hunting && now >= run.hunt.reuseAt
-		s, _, slotted := companion.Passive(step.pet, "Bloodscent", mods)
+		run.hunt.ready = passives.hunting && now >= run.hunt.reuseAt
 		for i, stack := range run.blood {
-			if !slotted || stack.book != s.ID || stack.until <= now {
+			if passives.bloodscent == 0 || stack.book != passives.bloodscent || stack.until <= now {
 				run.blood[i] = wolfBloodStack{}
 			} else if mob, ok := rt.Monsters.Get(key.division, stack.target); !ok || mob.CurrentHP == 0 {
 				run.blood[i] = wolfBloodStack{}
@@ -242,7 +239,7 @@ func (rt *Runtime) advanceWolfKitSession(key petOwnerKey, state *petSession, now
 	}
 	run.howlUntil, run.howlPercent = 0, 0
 	frames := rt.wolfHowlFrames(key.division, howl)
-	if eligible {
+	if step, ok := rt.wolfCompanion(key.division, state.character, key.gid, now); ok {
 		frames = append(frames, wire.ActionSpeedFrame(key.gid, petActionDuration(cosParameter(step.ref, step.pet, rt.cosAbnormal(key.division, key.name, key.gid), actionSpeedParameter), rt.petAttackSpeed(step))))
 	}
 	// The simulation route includes the recipient itself and its own viewers.
