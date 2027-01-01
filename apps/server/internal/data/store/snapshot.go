@@ -34,8 +34,8 @@ import (
 SnapshotTo
 
 Writes the committed authority to path through a separate connection,
-replacing any earlier copy only once the new one is complete (VACUUM INTO
-a sibling, then rename), or takes the boot's spare copy when that one
+replacing any earlier copy only once the new one is complete (a copy
+beside it, then rename), or takes the boot's spare copy when that one
 already holds everything asked for (linkBootSpare). Safe to call from any goroutine but
 never from inside a door. The end of ctx stops the wait for the boot
 reads and the copy, and leaves the earlier copy in place.
@@ -62,14 +62,12 @@ func (s *Store) SnapshotTo(ctx context.Context, path string) error {
 		return fmt.Errorf("snapshot: %w", err)
 	}
 	defer db.Close()
-	// The connection runs VACUUM INTO alone, which reads the source and
-	// writes only the target (query_only would refuse that target write).
 	partial := path + ".partial"
 	if err := os.Remove(partial); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	defer checkpoints.noteOwnRead("the economy snapshot")()
-	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", partial); err != nil {
+	if err := copyDatabase(ctx, db, partial, servingCopyPause); err != nil {
 		_ = os.Remove(partial)
 		return fmt.Errorf("snapshot: %w", err)
 	}
