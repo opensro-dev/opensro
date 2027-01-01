@@ -4,15 +4,20 @@
 styria_buffs.go - Styria Clash: the five arena blessings
 
 Port-only, not native (epic #3648, slice 3b). The later client's own
-data carries the five arena buffs as skills 34622-34626
-(SKILL_ARENA_JOB_WAR_*_BUFF), 120 seconds each: damage +30%, damage
-absorb 30%, HP and MP +1000, hit rate +20%, parry +20% (slice 3's
-evidence on #3648). No table the port ships carries those rows and
-the later client's skilldata does not carry them either (scanned:
-only the arena's region names), so the five rows live here as data,
-in the family's order, built on the native buff blocks the effect
-installer already runs (dru, odar, the timed-item hpi/mpi lane, hr,
-er).
+data carries the five arena buffs (SKILL_ARENA_JOB_WAR_*_BUFF), 120
+seconds each: damage +30%, damage absorb 30%, HP and MP +1000, hit rate
++20%, parry +20% (slice 3's evidence on #3648). Its skilldata has no
+rows for them (scanned: only the arena's region names), so the values
+live here, in the family's order, built on the native buff blocks the
+effect installer already runs (dru, odar, the timed-item hpi/mpi lane,
+hr, er).
+
+What the player sees - the icon and the name - comes from the client's
+skill table, so each blessing has a row there
+(scripts/content/styria_blessings_import.py) and is found by its name:
+the build gives the number. The evidence's own numbers, 34622-34626, are
+monsters' attacks in the port's tables, and the buff showed without icon
+or name under them.
 
 PORT CHOICE, recorded because no source carries the grant rule: a
 treasure-box opening earns the opener the side's next blessing in
@@ -34,6 +39,7 @@ package action
 
 import (
 	"fmt"
+	"slices"
 	"sync/atomic"
 
 	"opensro.online/server/internal/game/enterworld"
@@ -41,17 +47,17 @@ import (
 	"opensro.online/server/internal/game/item/wire"
 )
 
-// The blessing family (slice 3's evidence): skill ids in grant order.
 const (
-	styriaBlessingFirstID uint32 = 34622
-	styriaBlessingLastID  uint32 = 34626
-	styriaBlessingMs      int64  = 120 * 1000
+	// The codenames the blessings share, and how long one lasts.
+	styriaBlessingPrefix       = "SKILL_ARENA_JOB_WAR_"
+	styriaBlessingMs     int64 = 120 * 1000
+	// The build layer that gives them their rows, named in a boot refusal.
+	styriaBlessingsLayer = "scripts/content/styria_blessings_import.py (SRO_STYRIA_CLASH)"
 )
 
-// styriaBlessing is one row of the family: its skill identity, the
+// styriaBlessing is one row of the family: its skill's name, the
 // words the match hears, and the native blocks it installs.
 type styriaBlessing struct {
-	id       uint32
 	codename string
 	name     string
 	effect   string
@@ -61,12 +67,12 @@ type styriaBlessing struct {
 // styriaBlessings is the family in grant order: damage, absorption,
 // vitality, accuracy, parry.
 var styriaBlessings = []styriaBlessing{
-	{styriaBlessingFirstID, "SKILL_ARENA_JOB_WAR_DAMAGE_BUFF", "striking", "damage +30%",
+	{styriaBlessingPrefix + "DAMAGE_BUFF", "striking", "damage +30%",
 		func(row *enterworld.SkillRow) {
 			row.BuffModifiers.Dru = true
 			row.BuffModifiers.DruWords = [2]uint32{30, 30}
 		}},
-	{styriaBlessingFirstID + 1, "SKILL_ARENA_JOB_WAR_ABSORB_BUFF", "warding", "damage taken -30%",
+	{styriaBlessingPrefix + "ABSORB_BUFF", "warding", "damage taken -30%",
 		func(row *enterworld.SkillRow) {
 			// odar 0xF: both lanes, basic and skill alike (the
 			// parser's fix-up of an authored both-lanes word).
@@ -75,7 +81,7 @@ var styriaBlessings = []styriaBlessing{
 			row.BuffModifiers.OdarWord = 30
 			row.TimedEffect.IncomingReduction = true
 		}},
-	{styriaBlessingFirstID + 2, "SKILL_ARENA_JOB_WAR_VITALITY_BUFF", "vitality", "HP and MP +1000",
+	{styriaBlessingPrefix + "VITALITY_BUFF", "vitality", "HP and MP +1000",
 		func(row *enterworld.SkillRow) {
 			// hpi/mpi flats install through the timed-item lane
 			// alone (timeditemmodifier.go), so this one row is an
@@ -85,13 +91,13 @@ var styriaBlessings = []styriaBlessing{
 			row.TimedEffect.HP = enterworld.SkillFlatRate{Present: true, Flat: 1000}
 			row.TimedEffect.MP = enterworld.SkillFlatRate{Present: true, Flat: 1000}
 		}},
-	{styriaBlessingFirstID + 3, "SKILL_ARENA_JOB_WAR_ACCURACY_BUFF", "accuracy", "hit rate +20%",
+	{styriaBlessingPrefix + "ACCURACY_BUFF", "accuracy", "hit rate +20%",
 		func(row *enterworld.SkillRow) {
 			row.BuffModifiers.Hr = true
 			row.BuffModifiers.HrRate = 20
 			row.TimedEffect.HitRate = true
 		}},
-	{styriaBlessingFirstID + 4, "SKILL_ARENA_JOB_WAR_PARRY_BUFF", "parrying", "parry +20%",
+	{styriaBlessingPrefix + "PARRY_BUFF", "parrying", "parry +20%",
 		func(row *enterworld.SkillRow) {
 			row.BuffModifiers.Er = true
 			row.BuffModifiers.ErRate = 20
@@ -110,12 +116,12 @@ first, in styriaGrantBlessing). Group = the skill id itself (the
 shipped rows group chain ranks; a blessing has no chain).
 ================
 */
-func styriaBlessingRow(index int) enterworld.SkillRow {
+func styriaBlessingRow(index int, id uint32) enterworld.SkillRow {
 	blessing := styriaBlessings[index]
 	row := enterworld.SkillRow{
-		ID:                     blessing.id,
+		ID:                     id,
 		Codename:               blessing.codename,
-		Group:                  blessing.id,
+		Group:                  id,
 		EffectDurationMs:       uint32(styriaBlessingMs),
 		EffectDurationPresent:  true,
 		VoluntaryCancelBlocked: true,
@@ -127,16 +133,32 @@ func styriaBlessingRow(index int) enterworld.SkillRow {
 
 /*
 ================
-styriaBlessingIndex
+styriaBlessingSkills
 
-The family's index of a skill id, or -1 for any other skill.
+The five's numbers in this build's skill table, in grant order.
 ================
 */
-func styriaBlessingIndex(skillID uint32) int {
-	if skillID < styriaBlessingFirstID || skillID > styriaBlessingLastID {
-		return -1
+func (rt *Runtime) styriaBlessingSkills() ([]uint32, error) {
+	numbers := make([]uint32, 0, len(styriaBlessings))
+	for _, blessing := range styriaBlessings {
+		number, ok := rt.skillIDByCodename(blessing.codename)
+		if !ok {
+			return nil, fmt.Errorf("the skill table has no %s; %s stages it", blessing.codename, styriaBlessingsLayer)
+		}
+		numbers = append(numbers, number)
 	}
-	return int(skillID - styriaBlessingFirstID)
+	return numbers, nil
+}
+
+/*
+================
+styriaBlessingSkill
+
+Whether the skill is one of the five.
+================
+*/
+func (rt *Runtime) styriaBlessingSkill(skillID uint32) bool {
+	return rt.styria != nil && slices.Contains(rt.styria.blessingSkills, skillID)
 }
 
 /*
@@ -151,10 +173,10 @@ install does, so a failure reads as no blessing, never a lost score.
 ================
 */
 func (rt *Runtime) styriaGrantBlessing(division string, character *enterworld.Character, index int, nowMs int64) bool {
-	if rt.effects == nil || character == nil || index < 0 || index >= len(styriaBlessings) {
+	if rt.styria == nil || rt.effects == nil || character == nil || index < 0 || index >= len(styriaBlessings) {
 		return false
 	}
-	row := styriaBlessingRow(index)
+	row := styriaBlessingRow(index, rt.styria.blessingSkills[index])
 	var public []wire.Frame
 	granted := false
 	rt.deps.UpdateDeferred(character, "styria-blessing", func() bool {
@@ -213,7 +235,7 @@ func (rt *Runtime) styriaRetireBlessings(division string, character *enterworld.
 	rt.deps.UpdateDeferred(character, "styria-blessing-retire", func() bool {
 		var tokens []uint32
 		for _, effect := range rt.effects.Snapshot(division, character.Name) {
-			if styriaBlessingIndex(effect.SkillID) >= 0 {
+			if rt.styriaBlessingSkill(effect.SkillID) {
 				tokens = append(tokens, effect.InstanceToken)
 			}
 		}

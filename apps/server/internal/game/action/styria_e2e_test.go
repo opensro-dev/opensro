@@ -270,9 +270,8 @@ func TestStyriaDoneWhenStaysOff(t *testing.T) {
 	hunter := styriaTestCharacter(1, "Hunter", domain.JobHunter)
 	rt, clock := newStyriaRuntime(t, hunter)
 	rt.styria = nil
-	rt.ConfigureStyria("off")
-	if rt.styria != nil {
-		t.Fatal("the engine installed itself while off")
+	if err := rt.ConfigureStyria("off"); err != nil || rt.styria != nil {
+		t.Fatalf("the engine installed itself while off: %v", err)
 	}
 	rt.NpcRoster = simulation.LoadNpcWorldRoster(gamedatatest.TextdataDir(t))
 	if manager, stands := styriaManager(rt); stands {

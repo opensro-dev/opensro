@@ -47,6 +47,7 @@ from content import siege_dungeon_import
 from content import siege_dungeon_kinds_import
 from content import skytemple_import
 from content import socket_stone_items_import
+from content import styria_blessings_import
 from content import styria_import
 from content import styria_items_import
 from content import switch_scroll_import
@@ -95,6 +96,9 @@ LATER_LAYERS = (
 	# the four v1.696 rows the match reward grants, in their own
 	# item shard beside the arena.
 	("styriaItems", styria_items_import.add_styria_items),
+	# The Clash's five blessings: the same switch gives each a skill
+	# row copied from a native scroll, for its icon and name.
+	("styriaBlessings", styria_blessings_import.add_styria_blessings),
 	# The Survival Arena's Colosseum (#3931): the arena's own switch,
 	# the map alone on the same engine path as the Styria Clash.
 	("colosseum", colosseum_import.add_colosseum),
