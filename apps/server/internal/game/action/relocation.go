@@ -29,6 +29,11 @@ import (
 // for rollback. In-place reloads and revives still use writeBackWorld.
 func writeBackTeleport(c *enterworld.Character, state simulation.WorldState) {
 	writeBackWorld(c, state)
+	clearVoyage(c)
+}
+
+func clearVoyage(c *enterworld.Character) {
+	c.World.BoatSource = 0
 	c.World.BoatDock = nil
 	c.World.BoatMooring = nil
 	c.World.BoatCaptain = 0

@@ -902,6 +902,7 @@ world.boatMooring.x
 world.boatMooring.y
 world.boatMooring.z
 world.boatOwned
+world.boatSource
 world.boatVoyage
 world.dungeonFloorIndex
 world.instanceReturn

@@ -32,7 +32,12 @@ func (rt *Runtime) holdSavedBerth(division string, c *enterworld.Character, now 
 // actual land position and ownership. If another captain now holds the
 // saved berth, place a returning helmsman on the adjoining plank.
 func (rt *Runtime) resumeVoyage(division string, c *enterworld.Character) {
-	if c.World == nil || c.World.BoatDock == nil || rt.BoatSurface == nil {
+	if c.World == nil || c.World.BoatDock == nil {
+		return
+	}
+	if rt.BoatSurface == nil {
+		// Entry already selected the land spawn. Only remove the voyage flags.
+		rt.deps.Update(c, "boat-travel", func() bool { clearVoyage(c); return true })
 		return
 	}
 	now := rt.Now().UnixMilli()

@@ -174,6 +174,9 @@ func (rt *Runtime) boardShip(division string, c *enterworld.Character, gid uint3
 	if !rt.mayTransfer(division, c) || rt.liveWorld(simulation.WorldKey(division, c.Name), c, now).Sitting {
 		return portalFailure(0x14)
 	}
+	if refusal := rt.boatAdmission(c, owner.World.BoatSource, passengerFare); refusal != 0 {
+		return portalFailure(refusal)
+	}
 	return rt.transferPassenger(division, c, to, worldSpawnFromMission(from), gid, owner.World.BoatVoyage)
 }
 
@@ -255,41 +258,10 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 		if p := poses[gid]; p.RegionID&0x8000 == 0 && enterworld.CharacterAlive(c) && (c.World.BoatDock == nil || c.World.BoatMooring != nil) {
 			x, z := simulation.InnLocal(p)
 			// Restore a stale terrain-height spawn without cancelling a live walk or moving a ship.
-			if p.Y < 230 && !v.World.MovingAt(now) {
-				if h, ok := simulation.InnFloor(x, z, p.Y); ok {
-					fixed := false
-					rt.Worlds.Update(simulation.WorldKey(division, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
-						if w.Spawn == p && !w.MovingAt(now) {
-							w.Spawn.Y = h
-							w.SpawnSet = true
-							fixed = true
-						}
-					})
-					if fixed {
-						p.Y = h
-						poses[gid] = p
-						correction := sourceCorrectionFrame(c, p)
-						frames := []simulation.Frame{{Opcode: correction.Opcode, Payload: correction.Payload}}
-						out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: frames}, simulation.DivisionFrames{DivisionID: division, SourceGID: gid, ExceptCharacterID: c.ID, Frames: frames})
-					}
-				}
-			}
-			if p.Y >= 225 && p.Y <= 300 {
-				if math.Abs(x) < 80 && math.Abs(z) < 65 {
-					visitors[gid] = c.ID
-					if seat := simulation.DiningSeat(p); seat >= 0 && v.World.Sitting {
-						diners[gid] = patron{gid, c.ID, seat}
-					}
-				}
-				if math.Abs(p.Y-230) < 3 && math.Abs(x) <= 55 && z >= -52 && z <= 32 {
-					rooms[gid] = 0
-					if z < -3 {
-						rooms[gid] = 1
-					}
-					people[gid] = dartPlayer{GID: gid, Name: c.Name, Seated: v.World.Sitting}
-					ids[gid] = c.ID
-				}
-			}
+			p, out = rt.restoreInnFloor(division, now, c, v, p, x, z, out)
+			poses[gid] = p
+			recordInnVisitor(c, gid, p, x, z, v.World.Sitting, visitors, diners, rooms, people, ids)
+
 		}
 		if c.World.BoatDock == nil || c.World.BoatCaptain != 0 {
 			continue
@@ -311,12 +283,13 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 				w.SpawnSet = true
 			})
 		}
-		if slot := simulation.BerthIndex(p); slot >= 0 {
+		slot := simulation.BerthIndex(p)
+		if slot >= 0 && f.reservations[slot].captain == gid && !v.World.MovingAt(now) {
+			f.reservations[slot] = reservation{}
+		}
+		if slot >= 0 {
 			// On arrival the actual hull holds the berth. Do not retain
 			// the approach lease after the captain sails away again.
-			if f.reservations[slot].captain == gid && !v.World.MovingAt(now) {
-				f.reservations[slot] = reservation{}
-			}
 			p.Angle = 8192
 		}
 		x, z := simulation.InnLocal(p)
@@ -361,37 +334,21 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 			owner = gid
 		}
 		ship := ships[owner]
+		ok := true
 		if gid != owner {
-			if ship == nil || f.captains[owner].World.BoatVoyage != c.World.BoatVoyage {
-				if _, ok := f.missing[gid]; !ok {
-					f.missing[gid] = now
-				}
-				if now-f.missing[gid] >= 5000 {
-					// Recovery is server initiated and cannot strand a passenger far from home.
-					result := rt.transferPassenger(division, c, missionSpawnFromWorld(c.World.BoatDock, simulation.Spawn{}), nil, 0, 0)
-					out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: simFrames(result.Frames)}, simulation.DivisionFrames{DivisionID: division, SourceGID: gid, ExceptCharacterID: c.ID, Frames: simFrames(result.Broadcast)})
-					delete(f.missing, gid)
-				}
-				continue
-			}
-			delete(f.missing, gid)
-			rt.Worlds.Update(simulation.WorldKey(division, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
-				w.Spawn = ship.Pose
-				w.SpawnSet = true
-				w.MoveSegment = nil
-			})
+			out, ok = rt.followCaptain(division, now, f, c, gid, owner, ship, out)
 		}
-		if ship == nil {
+		if !ok || ship == nil {
 			continue
 		}
 		poses[gid] = ship.Pose
-		step, ok := f.steps[gid]
-		if !ok || step.voyage != c.World.BoatVoyage {
+		step, exists := f.steps[gid]
+		reset := !exists || step.voyage != c.World.BoatVoyage
+		if reset && owner == gid {
 			step = deckStep{GID: gid, Z: -141}
-			if owner != gid {
-				step.X = 20
-				step.Z = -48
-			}
+		}
+		if reset && owner != gid {
+			step = deckStep{GID: gid, X: 20, Z: -48}
 		}
 		if now-step.at > 500 {
 			step.Walking = false
@@ -416,9 +373,7 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 			continue
 		}
 		if rt.deps.Update(c, "boat-travel", func() bool {
-			c.World.BoatDock = nil
-			c.World.BoatMooring = nil
-			c.World.BoatVoyage = 0
+			clearVoyage(c)
 			return true
 		}) {
 			delete(f.emptySince, id)
@@ -436,46 +391,7 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 	}
 	f.traffic.Store(&active)
 	// Tavern updates still run in an empty harbour. Skip all ship interest work.
-	if len(ships) > 0 || len(f.viewers) > 0 {
-		owners := make([]uint32, 0, len(ships))
-		for id, s := range ships {
-			owners = append(owners, id)
-			sort.Slice(s.Crew, func(i, j int) bool { return s.Crew[i].GID < s.Crew[j].GID })
-		}
-		sort.Slice(owners, func(i, j int) bool { return owners[i] < owners[j] })
-		viewers := make(map[int64]fleetView)
-		for gid, c := range online {
-			nearby := []visibleBoat{}
-			for _, owner := range owners {
-				ship := ships[owner]
-				if simulation.WorldDistance2D(poses[gid], ship.Pose) > shipSight {
-					continue
-				}
-				row := *ship
-				row.Board = c.World.BoatDock == nil && canBoard(poses[gid], ship.Pose, f.captains[owner])
-				if parked(ship.Pose) && c.World.BoatDock == nil {
-					row.Board = true
-				}
-				if owner == gid && c.World.BoatMooring != nil {
-					row.Board = parked(ship.Pose)
-				}
-				nearby = append(nearby, row)
-			}
-			prev, seen := f.viewers[c.ID]
-			if len(nearby) == 0 && !seen {
-				continue
-			}
-			cur := fleetView{session: sessions[c.ID], ships: nearby}
-			if len(nearby) > 0 {
-				viewers[c.ID] = cur
-			}
-			if seen && prev.same(cur) {
-				continue
-			}
-			out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: []simulation.Frame{{Opcode: fleetOpcode, Payload: fleetPacket(nearby)}}})
-		}
-		f.viewers = viewers
-	}
+	out = f.publishFleet(division, ships, online, poses, sessions, out)
 	out = append(out, f.voice.flush(division, now, diners)...)
 	out = append(out, f.service.publish(division, now, visitors, diners)...)
 	out = append(out, f.hall.publish(division, now, rooms, people, ids)...)
@@ -538,15 +454,15 @@ func (rt *Runtime) crossPlank(division string, c *enterworld.Character, target u
 			return
 		}
 		dest.Angle = 8192
+		if target == gid && mooring == nil {
+			return
+		}
+		if target != gid && (dock != nil || rt.boatAdmission(c, owner.World.BoatSource, passengerFare) != 0) {
+			return
+		}
 		if target == gid {
-			if mooring == nil {
-				return
-			}
 			mooring = nil
 		} else {
-			if dock != nil {
-				return
-			}
 			captain = target
 			voyage = owner.World.BoatVoyage
 			dock = worldSpawnFromMission(landing)
@@ -579,6 +495,9 @@ func (rt *Runtime) moveBetweenDeckAndShore(division string, c *enterworld.Charac
 			w.SetGoalOwner(simulation.NavOwner{})
 		})
 		writeBackWorld(c, state)
+		if dock == nil || captain != 0 {
+			c.World.BoatSource = 0
+		}
 		c.World.BoatDock = dock
 		c.World.BoatMooring = mooring
 		c.World.BoatCaptain = captain
@@ -586,4 +505,123 @@ func (rt *Runtime) moveBetweenDeckAndShore(division string, c *enterworld.Charac
 		c.World.MoveSegment = nil
 		return true
 	})
+}
+
+func (rt *Runtime) restoreInnFloor(division string, now int64, c *enterworld.Character, v simulation.SessionView, p simulation.Spawn, x, z float64, out []simulation.DivisionFrames) (simulation.Spawn, []simulation.DivisionFrames) {
+	if p.Y >= 230 || v.World.MovingAt(now) {
+		return p, out
+	}
+	h, ok := simulation.InnFloor(x, z, p.Y)
+	if !ok {
+		return p, out
+	}
+	fixed := false
+	rt.Worlds.Update(simulation.WorldKey(division, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
+		if w.Spawn == p && !w.MovingAt(now) {
+			w.Spawn.Y = h
+			w.SpawnSet = true
+			fixed = true
+		}
+	})
+	if fixed {
+		p.Y = h
+		gid := enterworld.ObjectIDForCharacter(c)
+		correction := sourceCorrectionFrame(c, p)
+		frames := []simulation.Frame{{Opcode: correction.Opcode, Payload: correction.Payload}}
+		out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: frames}, simulation.DivisionFrames{DivisionID: division, SourceGID: gid, ExceptCharacterID: c.ID, Frames: frames})
+	}
+	return p, out
+}
+
+func recordInnVisitor(c *enterworld.Character, gid uint32, p simulation.Spawn, x, z float64, sitting bool, visitors map[uint32]int64, diners map[uint32]patron, rooms map[uint32]int, people map[uint32]dartPlayer, ids map[uint32]int64) {
+	if p.Y < 225 || p.Y > 300 {
+		return
+	}
+	if math.Abs(x) < 80 && math.Abs(z) < 65 {
+		visitors[gid] = c.ID
+		if seat := simulation.DiningSeat(p); seat >= 0 && sitting {
+			diners[gid] = patron{gid, c.ID, seat}
+		}
+	}
+	if math.Abs(p.Y-230) < 3 && math.Abs(x) <= 55 && z >= -52 && z <= 32 {
+		rooms[gid] = 0
+		if z < -3 {
+			rooms[gid] = 1
+		}
+		people[gid] = dartPlayer{GID: gid, Name: c.Name, Seated: sitting}
+		ids[gid] = c.ID
+	}
+}
+
+func (rt *Runtime) followCaptain(division string, now int64, f *boatFleet, c *enterworld.Character, gid, owner uint32, ship *visibleBoat, out []simulation.DivisionFrames) ([]simulation.DivisionFrames, bool) {
+
+	if ship == nil || f.captains[owner].World.BoatVoyage != c.World.BoatVoyage {
+		if _, ok := f.missing[gid]; !ok {
+			f.missing[gid] = now
+		}
+		if now-f.missing[gid] >= 5000 {
+			// Recovery is server initiated and cannot strand a passenger far from home.
+			result := rt.transferPassenger(division, c, missionSpawnFromWorld(c.World.BoatDock, simulation.Spawn{}), nil, 0, 0)
+			out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: simFrames(result.Frames)}, simulation.DivisionFrames{DivisionID: division, SourceGID: gid, ExceptCharacterID: c.ID, Frames: simFrames(result.Broadcast)})
+			delete(f.missing, gid)
+		}
+		return out, false
+	}
+	delete(f.missing, gid)
+	rt.Worlds.Update(simulation.WorldKey(division, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
+		w.Spawn = ship.Pose
+		w.SpawnSet = true
+		w.MoveSegment = nil
+	})
+	return out, true
+}
+
+func (f *boatFleet) publishFleet(division string, ships map[uint32]*visibleBoat, online map[uint32]*enterworld.Character, poses map[uint32]simulation.Spawn, sessions map[int64]string, out []simulation.DivisionFrames) []simulation.DivisionFrames {
+	if len(ships) == 0 && len(f.viewers) == 0 {
+		return out
+	}
+	owners := make([]uint32, 0, len(ships))
+	for id, s := range ships {
+		owners = append(owners, id)
+		sort.Slice(s.Crew, func(i, j int) bool { return s.Crew[i].GID < s.Crew[j].GID })
+	}
+	sort.Slice(owners, func(i, j int) bool { return owners[i] < owners[j] })
+	viewers := make(map[int64]fleetView)
+	for gid, c := range online {
+		nearby := f.nearbyShips(gid, c, poses[gid], owners, ships)
+		prev, seen := f.viewers[c.ID]
+		if len(nearby) == 0 && !seen {
+			continue
+		}
+		cur := fleetView{session: sessions[c.ID], ships: nearby}
+		if len(nearby) > 0 {
+			viewers[c.ID] = cur
+		}
+		if seen && prev.same(cur) {
+			continue
+		}
+		out = append(out, simulation.DivisionFrames{DivisionID: division, OnlyCharacterID: c.ID, Frames: []simulation.Frame{{Opcode: fleetOpcode, Payload: fleetPacket(nearby)}}})
+	}
+	f.viewers = viewers
+	return out
+}
+
+func (f *boatFleet) nearbyShips(gid uint32, c *enterworld.Character, pose simulation.Spawn, owners []uint32, ships map[uint32]*visibleBoat) []visibleBoat {
+	nearby := []visibleBoat{}
+	for _, owner := range owners {
+		ship := ships[owner]
+		if simulation.WorldDistance2D(pose, ship.Pose) > shipSight {
+			continue
+		}
+		row := *ship
+		row.Board = c.World.BoatDock == nil && canBoard(pose, ship.Pose, f.captains[owner])
+		if parked(ship.Pose) && c.World.BoatDock == nil {
+			row.Board = true
+		}
+		if owner == gid && c.World.BoatMooring != nil {
+			row.Board = parked(ship.Pose)
+		}
+		nearby = append(nearby, row)
+	}
+	return nearby
 }

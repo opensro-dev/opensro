@@ -43,10 +43,11 @@ func (rt *Runtime) PrepareBoatLaunches() {
 			continue
 		}
 		source := rt.portals.destinations[rt.portals.sources[npc.RefObjID]]
-		if !source.building && strings.Contains(source.code, "_FERRY") {
-			if p, ok := rt.boatLaunch(npc.Spawn); ok {
-				rt.boatLaunches[npc.ObjectID] = p
-			}
+		if source.building || !strings.Contains(source.code, "_FERRY") {
+			continue
+		}
+		if p, ok := rt.boatLaunch(npc.Spawn); ok {
+			rt.boatLaunches[npc.ObjectID] = p
 		}
 	}
 }
@@ -139,42 +140,8 @@ func (rt *Runtime) boatTravel(division string, c *enterworld.Character, gid uint
 		if c.World.BoatDock != nil || aboard || !npc.AuthoredSpawn || !simulation.CompleteWorldSpawn(c.World.Spawn) {
 			return portalFailure(2)
 		}
-		// The harbourmaster shares the ferryman model, never his ownership sale.
 		if npc.ObjectID == harbourmaster {
-			if npc.Codename != "NPC_TAVERN_LIN" || c.World.BoatDock != nil || !enterworld.CharacterAlive(c) ||
-				simulation.WorldDistance2D(live, npc.Spawn) > 75 || math.Abs(live.Y-npc.Spawn.Y) > 5 {
-				return portalFailure(4)
-			}
-			f := rt.fleet(division)
-			id := enterworld.ObjectIDForCharacter(c)
-			now := rt.Now().UnixMilli()
-			taken := rt.occupiedBerths(division, f, id, now)
-			for index := range simulation.Berths {
-				if taken[index] {
-					continue
-				}
-				p := simulation.MarinaPoint(index, false)
-				h, ok := rt.BoatSurface(p)
-				if !ok || math.Abs(h-p.Y) >= 2 || !rt.ClearBerthLane(division, id, p, p) {
-					continue
-				}
-				travel.destination = p
-				travel.boatDock = worldSpawnFromMission(live)
-				travel.boatVoyage = now
-				travel.settled = func() {
-					// Protect same-tick hires and the short scene re-entry gap.
-					if f.captains == nil {
-						f.captains = make(map[uint32]*enterworld.Character)
-					}
-					f.captains[id] = c
-					f.reservations[index] = reservation{captain: id, voyage: now, until: now + 30000, launch: true}
-				}
-				return rt.commitBoat(travel, boatFare, 0)
-			}
-			if len(f.emptySince) > 0 && goldOf(c) >= boatFare {
-				f.demandUntil = now + 1000
-			}
-			return portalFailure(4)
+			return rt.hireAtInn(travel, live, npc)
 		}
 		destination, ok := rt.boatLaunches[npc.ObjectID]
 		if !ok {
@@ -184,15 +151,10 @@ func (rt *Runtime) boatTravel(division string, c *enterworld.Character, gid uint
 		travel.boatDock = worldSpawnFromMission(live)
 		travel.boatVoyage = rt.Now().UnixMilli()
 		fee = boatFare
-		// Both banks of the two Yellow River crossings sell the same ship.
-		// The other routes still charge a per-trip hire.
-		switch npc.RefObjID {
-		case 2011, 2119, 2056, 2120:
-			if c.World.BoatOwned {
-				fee = ownerFare
-			} else {
-				travel.buyBoat = true
-			}
+		sale := sellsBoat(npc.RefObjID)
+		travel.buyBoat = sale && !c.World.BoatOwned
+		if sale && c.World.BoatOwned {
+			fee = ownerFare
 		}
 	}
 	sourceID := uint32(0)
@@ -202,34 +164,89 @@ func (rt *Runtime) boatTravel(division string, c *enterworld.Character, gid uint
 	return rt.commitBoat(travel, fee, sourceID)
 }
 
+// Lin rents at an available slip and never sells permanent ownership.
+func (rt *Runtime) hireAtInn(travel gateTravel, live simulation.Spawn, npc *simulation.NpcDef) OpResult {
+	division, c := travel.division, travel.character
+	if npc.Codename != "NPC_TAVERN_LIN" || c.World.BoatDock != nil || !enterworld.CharacterAlive(c) ||
+		simulation.WorldDistance2D(live, npc.Spawn) > 75 || math.Abs(live.Y-npc.Spawn.Y) > 5 {
+		return portalFailure(4)
+	}
+	f := rt.fleet(division)
+	id := enterworld.ObjectIDForCharacter(c)
+	now := rt.Now().UnixMilli()
+	taken := rt.occupiedBerths(division, f, id, now)
+	for index := range simulation.Berths {
+		if taken[index] {
+			continue
+		}
+		p := simulation.MarinaPoint(index, false)
+		h, ok := rt.BoatSurface(p)
+		if !ok || math.Abs(h-p.Y) >= 2 || !rt.ClearBerthLane(division, id, p, p) {
+			continue
+		}
+		travel.destination = p
+		travel.boatDock = worldSpawnFromMission(live)
+		travel.boatVoyage = now
+		travel.settled = func() {
+			// Protect same-tick hires and the short scene re-entry gap.
+			if f.captains == nil {
+				f.captains = make(map[uint32]*enterworld.Character)
+			}
+			f.captains[id] = c
+			f.reservations[index] = reservation{captain: id, voyage: now, until: now + 30000, launch: true}
+		}
+		return rt.commitBoat(travel, boatFare, 0)
+	}
+	if len(f.emptySince) > 0 && goldOf(c) >= boatFare {
+		f.demandUntil = now + 1000
+	}
+	return portalFailure(4)
+
+}
+
+// A steerable ship has no fixed destination. Apply every outbound
+// restriction at the original gate to the captain and each new passenger.
+func (rt *Runtime) boatAdmission(c *enterworld.Character, sourceID uint32, fee int64) byte {
+	if sourceID == 0 {
+		return portalAdmission(c, portalDestination{}, portalLink{fee: fee}, portalTraveller{})
+	}
+	if rt.portals == nil {
+		return 2
+	}
+	source, ok := rt.portals.destinations[sourceID]
+	if !ok {
+		return 2
+	}
+	found := false
+	for key, link := range rt.portals.links {
+		if key[0] != sourceID {
+			continue
+		}
+		found = true
+		link.fee = fee
+		if failure := portalAdmission(c, source, link, portalTraveller{}); failure != 0 {
+			return failure
+		}
+	}
+	if !found {
+		return 2
+	}
+	return 0
+}
+
 func (rt *Runtime) commitBoat(travel gateTravel, fee int64, sourceID uint32) OpResult {
 	division, c := travel.division, travel.character
+	travel.boatSource = sourceID
 	return rt.commitGateTravel(travel, func() (int64, OpResult, bool) {
 		if !rt.mayTransfer(division, c) {
 			return 0, portalFailure(0x14), false
 		}
-		if sourceID != 0 {
-			// A steerable ship has no fixed destination. Apply every outbound
-			// restriction so a second route cannot bypass the first one's gate.
-			found := false
-			source := rt.portals.destinations[sourceID]
-			for key, link := range rt.portals.links {
-				if key[0] != sourceID {
-					continue
-				}
-				found = true
-				link.fee = fee
-				if failure := portalAdmission(c, source, link, portalTraveller{}); failure != 0 {
-					return 0, portalFailure(failure), false
-				}
-			}
-			if !found {
-				return 0, portalFailure(2), false
-			}
-		}
-		if refusal := portalAdmission(c, portalDestination{}, portalLink{fee: fee}, portalTraveller{}); refusal != 0 {
+		if refusal := rt.boatAdmission(c, sourceID, fee); refusal != 0 {
 			return 0, portalFailure(refusal), false
 		}
 		return fee, OpResult{}, true
 	})
 }
+
+// Both banks of the two Yellow River crossings sell the same ship.
+func sellsBoat(ref uint32) bool { return ref == 2011 || ref == 2119 || ref == 2056 || ref == 2120 }

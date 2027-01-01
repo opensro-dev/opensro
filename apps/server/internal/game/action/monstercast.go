@@ -149,7 +149,7 @@ func (rt *Runtime) advanceMonsterCastInDivision(p pendingMonsterCast, now int64)
 	targetFound := target != nil && target.ID == p.characterID
 	if targetFound {
 		rt.deps.Read(p.division, func() {
-			targetAlive = !target.DeletePending && enterworld.CharacterAlive(target)
+			targetAlive = !target.DeletePending && !aboardShip(target) && enterworld.CharacterAlive(target)
 			targetWorld = domain.CharacterWorldInstance(target)
 			if p.cosTarget {
 				pet := target.CompanionByGID(p.target)

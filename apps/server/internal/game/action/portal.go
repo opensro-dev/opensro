@@ -525,6 +525,7 @@ do once the move has committed and can no longer roll back.
 type gateTravel struct {
 	buyBoat     bool
 	boatCaptain uint32
+	boatSource  uint32
 	boatVoyage  int64
 	boatMooring *enterworld.WorldSpawn
 	boatDock    *enterworld.WorldSpawn
@@ -585,6 +586,7 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 		c.World.BoatMooring = travel.boatMooring
 		c.World.BoatDock = travel.boatDock
 		c.World.BoatCaptain = travel.boatCaptain
+		c.World.BoatSource = travel.boatSource
 		c.World.BoatVoyage = travel.boatVoyage
 		rt.notePlacement(c, "gate-travel")
 		c.World.MoveSegment = nil

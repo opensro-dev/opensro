@@ -157,6 +157,7 @@ movement lane, the snapshot only echoes it).
 type CharacterWorld struct {
 	BoatOwned   bool        `json:"boatOwned,omitempty"`
 	BoatCaptain uint32      `json:"boatCaptain,omitempty"`
+	BoatSource  uint32      `json:"boatSource,omitempty"`
 	BoatVoyage  int64       `json:"boatVoyage,omitempty"`
 	BoatDock    *WorldSpawn `json:"boatDock,omitempty"`
 	BoatMooring *WorldSpawn `json:"boatMooring,omitempty"`

@@ -69,7 +69,7 @@ func TestBoatFerryTransaction(t *testing.T) {
 	}
 	back := wire.NewWriter(9).U32(enterworld.ObjectIDForCharacter(c)).U8(2).U32(returnBoat).Payload()
 	rt.HandlePortal(testDivision, c, back)
-	if *c.Gold != 500 || c.World.BoatDock != nil || missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}) != dock {
+	if *c.Gold != 500 || c.World.BoatDock != nil || c.World.BoatSource != 0 || missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}) != dock {
 		t.Fatal("did not return to dock")
 	}
 	for _, ref := range []uint32{2119, 2056, 2120, 2011} {
@@ -78,7 +78,7 @@ func TestBoatFerryTransaction(t *testing.T) {
 		rt.Selected.Set(testDivision, c.Name, 2001)
 		c.Gold = testInt64(ownerFare)
 		rt.HandlePortal(testDivision, c, hire)
-		if c.World.BoatDock == nil || *c.Gold != 0 || !c.World.BoatOwned {
+		if c.World.BoatDock == nil || c.World.BoatSource != 3 || *c.Gold != 0 || !c.World.BoatOwned {
 			t.Fatalf("owner launch failed at %d", ref)
 		}
 		rt.HandlePortal(testDivision, c, back)
@@ -214,4 +214,59 @@ func TestBoatVoyageEndsOnTownArrival(t *testing.T) {
 		rt.HandleLocalRebirth(testDivision, c, []byte{1})
 		check(t, c)
 	})
+}
+
+func TestBoatDisabledAdmissionClearsCombatGuard(t *testing.T) {
+	rt, _, c, mob := newCombatTestRuntime(t, 100000)
+	c.World.BoatDock = c.World.Spawn
+	c.World.BoatOwned = true
+	c.World.BoatCaptain = 123
+	c.World.BoatVoyage = 10
+	gid := enterworld.ObjectIDForCharacter(c)
+	skills := rt.deps.SkillData().(staticSkillSource)
+	attack := skills[2]
+	attack.Attack.Min, attack.Attack.Max, attack.Attack.Percent = 60, 60, 100
+	skills[2] = attack
+	mob.Ref.DefaultSkillIDs[0] = 2
+	if rt.MonsterBasicAttack(testDivision, mob, gid, 2, rt.Now().UnixMilli()).Accepted {
+		t.Fatal("monster hit passenger")
+	}
+	rt.BoatSurface = nil
+	rt.resumeVoyage(testDivision, c)
+	if c.World.BoatDock != nil || c.World.BoatCaptain != 0 || c.World.BoatVoyage != 0 || !c.World.BoatOwned {
+		t.Fatal("disabled login retained voyage or removed ownership")
+	}
+	if !rt.MonsterBasicAttack(testDivision, mob, gid, 2, rt.Now().UnixMilli()).Accepted {
+		t.Fatal("disabled ferry protected land target")
+	}
+}
+
+func TestBoatPassengerRouteConditions(t *testing.T) {
+	captain, rider := rebirthTestCharacter(20, 100), rebirthTestCharacter(20, 100)
+	captain.Name, captain.ID = "Owner", 1
+	rider.Name, rider.ID = "Traveller", 2
+	rider.Gold = testInt64(500)
+	rt, clock := newTestRuntime(rider, testItems())
+	rt.BoatSurface = func(simulation.Spawn) (float64, bool) { return 50, true }
+	captain.World.BoatDock = captain.World.Spawn
+	captain.World.BoatSource = 3
+	captain.World.BoatVoyage = clock.NowMs()
+	captain.World.Spawn = worldSpawnFromMission(gullBerth)
+	rider.World.Spawn = worldSpawnFromMission(gullPlank)
+	owner := enterworld.ObjectIDForCharacter(captain)
+	f := rt.fleet(testDivision)
+	f.captains = map[uint32]*enterworld.Character{owner: captain}
+	f.updated = clock.NowMs()
+	route := [2]uint32{3, 4}
+	rt.portals = &portalCatalog{destinations: map[uint32]portalDestination{3: {code: "GATE_NPC_CH_FERRY"}}, links: map[[2]uint32]portalLink{route: {conditions: []portalCondition{{kind: 1, minimum: 999, maximum: 1000}}}}}
+	rt.boardShip(testDivision, rider, owner)
+	rt.crossPlank(testDivision, rider, owner)
+	if aboardShip(rider) || *rider.Gold != 500 {
+		t.Fatal("bypassed route condition")
+	}
+	rt.portals.links[route] = portalLink{}
+	rt.crossPlank(testDivision, rider, owner)
+	if !aboardShip(rider) || *rider.Gold != 400 {
+		t.Fatal("eligible passenger did not board at the passenger fare")
+	}
 }
