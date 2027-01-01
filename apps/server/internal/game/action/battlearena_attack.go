@@ -187,6 +187,10 @@ func (rt *Runtime) companionMonsterRefusal(division string, owner *enterworld.Ch
 			return code
 		}
 	}
+	// No companion strikes a fortress structure (structure_attack.go).
+	if target.Ref.Structure {
+		return structureRefusedCompanion
+	}
 	return rt.monsterTargetRefusal(division, owner, target, now)
 }
 
