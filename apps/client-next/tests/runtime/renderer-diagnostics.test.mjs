@@ -24,7 +24,7 @@ const built = await build( {
 		setup( b ) {
 			b.onLoad( { filter: /renderer[\\/]device[\\/]device\.ts$/ }, () => ({
 				contents:
-					"export const createDevice=(enabled,...rest)=>globalThis.__diagnosticDevice(enabled,rest.at(-1));",
+					"export const createDevice=(enabled,...rest)=>globalThis.__diagnosticDevice(enabled,rest[4]);",
 				loader: "ts"
 			}) );
 		}
