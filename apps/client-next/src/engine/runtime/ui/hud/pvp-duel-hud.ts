@@ -38,6 +38,7 @@ import {
 	PVP_LIVE_PREVIOUS_ID,
 	PVP_LIVE_ROW_ID,
 	PVP_PILL_LEAVE_ID,
+	PVP_READY_ID,
 	PVP_SURRENDER_CONFIRM_MS,
 	PVP_SURRENDER_ID,
 	PVP_UNWATCH_ID,
@@ -252,6 +253,7 @@ One of the duel's controls by id: the command to send, or null.
 			}
 			if ( id === PVP_UNWATCH_ID ) return { kind: "pvp-duel-unwatch" };
 			if ( id === PVP_SURRENDER_ID ) return surrenderPress( now );
+			if ( id === PVP_READY_ID ) return { kind: "pvp-duel-ready" };
 			return null;
 		},
 		/*

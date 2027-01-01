@@ -5,15 +5,17 @@ pvpduel_match.go - the ranked duel's matches: trip out, rounds, verdict
 
 Port-only, custom (SRO_PVP_QUEUE, pvpduel.go). A found pair is moved to
 a free field spot and healed. A 30 s protected warmup, held until both
-sides' scenes have loaded there (at most 60 s), opens every round. A
+sides' scenes have loaded there (at most 60 s) and shorter once every
+fighter is ready (pvpduel_ready.go), opens every round. A
 round ends when one side has nobody standing; the fallen lie through a
 5 s protected pause, then everyone stands up full, rid of the last
 round's abnormal states (a poison or a wandering monster in the pause
 decides nothing) and inside the fight for the next warmup: one who fell
 or walked past the radius goes back to their own mark, so a death out
 there costs the round, never the match (the leash would otherwise
-forfeit them as they stand up); both sides down at once, or a 120 s
-round whose sides hold the same share of health, replays it. The duel
+forfeit them as they stand up); both sides down at once
+replays it. A 120 s round goes to the healthier side, or between two of
+nearly the same health to the one that dealt more damage. The duel
 revives its own fallen in place at any level, and the client shows them
 no rebirth box (owner, 2026-12-12).
 First to three round wins takes the match; after nine rounds the side
@@ -330,8 +332,7 @@ func (rt *Runtime) pvpDuelAnnounce(match *pvpDuelMatch, nowMs int64) {
 pvpDuelRoundWinner
 
 The side that won the round now, or -1 while it runs; replay reports
-a round to fight again (both sides down, or a timeout with equal
-health). The caller holds the division lock.
+a round to fight again (both sides down, or a timeout nobody led). The caller holds the division lock.
 ================
 */
 func (rt *Runtime) pvpDuelRoundWinner(match *pvpDuelMatch, nowMs int64) (winner int, replay bool) {
@@ -346,12 +347,41 @@ func (rt *Runtime) pvpDuelRoundWinner(match *pvpDuelMatch, nowMs int64) (winner 
 		return 0, false
 	case nowMs < match.phaseEndMs:
 		return -1, false
-	case share[0] == share[1]:
-		return -1, true
-	case share[0] > share[1]:
-		return 0, false
 	}
-	return 1, false
+	rt.pvpDuel.mu.Lock()
+	damage := match.roundDamage
+	rt.pvpDuel.mu.Unlock()
+	winner = pvpDuelTimeoutWinner(share, damage, match.mode)
+	return winner, winner < 0
+}
+
+/*
+================
+pvpDuelTimeoutWinner
+
+The side a timed-out round goes to, or -1 to replay it. The healthier
+side wins, unless both stand within pvpDuelCloseHealth of each other:
+then the side that dealt more damage does, so that running from a fight
+is no way to win it by a sliver. Each share is the sum over the side's
+fighters, so the margin grows with the team.
+================
+*/
+func pvpDuelTimeoutWinner(share [pvpDuelSides]uint16, damage [pvpDuelSides]uint32, mode int) int {
+	gap := int(share[0]) - int(share[1])
+	margin := pvpDuelCloseHealth * pvpDuelModes[mode]
+	if gap >= -margin && gap <= margin && damage[0] != damage[1] {
+		gap = 1
+		if damage[1] > damage[0] {
+			gap = -1
+		}
+	}
+	switch {
+	case gap > 0:
+		return 0
+	case gap < 0:
+		return 1
+	}
+	return -1
 }
 
 // Use the very same per-fighter integer shares for the clock and its verdict.

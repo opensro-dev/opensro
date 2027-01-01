@@ -29,6 +29,7 @@ pvpduel.go, frozen by its pvpduel_test.go), little-endian, kind first:
 	         u8 phase, u8 round, u8 firstWins, u8 secondWins, u8 count,
 	         count x fighter)
 	watch:   9, u32 matchID (0: not watching)
+	ready:   10, u8 mine, u8 ready, u8 fighters
 
 The spectators' asks (matches 5, watch 6, unwatch 7) go out only from
 the queue window's list, so a shard older than them never sees one.
@@ -52,6 +53,7 @@ import type {
 	PvpDuelMode,
 	PvpDuelPhase,
 	PvpDuelQueue,
+	PvpDuelReadyCount,
 	PvpDuelResult,
 	PvpDuelStanding
 } from "@/engine/contracts/pvp-duel";
@@ -69,10 +71,14 @@ export const PVP_DUEL_WATCH = 6;
 export const PVP_DUEL_UNWATCH = 7;
 // A fighter gives the match up; a shard older than it ignores the ask.
 export const PVP_DUEL_SURRENDER = 8;
+// A fighter is ready for the round.
+export const PVP_DUEL_READY = 9;
 // The status ask's flag for the lobby word (event 7). The shard sends
 // the lobby only to askers that set it: a tab older than the lobby
 // refuses the unknown event kind, which ends its session.
 export const PVP_DUEL_STATUS_LOBBY = 1;
+// Its flag for the ready count (event 10), sent to those alone likewise.
+export const PVP_DUEL_STATUS_READY = 2;
 
 // The event kinds.
 const EVENT_STATUS = 1;
@@ -84,6 +90,7 @@ const EVENT_BOARD = 6;
 const EVENT_LOBBY = 7;
 const EVENT_MATCHES = 8;
 const EVENT_WATCH = 9;
+const EVENT_READY = 10;
 
 // Byte sizes of the fixed parts.
 const STATUS_BYTES = 10 + 2 * 14;
@@ -97,6 +104,7 @@ const MATCHES_HEADER_BYTES = 6;
 // A live row's fixed head: id, mode, phase, round, both wins, count.
 const LIVE_HEAD_BYTES = 10;
 const WATCH_BYTES = 5;
+const READY_BYTES = 4;
 // A row's bytes after its name: level, rating, wins, losses.
 const ROW_TAIL_BYTES = 12;
 
@@ -313,13 +321,15 @@ function decodeBoard( p: Uint8Array, v: DataView ): PvpDuelBoard {
 pvpDuelRequest
 
 One 0x7FE1 body: a command and its arguments. A status ask always
-asks for the lobby as well (PVP_DUEL_STATUS_LOBBY).
+asks for the lobby and the ready count as well.
 ================
 */
 export function pvpDuelRequest( command: number, mode = 0, page = 0 ): Uint8Array {
 	if ( command === PVP_DUEL_JOIN ) return new Uint8Array( [ command, mode ] );
 	if ( command === PVP_DUEL_BOARD ) return new Uint8Array( [ command, mode, page & 0xff, page >> 8 & 0xff ] );
-	if ( command === PVP_DUEL_STATUS ) return new Uint8Array( [ command, PVP_DUEL_STATUS_LOBBY ] );
+	if ( command === PVP_DUEL_STATUS ) {
+		return new Uint8Array( [ command, PVP_DUEL_STATUS_LOBBY | PVP_DUEL_STATUS_READY ] );
+	}
 	if ( command === PVP_DUEL_MATCHES ) return new Uint8Array( [ command, page & 0xff, page >> 8 & 0xff ] );
 	return new Uint8Array( [ command ] );
 }
@@ -356,7 +366,8 @@ export type PvpDuelCommand = Extract<
 			| "pvp-duel-matches"
 			| "pvp-duel-watch"
 			| "pvp-duel-unwatch"
-			| "pvp-duel-surrender";
+			| "pvp-duel-surrender"
+			| "pvp-duel-ready";
 	}
 >;
 
@@ -375,6 +386,7 @@ export function pvpDuelCommandBody( command: PvpDuelCommand ): Uint8Array {
 	if ( command.kind === "pvp-duel-watch" ) return pvpDuelWatchRequest( command.id );
 	if ( command.kind === "pvp-duel-unwatch" ) return pvpDuelRequest( PVP_DUEL_UNWATCH );
 	if ( command.kind === "pvp-duel-surrender" ) return pvpDuelRequest( PVP_DUEL_SURRENDER );
+	if ( command.kind === "pvp-duel-ready" ) return pvpDuelRequest( PVP_DUEL_READY );
 	return pvpDuelRequest( PVP_DUEL_STATUS );
 }
 
@@ -425,6 +437,7 @@ export function createPvpDuel() {
 	let queue: PvpDuelQueue | null = null;
 	let match: PvpDuelMatch | null = null;
 	let leashForfeitAtMs: number | null = null;
+	let ready: PvpDuelReadyCount | null = null;
 	let result: PvpDuelResult | null = null;
 	let resultRevision = 0;
 	let board: PvpDuelBoard | null = null;
@@ -557,6 +570,8 @@ feed: the HUD stops drawing it when its verdict window ends.
 		announce( before, match );
 		if ( match.phase === "countdown" && match.round === 1 ) result = null;
 		if ( match.phase === "over" ) leashForfeitAtMs = null;
+		// A count belongs to one warmup.
+		if ( match.phase !== "countdown" || match.round !== before?.round ) ready = null;
 	}
 
 	/*
@@ -585,6 +600,18 @@ verdict
 		if ( outcome === "void" ) {
 			say( match?.round === 1 ? "Match cancelled. Ratings unchanged." : "Draw! Ratings are unchanged." );
 		} else say( (outcome === "win" ? "Victory! " : "Defeat. ") + "Your rating is now " + result.rating + "." );
+	}
+
+	/*
+================
+readyWord
+
+How many fighters are ready in this warmup (event 10).
+================
+	*/
+	function readyWord( p: Uint8Array ) {
+		if ( p.length !== READY_BYTES ) throw new Error( "Invalid pvp duel ready count" );
+		ready = { mine: p[1] === 1, ready: p[2]!, fighters: p[3]! };
 	}
 
 	/*
@@ -636,6 +663,7 @@ any other opcode.
 			} else if ( kind === EVENT_LOBBY ) lobbyWord( p, v );
 			else if ( kind === EVENT_MATCHES ) live = decodeLivePage( p, v );
 			else if ( kind === EVENT_WATCH ) watchWord( p, v );
+			else if ( kind === EVENT_READY ) readyWord( p );
 			else throw new Error( "Invalid pvp duel event" );
 			revision++;
 			return true;
@@ -655,6 +683,7 @@ The feed, or null before the shard ever answered.
 				queue,
 				match,
 				leashForfeitAtMs,
+				ready,
 				result,
 				resultRevision,
 				board,
@@ -702,6 +731,7 @@ A new character: everything goes, the revision stays (see above).
 			live = null;
 			watching = 0;
 			leashForfeitAtMs = null;
+			ready = null;
 			pending = [];
 			revision++;
 		}

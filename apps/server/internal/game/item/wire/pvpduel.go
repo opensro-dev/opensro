@@ -20,10 +20,12 @@ Request (C->S 0x7FE1), little-endian, u8 command first:
 	watch:   u8 6, u32 matchID     (spectate it)
 	unwatch: u8 7                  (leave spectating)
 	surrender: u8 8                (give the running match up)
+	ready:   u8 9                  (ready for the round: end the warmup)
 
 	A status ask's flags byte, bit 0 (PvpDuelStatusLobby), asks for the
-	lobby word as well, at once and at every change after. A client that
-	predates the lobby sends no flags and never hears event 7, which it
+	lobby word as well, at once and at every change after. Bit 1
+	(PvpDuelStatusReady) says the client knows event 10. A client that
+	predates them sends no flags and never hears event 7 or 10, which it
 	would refuse.
 
 Event (S->C 0x3FE1), u8 kind first:
@@ -41,6 +43,7 @@ Event (S->C 0x3FE1), u8 kind first:
 	lobby:   u8 7, u16 queued1v1, u16 queued2v2, u16 matches
 	matches: u8 8, u16 page, u16 pages, u8 count, count x live
 	watch:   u8 9, u32 matchID (0: not watching)
+	ready:   u8 10, u8 mine, u8 ready, u8 fighters (this warmup's count)
 
 	A client older than the spectators never sends 5 to 7 and so never
 	hears events 8 and 9; a spectator hears its match as duel states
@@ -81,10 +84,16 @@ const (
 	PvpDuelUnwatch uint8 = 7
 	// A fighter gives the match up.
 	PvpDuelSurrender uint8 = 8
+	// A fighter is ready for the round.
+	PvpDuelReady uint8 = 9
 )
 
 // PvpDuelStatusLobby is the status ask's flag for the lobby word.
 const PvpDuelStatusLobby uint8 = 1
+
+// PvpDuelStatusReady is the status ask's flag of a client that knows the
+// ready count (event 10).
+const PvpDuelStatusReady uint8 = 2
 
 // Event kinds.
 const (
@@ -97,6 +106,7 @@ const (
 	PvpDuelEventLobby   uint8 = 7
 	PvpDuelEventMatches uint8 = 8
 	PvpDuelEventWatch   uint8 = 9
+	PvpDuelEventReady   uint8 = 10
 )
 
 // Refusal codes; the client words each one.
@@ -448,4 +458,20 @@ The match a spectator watches now, 0 for none.
 */
 func EncodePvpDuelWatch(matchID uint32) []byte {
 	return binary.LittleEndian.AppendUint32([]byte{PvpDuelEventWatch}, matchID)
+}
+
+/*
+================
+EncodePvpDuelReady
+
+How many of the match's fighters are ready for the round, and whether
+the one told is among them.
+================
+*/
+func EncodePvpDuelReady(mine bool, ready, fighters uint8) []byte {
+	out := []byte{PvpDuelEventReady, 0, ready, fighters}
+	if mine {
+		out[1] = 1
+	}
+	return out
 }
