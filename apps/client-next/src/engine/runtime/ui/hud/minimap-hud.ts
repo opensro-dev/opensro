@@ -46,7 +46,9 @@ import {
 	movementSpeedReadout
 } from "@/engine/foundation/ui/hud-readouts";
 import { minimapZoomTarget, advanceMinimapZoom } from "@/engine/foundation/ui/minimap-zoom";
+import { NARROW_FONT_INDEX } from "@/engine/foundation/rendering/ui-glyphs";
 import type { UiAuthoredFrame } from "../frame/frame-contract";
+import { drawLabelFit, labelFit } from "../frame/label-fit";
 import type { createHudDraw } from "./hud-draw";
 import type { HudView } from "./hud-view";
 import { ACTIVATION_NONE, ACTIVATION_DIRTY } from "./hud-view";
@@ -57,6 +59,8 @@ import type { V1696HudData } from "./v1696-resources";
 const RECT_WIDTH = 2;
 // Rectangle tuple height index.
 const RECT_HEIGHT = 3;
+// The pitch of a place name on two lines: both stay off the plate's rim.
+const NAME_LINE_PITCH = 10;
 // Half of the minimap and marker dimensions.
 const HALF_DIVISOR = 2;
 // Gap under the player mini panel in compact mode.
@@ -362,6 +366,35 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 
 	/*
 	================
+	drawAreaName
+
+	Port-only, not native: a place name wider than its plate ("Serpent Hall
+	Central Passage") ran out over both edges. Such a name takes the small
+	face, on one line or on two; the plate has no height for two lines of the
+	authored face.
+	================
+	*/
+	function drawAreaName( drawFrame: UiAuthoredFrame, node: AuthoredControl, mx: number, my: number, name: string ) {
+		const room = authoredRect( node, mx, my ), [x, y, width, height] = room;
+		const wide = drawFrame.text.run( name, 0, node.fontIndex ).width > width;
+		const fit = wide &&
+			labelFit( drawFrame, { node: { ...node, fontIndex: NARROW_FONT_INDEX }, room, values: [ name ] } );
+		if ( !fit ) {
+			authoredText( drawFrame, node, mx, my, name );
+			return;
+		}
+		const top = y + (height - fit.lines.length * NAME_LINE_PITCH) / HALF_DIVISOR;
+		fit.lines.forEach( ( line, index ) =>
+			drawLabelFit( drawFrame, {
+				...fit,
+				lines: [ line ],
+				room: [ x, top + index * NAME_LINE_PITCH, width, NAME_LINE_PITCH ]
+			} )
+		);
+	}
+
+	/*
+	================
 	drawLabels
 	================
 	*/
@@ -382,7 +415,7 @@ export function createMinimapHud( deps: MinimapHudDeps ) {
 				lastRoomName: minimapRoomName
 			} );
 		if ( roomLabels !== undefined ) minimapRoomName = areaName;
-		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_AREANAME!, mx, my, areaName );
+		drawAreaName( drawFrame, nodes.GDR_MINIMAP_TEXT_AREANAME!, mx, my, areaName );
 		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_POS_X!, mx, my, xText );
 		authoredText( drawFrame, nodes.GDR_MINIMAP_TEXT_POS_Y!, mx, my, yText );
 		if ( experimental.state().saved.movementSpeed ) drawSpeed( drawFrame, view, mx, my, nodes );
