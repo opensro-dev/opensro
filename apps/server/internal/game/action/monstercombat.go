@@ -83,7 +83,7 @@ func (rt *Runtime) MonsterAttackPlan(instance monster.Instance, requestedSkillID
 	valid := make([]enterworld.SkillRow, 0, len(instance.Ref.DefaultSkillIDs))
 	for _, skillID := range instance.Ref.DefaultSkillIDs {
 		if skillID == 0 || (requestedSkillID != 0 && skillID != requestedSkillID) ||
-			(requestedSkillID == 0 && monster.SkillOnTimer(skillID)) {
+			(requestedSkillID == 0 && monster.SkillOnTimer(&instance.Ref, skillID)) {
 			continue
 		}
 		skill, ok := rt.deps.SkillData().SkillByID(skillID)

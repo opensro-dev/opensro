@@ -10,36 +10,17 @@ as any other.
 
 A nest reads its timers through its tactics (NestRow.TimerBindings). The
 imported bosses, a GM's spawn and the Survival Arena's copies have no such
-join, so for them the skill itself leads to its timers: each is carried by
-one species, whose tactics is the one that names it.
+join, so a boss brings its timers with it (ai_named_skills.go).
 
 ===========================================================================
 */
 
 package monster
 
-// The timer set a resolved timed skill belongs to.
-var aiTimersBySkill = loadAITimersBySkill()
+import "slices"
 
 // The codename of every skill the AI table gives a condition, resolved or not.
 var aiConditionedSkills = loadAIConditionedSkills()
-
-/*
-================
-loadAITimersBySkill
-================
-*/
-func loadAITimersBySkill() map[uint32]*[MaxConditionalTimers]ConditionalSkill {
-	sets := map[uint32]*[MaxConditionalTimers]ConditionalSkill{}
-	for _, set := range aiSkillTimerSets {
-		for _, binding := range set {
-			if binding.SkillID != 0 {
-				sets[binding.SkillID] = set
-			}
-		}
-	}
-	return sets
-}
 
 /*
 ================
@@ -73,29 +54,29 @@ func SkillConditioned(codename string) bool {
 ================
 SkillOnTimer
 
-Whether the skill waits for its timer, so no weighted choice may draw it.
+Whether the skill waits for this monster's timer, so no weighted choice may
+draw it.
 ================
 */
-func SkillOnTimer(skillID uint32) bool {
-	return aiTimersBySkill[skillID] != nil
+func SkillOnTimer(ref *MonsterRef, skillID uint32) bool {
+	return ref.Boss != nil && skillID != 0 && slices.ContainsFunc(ref.Boss.Timers[:],
+		func(row ConditionalSkill) bool { return row.SkillID == skillID })
 }
 
 /*
 ================
 SkillTimers
 
-The timers this monster fights with: its nest's, else those of the timed
-skill it carries. Nil for a monster with none.
+The timers this monster fights with: its nest's, else a boss's own. Nil for
+a monster with none.
 ================
 */
 func SkillTimers(instance *Instance) *[MaxConditionalTimers]ConditionalSkill {
 	if set := instance.Nest.TimerBindings(); set != nil {
 		return set
 	}
-	for _, skill := range instance.Ref.DefaultSkillIDs {
-		if set := aiTimersBySkill[skill]; set != nil {
-			return set
-		}
+	if boss := instance.Ref.Boss; boss != nil && carriesAny(&instance.Ref, boss.Timers[:]) {
+		return &boss.Timers
 	}
 	return nil
 }

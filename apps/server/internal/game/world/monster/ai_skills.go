@@ -6,13 +6,13 @@ ai_skills.go - the v1.188 AI skill table, published for the catalog
 Tab_RefAISkill gives a tactics its extra skills and when to use them:
 condition kind 0 at a share of health (129 rows), kind 1 on a timer
 (69 rows). The publication (scripts/build/import_ai_skill_bindings.py)
-carries every row, its skill codename resolved to the v1.150 skill ID
-or 0 where the v1.150 table has no such skill - the later uniques'
-skills arrive with their own steps, and a 0 binding can never fire
-(the selector only matches skills the monster itself carries).
-The Forgotten World bosses' timed attacks and self effects
-(ai_timed_skills.go) and three bosses' summons (ai_health_skills.go) have
-their skill. The Undine's summons are left out on purpose (#7006).
+carries every row, its skill codename resolved to the v1.150 skill ID,
+which never changes, or 0 where the v1.150 table has no such skill. A 0
+binding can never fire (the selector only matches skills the monster
+itself carries). The Forgotten World bosses' skills in use say "name":
+their numbers belong to the game data, which may give others with each
+build, so they are bound when the monsters load (ai_named_skills.go).
+The Undine's summons are left out on purpose (#7006).
 
 This loader is the catalog's only reader: strict, fail-closed, and
 pinned to the source table's SHA256, so a re-export changes the
@@ -346,8 +346,9 @@ func checkAISkillHeader(line string) {
 ================
 parseAISkillRow
 
-One published row. A skill ID of 0 is the unresolved join, never an
-error; every other field must be the authored shape.
+One published row. A skill ID of 0 is the unresolved join, never an error,
+and so is a skill bound by name; every other field must be the authored
+shape.
 ================
 */
 func parseAISkillRow(line string, lineNumber int) ConditionalSkill {
@@ -357,7 +358,7 @@ func parseAISkillRow(line string, lineNumber int) ConditionalSkill {
 	}
 	binding := ConditionalSkill{
 		TacticsID:     uint32(mustEvidenceUint(columns[0], 32, lineNumber)),
-		SkillID:       uint32(mustEvidenceUint(columns[1], 32, lineNumber)),
+		SkillID:       aiSkillNumber(columns[1], lineNumber),
 		Codename:      columns[2],
 		ConditionType: uint8(mustEvidenceUint(columns[3], 8, lineNumber)),
 		Data:          uint32(mustEvidenceUint(columns[4], 32, lineNumber)),
@@ -377,4 +378,16 @@ func parseAISkillRow(line string, lineNumber int) ConditionalSkill {
 		panic(fmt.Sprintf("ai skill line %d: timer out of range", lineNumber+1))
 	}
 	return binding
+}
+
+/*
+================
+aiSkillNumber
+================
+*/
+func aiSkillNumber(column string, lineNumber int) uint32 {
+	if column == aiSkillByName {
+		return 0
+	}
+	return uint32(mustEvidenceUint(column, 32, lineNumber))
 }
