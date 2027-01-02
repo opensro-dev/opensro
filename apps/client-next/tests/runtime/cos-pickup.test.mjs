@@ -16,8 +16,11 @@ const {
 	PICKUP_KIND_ALCHEMY,
 	PICKUP_KIND_EQUIPMENT,
 	PICKUP_KIND_GOLD,
+	PICKUP_KIND_EVENT,
 	PICKUP_KIND_OTHER,
-	PICKUP_KIND_POTIONS
+	PICKUP_KIND_POTIONS,
+	PICKUP_KIND_STONES,
+	pickupItemKind
 } = await import( "../../src/engine/foundation/gameplay/ground-item.ts" );
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
@@ -339,6 +342,7 @@ test("the experimental item filter narrows the native loop by kind and never wid
 		[ 0x08ec, PICKUP_KIND_POTIONS ],
 		[ 0x0d6c, PICKUP_KIND_ALCHEMY ],
 		[ 0x1dec, PICKUP_KIND_ALCHEMY ],
+		[ 0x0dec, PICKUP_KIND_STONES ],
 		[ 0x06c, PICKUP_KIND_OTHER ]
 	];
 	for ( const [typeFlags, kind] of cases ) {
@@ -366,6 +370,19 @@ test("the experimental item filter narrows the native loop by kind and never wid
 	const native = fixture();
 	native.drop( 10, 1, 0x0d6c );
 	assert.deepEqual( native.owner.step( native.frame ), [ cosPickupRequest( 2, 10 ) ] );
+});
+
+test("the item filter tells stones from the other alchemy items and knows the event items", () => {
+	// Magic, attribute and special stones (TID4 1, 2, 7) against the elixir,
+	// powder, tablet, material (4, 12) and catalyst (17) words.
+	for ( const word of [ 0x0dec, 0x15ec, 0x3dec ] ) assert.equal( pickupItemKind( word ), PICKUP_KIND_STONES );
+	for ( const word of [ 0x0d6c, 0x156c, 0x1dec, 0x25ec, 0x65ec, 0x8dec ] ) {
+		assert.equal( pickupItemKind( word ), PICKUP_KIND_ALCHEMY );
+	}
+	// The Jewel Box and the snowflake share the plain 3/3/9 word with others.
+	assert.equal( pickupItemKind( 0x04ec, 3862 ), PICKUP_KIND_EVENT );
+	assert.equal( pickupItemKind( 0x04ec, 640028 ), PICKUP_KIND_EVENT );
+	assert.equal( pickupItemKind( 0x04ec, 3863 ), PICKUP_KIND_OTHER );
 });
 
 test("native retry classes expire on simulation time and stale results cannot release a new command", () => {
