@@ -31,10 +31,9 @@ grant and its per-minute buff-time updates:
     grant's bonus: grant * drained / 100, capped at 30 % of the
     grant. A row drained (or found) empty is removed with a mode-5
     list frame; a row whose window runs out is removed the same way.
-  - Passing (0x700C, the client's slot-7 confirm) moves the whole
-    saved value onto the Guardian as a received row. Refusals the
-    native server would compute in its camp manager are modelled on
-    the client's own gates (see handlePassBuff).
+  - Passing (0x700C, the client's slot-7 confirm) ends the saved buff
+    and splits its points: the student keeps most of them as a received
+    row, the Guardian gets the rest (buff_pass.go).
 
 State lives in the authority store on the member record (schema 38).
 This runtime keeps the live copy in a ledger because the kill path
@@ -54,8 +53,6 @@ import (
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/transport"
-
-	log "github.com/sirupsen/logrus"
 )
 
 const (
@@ -687,106 +684,6 @@ func (r *InviteRuntime) buffPulseMember(key buffLedgerKey, character *enterworld
 
 /*
 ================
-handlePassBuff
-
-The 0x700C pass: move the requester's whole saved value onto their
-camp's Guardian (the kind-0 master) as a received row stamped now.
-The requester sees their slot 7 clear (state 5); the Guardian, when
-online, sees the row arrive (list mode 0, which prints the received
-notice for a student's row). Any refusal is the byte-only list
-mode 2 (the client's pass-error print):
-
-  - not in a camp, or the camp has no Guardian distinct from the
-    requester;
-  - no live saved buff, or a value of zero, or a window that has
-    run out (the expired slot leaves the board, so no confirm can
-    be offered against it);
-  - an hour or less accumulated on the window (the client's own
-    confirm gate, asked server-side because a crafted request
-    skips it).
-
-The reference server computes the pass in its camp manager, which
-is not in the available binaries; these conditions are modelled
-from the client legs and the drain evidence (the issue records
-which parts are inference).
-================
-*/
-func (r *InviteRuntime) handlePassBuff(s *transport.Session, opcode uint16, payload []byte) {
-	actor, divisionID, bound := enterworld.SessionCharacter(r.deps, s)
-	if !bound || len(payload) != 0 {
-		return
-	}
-	actor = characterSnapshot(r.deps, divisionID, actor)
-	if actor == nil || actor.DeletePending || r.deps.TrainingCampAuthority() == nil {
-		return
-	}
-	refuse := func() {
-		_ = s.Send(OpTCBuffList, EncodeBuffListB00C(BuffListPassError, nil))
-	}
-	campID, joined := r.deps.TrainingCampAuthority().CampOfCharacter(divisionID, actor.ID)
-	if !joined {
-		refuse()
-		return
-	}
-	_, members, ok := r.deps.TrainingCampAuthority().Camp(divisionID, campID)
-	if !ok {
-		refuse()
-		return
-	}
-	r.hydrateBuffCamp(divisionID, campID, members)
-	nowMs := r.Now().UnixMilli()
-
-	var guardian *domain.TrainingCampMemberRecord
-	for i := range members {
-		if members[i].Kind == MemberKindMaster {
-			guardian = &members[i]
-			break
-		}
-	}
-
-	r.buffMu.Lock()
-	key := buffLedgerKey{divisionID: divisionID, campID: campID, charID: actor.ID}
-	entry := r.buffLedger[key]
-	remaining := buffRemainingMinutes(entry.state.WindowStartMs, nowMs)
-	if guardian == nil || guardian.CharID == actor.ID || entry == nil || !entry.state.Live || entry.state.Value == 0 ||
-		remaining == 0 || int64(buffWindowMinutes)-remaining <= buffPassMinAccumulatedMinutes {
-		r.buffMu.Unlock()
-		refuse()
-		return
-	}
-	points := entry.state.Value
-	entry.state.Value = 0
-	entry.state.Live = false
-	entry.state.WindowStartMs = 0
-	entry.expiredReported = false
-	entry.dirty = true
-	guardianKey := buffLedgerKey{divisionID: divisionID, campID: campID, charID: guardian.CharID}
-	guardianEntry := r.buffLedger[guardianKey]
-	if guardianEntry == nil {
-		guardianEntry = &buffLedgerEntry{kind: MemberKindMaster}
-		r.buffLedger[guardianKey] = guardianEntry
-	}
-	guardianEntry.state.Reserved = append(guardianEntry.state.Reserved, domain.TrainingCampReservedBuff{
-		DonorCharID:   actor.ID,
-		Points:        points,
-		WindowStartMs: nowMs,
-	})
-	guardianEntry.dirty = true
-	guardianID := guardian.CharID
-	r.buffMu.Unlock()
-
-	r.flushBuffCamp(divisionID, campID)
-	_ = s.Send(OpTCBuffState, EncodeBuffStateClear3CC1(BuffStateRemoval))
-	r.sendBuffToMember(divisionID, guardianID, OpTCBuffList, EncodeBuffListB00C(BuffListAdd, []BuffListRow{{
-		Minutes:  uint32(buffRemainingMinutes(nowMs, nowMs)),
-		MemberID: enterworld.ObjectIDForCharacter(actor),
-		Value:    points,
-	}}))
-	log.Debugf("mentor: %s passed %d academy buff points to guardian %d (camp %d)", actor.Name, points, guardianID, campID)
-}
-
-/*
-================
 clearBuffOnMembershipEnd
 
 Clears one departing member's buff presentation: their saved slot
@@ -800,6 +697,7 @@ sends only and flushes nothing.
 */
 func (r *InviteRuntime) clearBuffOnMembershipEnd(divisionID string, campID int64, member domain.TrainingCampMemberRecord, state uint8) {
 	r.dropBuffMember(divisionID, campID, member.CharID)
+	r.endBuffsFromDonor(divisionID, campID, member.CharID)
 	if !member.BuffLive && len(member.ReservedBuffs) == 0 {
 		return
 	}

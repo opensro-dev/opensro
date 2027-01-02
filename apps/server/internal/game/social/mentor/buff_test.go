@@ -17,6 +17,7 @@ package mentor_test
 import (
 	"bytes"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -193,9 +194,10 @@ TestAcademyBuffPassDrainPulseLevelCap
 
 The pass waits out the client's own gate (an hour or less
 accumulated on the window is the byte-only refusal; the pass
-lands at 61 minutes) and moves the student's 30 points onto the
-Guardian as a received row; the Guardian's kills drain it for
-the 10 % bonus with a mode-5 removal at zero. The minute pulse
+lands at 61 minutes) and splits the student's 30 points: 6 for the
+Guardian, 24 back to the student, each a received row that its
+holder's kills drain for up to 10 % more, with a mode-5 removal at
+zero. The minute pulse
 refreshes at the cadence crossing, reports expiry (state 7) at
 the window edge, and the level-40 transition clears the saved
 buff (state 8).
@@ -266,17 +268,22 @@ func TestAcademyBuffPassDrainPulseLevelCap(t *testing.T) {
 	if got := campExpectFrame(t, wsS, mentor.OpTCBuffState, "S pass clear"); !bytes.Equal(got, mentor.EncodeBuffStateClear3CC1(mentor.BuffStateRemoval)) {
 		t.Fatalf("pass 0x3CC1 = % X, want the state-5 clear", got)
 	}
-	wantRow := mentor.EncodeBuffListB00C(mentor.BuffListAdd, []mentor.BuffListRow{{Minutes: 1440, MemberID: gidS, Value: 30}})
+	wantKept := mentor.EncodeBuffListB00C(mentor.BuffListAdd, []mentor.BuffListRow{{Minutes: 1440, MemberID: enterworld.ObjectIDForCharacter(charM), Value: 24}})
+	if got := campExpectFrame(t, wsS, mentor.OpTCBuffList, "S kept row"); !bytes.Equal(got, wantKept) {
+		t.Fatalf("pass 0xB00C to the student = % X, want % X", got, wantKept)
+	}
+	wantRow := mentor.EncodeBuffListB00C(mentor.BuffListAdd, []mentor.BuffListRow{{Minutes: 1440, MemberID: gidS, Value: 6}})
 	if got := campExpectFrame(t, wsM, mentor.OpTCBuffList, "M received row"); !bytes.Equal(got, wantRow) {
 		t.Fatalf("pass 0xB00C = % X, want % X", got, wantRow)
 	}
-	if member := campBuffMember(t, env, charM.ID, charS.ID); member.BuffLive || member.BuffValue != 0 {
-		t.Fatalf("stored S after pass = live %v value %d, want cleared", member.BuffLive, member.BuffValue)
+	if member := campBuffMember(t, env, charM.ID, charS.ID); member.BuffLive || member.BuffValue != 0 ||
+		len(member.ReservedBuffs) != 1 || member.ReservedBuffs[0].DonorCharID != charM.ID || member.ReservedBuffs[0].Points != 24 {
+		t.Fatalf("stored S after pass = %+v, want no saved buff and one 24-point row from M", member)
 	}
 	if member := campBuffMember(t, env, charM.ID, charM.ID); len(member.ReservedBuffs) != 1 ||
-		member.ReservedBuffs[0].DonorCharID != charS.ID || member.ReservedBuffs[0].Points != 30 ||
+		member.ReservedBuffs[0].DonorCharID != charS.ID || member.ReservedBuffs[0].Points != 6 ||
 		member.ReservedBuffs[0].WindowStartMs != t1 {
-		t.Fatalf("stored M after pass = %+v, want one 30-point row from S stamped %d", member.ReservedBuffs, t1)
+		t.Fatalf("stored M after pass = %+v, want one 6-point row from S stamped %d", member.ReservedBuffs, t1)
 	}
 	// A second pass with nothing saved is the byte-only refusal.
 	campSendFrame(t, wsS, mentor.OpTCPassBuffRequest, nil)
@@ -284,22 +291,27 @@ func TestAcademyBuffPassDrainPulseLevelCap(t *testing.T) {
 		t.Fatalf("refusal 0xB00C = % X, want [02]", got)
 	}
 
-	// The Guardian drains 10 a kill for 10 % of the grant; the third
-	// kill empties the row and removes it; the fourth pays nothing.
-	for kill, wantBonus := range []int64{200, 200, 200, 0} {
-		bonusExp, bonusSkill, frames := env.mentorInv.CampKillGrant(campE2EDivision, charM, 2000, 1000, 2000, t1)
-		if bonusExp != wantBonus || bonusSkill != wantBonus/2 {
-			t.Fatalf("guardian kill %d bonus = %d/%d, want %d/%d", kill, bonusExp, bonusSkill, wantBonus, wantBonus/2)
-		}
-		if kill == 2 {
-			want := mentor.EncodeBuffListB00C(mentor.BuffListRemove, []mentor.BuffListRow{{Minutes: 0, MemberID: gidS, Value: 0}})
-			if len(frames) != 1 || frames[0].Opcode != mentor.OpTCBuffList || !bytes.Equal(frames[0].Payload, want) {
-				t.Fatalf("guardian kill 3 frames = %v, want the mode-5 removal", frames)
+	// Both drain up to 10 points a kill for as many percent of the grant.
+	// The Guardian's 6 points last one kill, the student's 24 three; the
+	// kill that empties a row removes it, and the next one pays nothing.
+	drain := func(who *enterworld.Character, donor uint32, wantBonuses []int64) {
+		t.Helper()
+		removal := mentor.EncodeBuffListB00C(mentor.BuffListRemove, []mentor.BuffListRow{{Minutes: 0, MemberID: donor, Value: 0}})
+		for kill, wantBonus := range wantBonuses {
+			bonusExp, bonusSkill, frames := env.mentorInv.CampKillGrant(campE2EDivision, who, 2000, 1000, 2000, t1)
+			if bonusExp != wantBonus || bonusSkill != wantBonus/2 {
+				t.Fatalf("%s kill %d bonus = %d/%d, want %d/%d", who.Name, kill, bonusExp, bonusSkill, wantBonus, wantBonus/2)
 			}
-		} else if len(frames) != 0 {
-			t.Fatalf("guardian kill %d frames = %v, want none", kill, frames)
+			removed := slices.ContainsFunc(frames, func(f wire.Frame) bool {
+				return f.Opcode == mentor.OpTCBuffList && bytes.Equal(f.Payload, removal)
+			})
+			if last := kill == len(wantBonuses)-2; removed != last {
+				t.Fatalf("%s kill %d removed the row = %v, want %v", who.Name, kill, removed, last)
+			}
 		}
 	}
+	drain(charM, gidS, []int64{120, 0})
+	drain(charS, enterworld.ObjectIDForCharacter(charM), []int64{200, 200, 80, 0})
 
 	// O earns, then the pulse walks the window down: a cadence
 	// refresh at 10 minutes left, silence inside the same minute,
@@ -518,5 +530,68 @@ func TestAcademyBuffTimeOverFreezesTheSavedBuff(t *testing.T) {
 	if member := campBuffMember(t, env, charM.ID, charS.ID); !member.BuffLive || member.BuffValue != 20 || member.BuffWindowStartMs != t0 {
 		t.Fatalf("stored S after expiry = live %v value %d stamp %d, want live, 20, the first-grant stamp %d",
 			member.BuffLive, member.BuffValue, member.BuffWindowStartMs, t0)
+	}
+}
+
+/*
+================
+TestAcademyBuffPassNeedsTheGuardian
+
+A pass while the Guardian is offline is refused and keeps the saved
+buff; with the Guardian back it lands. When the student then leaves the
+Academy, the Guardian loses the student's row, on the board and in the
+store.
+================
+*/
+func TestAcademyBuffPassNeedsTheGuardian(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "authority")
+	race, gender, gold := int64(enterworld.RaceChina), int64(enterworld.GenderMale), int64(500000)
+	env := startCampServer(t, dir, []*enterworld.Character{
+		{Name: campE2ENameM, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: &race, Gender: &gender, Level: campLevel(60), Gold: &gold},
+		{Name: campE2ENameS, ModelCodename: "CHAR_CH_MAN_ADVENTURER", RaceIndex: &race, Gender: &gender, Level: campLevel(20)},
+	})
+	clock := newCampClock(time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC))
+	env.mentorInv.Now = clock.now
+	enter := func(name string) *websocket.Conn {
+		ws := campDialWS(t, env.srv)
+		campHelloWS(t, ws)
+		campEnterWorld(t, ws, name)
+		return ws
+	}
+	wsM, wsS := enter(campE2ENameM), enter(campE2ENameS)
+	charM := campE2ECharacter(t, env.authority, campE2ENameM)
+	charS := campE2ECharacter(t, env.authority, campE2ENameS)
+	gidS := enterworld.ObjectIDForCharacter(charS)
+	campOpenAndInvite(t, wsM, wsS, gidS)
+	env.mentorInv.CampKillGrant(campE2EDivision, charS, 3000, 500, 1000, clock.now().UnixMilli())
+
+	campSendFrame(t, wsM, transport.OpBye, []byte{transport.ByeReasonNormal})
+	wsM.Close()
+	campExpectFrame(t, wsS, mentor.OpTCStatus, "M offline push")
+	clock.advance(25 * time.Hour / 2)
+	campSendFrame(t, wsS, mentor.OpTCPassBuffRequest, nil)
+	if got := campExpectFrame(t, wsS, mentor.OpTCBuffList, "S pass without the Guardian"); !bytes.Equal(got, []byte{2}) {
+		t.Fatalf("pass without the Guardian 0xB00C = % X, want [02]", got)
+	}
+
+	wsM = campDialWS(t, env.srv)
+	campHelloWS(t, wsM)
+	campEnterWorldWithSeed(t, wsM, campE2ENameM)
+	campExpectFrame(t, wsS, mentor.OpTCStatus, "M online push")
+	campSendFrame(t, wsS, mentor.OpTCPassBuffRequest, nil)
+	campExpectFrame(t, wsM, mentor.OpTCBuffList, "M received row")
+	if member := campBuffMember(t, env, charM.ID, charM.ID); len(member.ReservedBuffs) != 1 || member.ReservedBuffs[0].Points != 6 {
+		t.Fatalf("stored M after pass = %+v, want one 6-point row", member.ReservedBuffs)
+	}
+
+	clock.advance(12 * time.Hour)
+	campSendFrame(t, wsS, mentor.OpTCLeaveRequest, nil)
+	removal := mentor.EncodeBuffListB00C(mentor.BuffListRemove, []mentor.BuffListRow{{MemberID: gidS}})
+	campExpectFrame(t, wsM, mentor.OpTCStatus, "M sees S leave")
+	if got := campExpectFrame(t, wsM, mentor.OpTCBuffList, "M loses the row"); !bytes.Equal(got, removal) {
+		t.Fatalf("0xB00C after the student left = % X, want % X", got, removal)
+	}
+	if member := campBuffMember(t, env, charM.ID, charM.ID); len(member.ReservedBuffs) != 0 {
+		t.Fatalf("stored M after the student left = %+v, want no row", member.ReservedBuffs)
 	}
 }
