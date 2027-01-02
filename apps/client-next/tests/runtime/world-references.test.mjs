@@ -80,11 +80,29 @@ test("a damaged, cut or overlong stored copy is fetched again with the cache byp
 	}
 });
 
+test("the file is written once as it arrives: no chunk is held for a later join", async t => {
+	const chunks = [ bytes.slice( 0, 10 ), bytes.slice( 10, 20 ), bytes.slice( 20 ) ];
+	/** @type {number[]} */
+	const held = [];
+	let next = 0;
+	const body = () =>
+		new ReadableStream( {
+			pull( controller ) {
+				held.push( chunks.slice( 0, next ).filter( chunk => chunk.length > 0 ).length );
+				if ( next === chunks.length ) controller.close();
+				else controller.enqueue( chunks[next++] );
+			}
+		}, { highWaterMark: 0 } );
+	serve( t, { "force-cache": () => ({ ok: true, body: body() }) } );
+	assert.deepEqual( await load(), parsed );
+	assert.deepEqual( held, [ 0, 0, 0, 0 ] );
+});
+
 test("a publication that is wrong on the network too fails after one retry", async t => {
 	for (
 		const { stored, refusal } of [
 			{ stored: data.replace( "[]", "{}" ), refusal: /digest/ },
-			{ stored: data.slice( 1 ), refusal: /size/ },
+			{ stored: data.slice( 1 ), refusal: /Incomplete decoded body/ },
 			{ stored: data + " ", refusal: /byte limit/ }
 		]
 	) {
