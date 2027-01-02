@@ -7,6 +7,7 @@
 			"scripts/lib",
 			"scripts/lib/rebuildLock.mjs",
 			"scripts/core/rebuild_lock.py",
+			"scripts/core/lock_owner_process.py",
 			"scripts/checks/check_asset_delivery.mjs",
 			"package.json",
 			"pnpm-lock.yaml",

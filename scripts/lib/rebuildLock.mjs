@@ -21,7 +21,8 @@ Both this file and rebuild_lock.py speak the same on-disk protocol:
 
 All state transitions happen under the mutex; the holds themselves are the
 files above, heartbeated by their owners and reaped by contenders when the
-owner's pid is gone or its heartbeat goes stale. An owner.json with no
+owner's process is gone (lockOwnerProcess.mjs: its pid may already belong to
+another one) or its heartbeat goes stale. An owner.json with no
 "mode" field is a pre-reader/writer holder and is treated as a writer, so
 an older checkout's exclusive hold still excludes a newer reader or writer
 (and a newer writer still publishes an owner.json an older contender waits
@@ -40,6 +41,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkoutStatePath, GENERATED_ROOT, resolveBuildStateRoot, statePath } from "./generatedRoot.mjs";
+import { ownerProcessGone } from "./lockOwnerProcess.mjs";
 import { openRunTemp } from "./runTemp.mjs";
 import { runCommandUnderLock } from "./rebuildLockCli.mjs";
 
@@ -239,7 +241,7 @@ async function acquireRebuildLock( { name, label, mode, timeoutMs, pollMs, stale
 	const startHeartbeat = ( targets ) => {
 		heartbeat = setInterval( () => {
 			for ( const target of targets ) {
-				writeStateFile( target, { ...record, mode, heartbeatAt: new Date().toISOString() } )
+				writeStateFile( target, claimRecord( record, mode ) )
 					.catch( () => {} );
 			}
 			if ( mode === "read" ) {
@@ -256,16 +258,16 @@ async function acquireRebuildLock( { name, label, mode, timeoutMs, pollMs, stale
 				if ( blocker ) {
 					return { acquired: false, blocker };
 				}
-				await writeStateFile( myReaderPath, { ...record, mode: "read" } );
-				await writeStateFile( ownerPath, { ...record, mode: "read" } );
+				await writeStateFile( myReaderPath, claimRecord( record, "read" ) );
+				await writeStateFile( ownerPath, claimRecord( record, "read" ) );
 				return { acquired: true };
 			}
 			// A writer publishes its intent before it waits, so readers that
 			// arrive from this moment on queue behind it (writer preference).
 			if ( !waitingPublished ) {
-				await writeStateFile( myWaitingPath, { ...record, mode: "waiting" } );
+				await writeStateFile( myWaitingPath, claimRecord( record, "waiting" ) );
 				waitingPublished = true;
-				state.waiting.push( { ...record, mode: "waiting" } );
+				state.waiting.push( claimRecord( record, "waiting" ) );
 			}
 			const blocker = state.writer ?? state.readers[0];
 			if ( blocker ) {
@@ -273,8 +275,8 @@ async function acquireRebuildLock( { name, label, mode, timeoutMs, pollMs, stale
 			}
 			await removeStatePath( myWaitingPath );
 			waitingPublished = false;
-			await writeStateFile( writerPath, { ...record, mode: "write" } );
-			await writeStateFile( ownerPath, { ...record, mode: "write" } );
+			await writeStateFile( writerPath, claimRecord( record, "write" ) );
+			await writeStateFile( ownerPath, claimRecord( record, "write" ) );
 			return { acquired: true };
 		} );
 
@@ -324,7 +326,7 @@ async function acquireRebuildLock( { name, label, mode, timeoutMs, pollMs, stale
 		// A waiting writer keeps its intent fresh so contenders never reap it
 		// as stale while it legitimately queues behind long readers.
 		if ( mode === "write" && waitingPublished ) {
-			await writeStateFile( myWaitingPath, { ...record, mode: "waiting" } ).catch( () => {} );
+			await writeStateFile( myWaitingPath, claimRecord( record, "waiting" ) ).catch( () => {} );
 		}
 
 		const now = Date.now();
@@ -519,13 +521,9 @@ function isStaleRecord( file, staleMs ) {
 	if ( !record ) {
 		return Date.now() - file.mtimeMs > OWNER_PUBLICATION_GRACE_MS;
 	}
-	const pid = Number( record.pid );
-	if ( Number.isInteger( pid ) && pid > 0 && !isProcessAlive( pid ) ) {
-		return true;
-	}
 	const heartbeatMs = Date.parse( record.heartbeatAt ?? record.startedAt ?? "" );
 	const heartbeatAgeMs = Number.isFinite( heartbeatMs ) ? Date.now() - heartbeatMs : Number.POSITIVE_INFINITY;
-	return heartbeatAgeMs > staleMs;
+	return heartbeatAgeMs > staleMs || ownerProcessGone( record, heartbeatAgeMs );
 }
 
 /*
@@ -762,6 +760,19 @@ function ownerRecord( { name, label, token, lockDir, mode } ) {
 
 /*
 ================
+claimRecord
+
+The owner record as a claim file carries it now. Every write is a sign of
+life, a waiting writer's refresh too: with the first heartbeat kept, its
+claim looked quiet after a minute and each poll asked for its start time.
+================
+*/
+function claimRecord( record, mode ) {
+	return { ...record, mode, heartbeatAt: new Date().toISOString() };
+}
+
+/*
+================
 readOwner
 ================
 */
@@ -771,21 +782,6 @@ async function readOwner( lockDir ) {
 		return JSON.parse( text );
 	} catch {
 		return undefined;
-	}
-}
-
-/*
-================
-isProcessAlive
-================
-*/
-function isProcessAlive( pid ) {
-	if ( pid === process.pid ) return true;
-	try {
-		process.kill( pid, 0 );
-		return true;
-	} catch ( error ) {
-		return error?.code === "EPERM";
 	}
 }
 
