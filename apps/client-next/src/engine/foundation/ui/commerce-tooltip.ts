@@ -90,8 +90,8 @@ ownItemLine
 
 Native 5592B0 over an own item (panes 46, 47 and 7A): the hammer in hand
 shows the repair cost of anything it may repair (5593E3..559440), 0 when
-whole; otherwise an open shop shows what the merchant pays for the stack
-(5595BA, 559969). Both print "%s %d", with no colon and no unit.
+whole; otherwise an open shop (559395, 69B060) shows what the merchant pays
+for the stack (5595BA, 559969). Both print "%s %d", with no colon and no unit.
 
 The server's own quote is the price, so tax, bound items at 0 gold and the
 party's share of trade goods read as the sale will pay. A slot without a

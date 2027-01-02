@@ -15587,12 +15587,12 @@ Only the original modal policy retires controls outside the question.
 							sideTooltip = [];
 							tooltip = items.flatMap( itemRows );
 						}
-						// Price belongs to the current offer, outside the item-property memo.
-						// A package gets one total even when several item details precede it.
+						// Outside the item memo; a closed merchant's retained catalog prices nothing (#2552).
 						if ( item ) {
+							const priced = panel === "Shop" ? game : {};
 							tooltip = [
 								...tooltip,
-								...commerceTooltip( { id, item, cosGid, repairing: repairHud.armed() }, game, {
+								...commerceTooltip( { id, item, cosGid, repairing: repairHud.armed() }, priced, {
 									price: lookup( "UIIT_STT_PRICE" ),
 									repair: lookup( "PARAM_REPAIRING_CHARGES" ),
 									gold: lookup( "UIIT_STT_GOLD" ),
