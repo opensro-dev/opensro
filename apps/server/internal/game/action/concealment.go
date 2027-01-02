@@ -436,6 +436,8 @@ finishEndedEffects
 Commit teardown through existing lifecycle owners and collect its packets.
 Status callbacks call this under the character door, then publish after the
 door closes; event-driven callers retain their existing publication wrapper.
+The public frames name the wearer as their audience (framesObservedBy), so a
+result published around another actor still tells the wearer.
 ================
 */
 func (rt *Runtime) finishEndedEffects(division string, c *enterworld.Character, ended []statuseffect.Effect, now int64) (public, actor []wire.Frame) {
@@ -462,5 +464,5 @@ func (rt *Runtime) finishEndedEffects(division string, c *enterworld.Character, 
 		hp, mp := rt.clampStoredGaugeToKeeper(division, c)
 		actor = rt.gaugeDropFrames(division, c, hp, mp, true)
 	}
-	return public, actor
+	return framesObservedBy(gid, c.Name, public), actor
 }
