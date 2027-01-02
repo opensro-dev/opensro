@@ -9,6 +9,7 @@ package action
 
 import (
 	"bytes"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
 	"opensro.online/server/internal/game/progression"
+	"opensro.online/server/internal/game/social/chat"
 	"opensro.online/server/internal/game/world/instance"
 )
 
@@ -121,6 +123,65 @@ func TestFlagWarTrophyShippedGiftsAndFullBag(t *testing.T) {
 	frames, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename)
 	if err != nil || before == 0 || bagTokens(c, flagWarTrophyCodename) != before || !bytes.Equal(lastDialogue(t, frames), wire.EncodeNpcDialogAnswer("SN_TALK_CTF_TROPHY_FULL")) {
 		t.Fatal("full bag did not preserve trophies", err)
+	}
+}
+
+/*
+================
+TestFlagWarTrophyExchangeNamesItsGifts
+
+Two scrolls that join stacks already in the bag: the client prints no gain
+line for them, so the top line has to name them. What does not fit one
+notice is counted, and a full bag's line says what is left.
+================
+*/
+func TestFlagWarTrophyExchangeNamesItsGifts(t *testing.T) {
+	c := testCharacter()
+	items := shippedItems(t)
+	rt, _ := newTestRuntime(c, items)
+	rt.FlagWar.TrophyExchange = true
+	row := func(slot int64, codename string, count int64) enterworld.InventoryRow {
+		ref, ok := items.ItemRefByCodename(codename)
+		if !ok {
+			t.Fatal("missing", codename)
+		}
+		return enterworld.InventoryRow{Slot: slot, RefObjID: ref.RefObjID, Codename: codename, TypeFlags: ref.TypeFlags(), StackCount: count}
+	}
+	const trigger, dodging = "ITEM_ETC_E051123_AGILITY_SCROLL", "ITEM_ETC_E051123_EVATION_SCROLL"
+	c.MissionInventory = []enterworld.InventoryRow{row(20, flagWarTrophyCodename, 2), row(21, trigger, 5), row(22, dodging, 5)}
+	total, draws := 0.0, map[string]uint32{}
+	for _, gift := range flagWarTrophyGifts {
+		total += gift.Weight
+	}
+	start := 0.0
+	for _, gift := range flagWarTrophyGifts {
+		draws[gift.Codename] = uint32((start + gift.Weight/2) * 32767 / total)
+		start += gift.Weight
+	}
+	order := []string{trigger, dodging}
+	rt.DropRoll = func() (uint32, error) {
+		next := order[0]
+		order = order[1:]
+		return draws[next], nil
+	}
+	frames, err := rt.ExchangeFlagWarTrophies(c, halloweenSoOkCodename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := chat.EncodeChatNotice("You received: 1 Trigger Scroll, 1 Dodging Scroll")
+	if got := frames[len(frames)-2].Payload; !bytes.Equal(got, want) {
+		t.Fatalf("banner %q", got)
+	}
+	ex := rt.flagWarTrophyExchange()
+	given := []inventory.Item{{Codename: trigger, Quantity: 1}}
+	if got := rt.giftsBanner(ex, given, 3); got != fmt.Sprintf(flagWarTrophyLeftBanner, 1, 3) {
+		t.Fatalf("full bag: %q", got)
+	}
+	for _, gift := range flagWarTrophyGifts {
+		given = append(given, inventory.Item{Codename: gift.Codename, Quantity: uint16(gift.Count)})
+	}
+	if got := rt.giftsBanner(ex, given, 0); got != fmt.Sprintf(flagWarTrophyDoneBanner, len(given)) {
+		t.Fatalf("too long to name: %q", got)
 	}
 }
 
