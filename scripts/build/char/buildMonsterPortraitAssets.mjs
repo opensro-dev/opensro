@@ -53,6 +53,7 @@ import { containedPublicFile } from "../shared/assetPaths.mjs";
 import { writeIntoPublicTree } from "../shared/publicWrite.mjs";
 import { claimPublicFile } from "../shared/publicationLedger.mjs";
 import { writeJsonIfChanged } from "../shared/jsonOut.mjs";
+import { portraitDrawLanes } from "./portraitDrawLanes.mjs";
 import { clientBuildDefinitions } from "../../../apps/client-next/tools/build-metadata.mjs";
 import { publishedAssets } from "../../../apps/client-next/tools/published-assets.mjs";
 import { compareText } from "../shared/textOrder.mjs";
@@ -93,9 +94,6 @@ const MIN_STILL_BYTES = 100;
 const STILL_TIMEOUT_MS = 45000;
 // A failed page stays unusable even when Chrome rejects its close.
 const retiredPages = new WeakSet();
-// Viewer pages drawing at once (collectPortraitRows): four drew 3.2x one
-// page's rate with identical bytes, and eight no faster (#4337).
-const PORTRAIT_DRAW_LANES = 4;
 // Draws a row gets once the viewer has drawn a still (drawLane): the guild
 // flags failed a bare "render" now and then, and passed on the rerun of the
 // same inputs (#5658). A model that cannot draw fails every attempt.
@@ -883,12 +881,13 @@ async function publishPortraits( run ) {
 		}
 	}
 	const undescribed = drawable.filter( row => !descriptions.has( row.refObjId ) );
+	const drawLanes = portraitDrawLanes();
 	let down = null;
 	if ( undescribed.length > 0 ) {
 		const described = await describeQueue(
 			undescribed,
 			{ describe: ( row, lane ) => describeRow( run, row, lane ) },
-			PORTRAIT_DRAW_LANES
+			drawLanes
 		);
 		down = described.down;
 		for ( const [refObjId, description] of described.descriptions ) {
@@ -904,7 +903,7 @@ async function publishPortraits( run ) {
 	const jobs = groups.map( group => ({ ...group.representative, key: group.key }) );
 	const collected = down ?
 		{ outcomes: [], drawn: 0, down } :
-		await collectPortraitRows( jobs, drawPorts( run ), PORTRAIT_DRAW_LANES );
+		await collectPortraitRows( jobs, drawPorts( run ), drawLanes );
 	down ??= collected.down;
 	const groupBytes = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.bytes ] ) );
 	const groupSource = new Map( collected.outcomes.map( outcome => [ outcome.refObjId, outcome.source ] ) );
