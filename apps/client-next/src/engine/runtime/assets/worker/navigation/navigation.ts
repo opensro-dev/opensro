@@ -10,6 +10,7 @@ into admitted NavigationProduct instances.
 ===========================================================================
 */
 
+import { createJsonDocuments } from "@/engine/foundation/assets/json-documents";
 import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type {
 	DungeonManifest,
@@ -221,9 +222,11 @@ async function navigationMeshes(
 /*
 ================
 createNavigationResources
+
+document answers the region catalogue and the object index.
 ================
 */
-export function createNavigationResources() {
+export function createNavigationResources( document = createJsonDocuments() ) {
 	return {
 		async resolve(
 			bytes: Uint8Array,
@@ -253,7 +256,7 @@ export function createNavigationResources() {
 			if ( !rows.some( r => r.dx === 0 && r.dz === 0 ) ) {
 				throw Error( "Navigation bundle does not cover requested region " + regionId );
 			}
-			const catalog = parseJson<Catalog>( await read( CATALOG_PATH ) );
+			const catalog = await document<Catalog>( CATALOG_PATH, read );
 			const neighbours = missingNeighbours( sx, sz, rows, catalog );
 			const neighbourBytes = await Promise.all( neighbours.map( n => read( n.path ) ) );
 			for ( let i = 0; i < neighbours.length; i++ ) {
@@ -287,7 +290,7 @@ export function createNavigationResources() {
 				bsr = new Map<number, NavBsr>();
 			const indices = await Promise.all(
 				indexSources( sources ).map( async item =>
-					typeof item === "string" ? parseJson<NavResources>( await read( item ) ) : item
+					typeof item === "string" ? document<NavResources>( item, read ) : item
 				)
 			);
 			for ( const index of indices ) addBsr( bsr, index, ids );

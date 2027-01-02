@@ -10,6 +10,7 @@ once per resource, since a town places the same meshes hundreds of times.
 
 ===========================================================================
 */
+import { createJsonDocuments } from "@/engine/foundation/assets/json-documents";
 import { heightRange } from "@/engine/foundation/rendering/terrain-associations";
 import { clothData } from "@/engine/foundation/animation/cloth";
 
@@ -117,8 +118,8 @@ function freeStreams( { positions, normals, uvs, colors, maskUVs, indices }: Geo
 createWorldDecoder
 ================
 */
-export function createWorldDecoder( budget = WORLD_DECODE_BYTES ) {
-	const resources = createWorldResources();
+export function createWorldDecoder( budget = WORLD_DECODE_BYTES, documents = createJsonDocuments() ) {
+	const resources = createWorldResources( documents );
 	const decoder = {
 		resolve: resources.resolve,
 		resolveTerrain: resources.resolveTerrain,

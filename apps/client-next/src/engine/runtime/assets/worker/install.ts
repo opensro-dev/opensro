@@ -22,8 +22,9 @@ and reports no loading activity. Files already installed by an earlier
 session are skipped without being read.
 
 Port-only, not native (#3926): the list's last tier ("rest") is every other
-delivered file - the whole game. The essentials above install either way,
-exactly as before; the rest installs only while the Experimental "Download
+delivered file - the whole game. The essentials above install whether that
+row is on or off (a phone gets no list at all until the row is on, see
+assets.ts install); the rest installs only while the Experimental "Download
 the whole game" row is on, and even then it waits out a data saver, a slow
 connection, or too little room under the storage quota, resuming on its own
 when the reason clears. Turning the row off stops the rest where it stands;
@@ -57,7 +58,7 @@ export const BACKGROUND_INSTALL_VERSION = 1;
 export const INSTALL_LIST_BYTES = 16 << 20;
 export const MAX_INSTALL_PATHS = 131072;
 // The tier the Experimental row gates (#3926); every other tier is an
-// essential and installs either way, as before.
+// essential and installs whenever the list does.
 const REST_TIER = "rest";
 // While the whole-game pass waits out a pause reason it re-reads the
 // environment this often, so a cleared reason resumes it on its own.

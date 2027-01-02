@@ -7700,6 +7700,16 @@
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/audio/fireworks/fireworks.ts",
 			"functions": ["set"]
+		},
+		{
+			"consumer": "src/engine/foundation/assets/json-documents.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": ["callback:resolve:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/assets/json-documents.ts",
+			"provider": "src/engine/runtime/assets/worker/world-load.ts",
+			"functions": ["readWorldResource"]
 		}
 	],
 	"boundaries": [
