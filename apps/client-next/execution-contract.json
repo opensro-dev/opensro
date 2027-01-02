@@ -7730,6 +7730,11 @@
 			"consumer": "src/engine/runtime/viewer/viewer.ts",
 			"provider": "src/engine/runtime/renderer/characters/character-emitters.ts",
 			"functions": ["restartRandom"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/bug-report/bug-report.ts",
+			"functions": ["takeRestart"]
 		}
 	],
 	"boundaries": [

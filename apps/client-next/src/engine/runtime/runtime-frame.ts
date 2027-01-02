@@ -106,7 +106,7 @@ answers for the stages only the loop holds.
 */
 export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	const crowd = createCrowdCadence();
-	let restart = ports.restart;
+	let restartTaken = false;
 	// Read one by one, not destructured: the execution map follows a
 	// property read to the owner behind it (tools/execution/facts.mjs).
 	const lifetime = ports.lifetime, dispose = ports.dispose, state = ports.state, input = ports.input;
@@ -286,6 +286,20 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 
 	/*
 	================
+	fileRestart
+
+	The first signed-in phase files the restart this tab still holds.
+	================
+	*/
+	function fileRestart() {
+		restartTaken = true;
+		const message = ports.takeRestart();
+		if ( !message ) return;
+		sessions.send( { kind: "client-report", incidentKind: "degraded", code: MOBILE_RESTART_CODE, message } );
+	}
+
+	/*
+	================
 	receiveSession
 	================
 	*/
@@ -293,15 +307,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		const published = simulation.pollSession();
 		if ( !published ) return;
 		state.session = published;
-		if ( restart && restartReportable( published.phase ) ) {
-			sessions.send( {
-				kind: "client-report",
-				incidentKind: "degraded",
-				code: MOBILE_RESTART_CODE,
-				message: restart
-			} );
-			restart = undefined;
-		}
+		if ( !restartTaken && restartReportable( published.phase ) ) fileRestart();
 		characters.crestSource( published.marksBase, published.crestPrefix );
 	}
 

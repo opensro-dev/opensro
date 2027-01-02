@@ -26,6 +26,12 @@ import type { GpuAllocationTotals } from "@/engine/foundation/rendering/gpu-allo
 
 // The tab's page-lifetime marker (sessionStorage).
 const PAGE_LIFETIME_KEY = "sro:page-lifetime:1";
+// The tab's restart that no signed-in page has filed yet (sessionStorage).
+const UNFILED_RESTART_KEY = "sro:unfiled-restart:1";
+// The only text mobileRestartSummary writes: storage is untrusted, and no
+// other text may reach the report's message.
+const RESTART_TEXT = /^iOS unclean restart phase=[a-z-]+(?: [A-Za-z]+=[a-z0-9]+)*$/;
+const RESTART_TEXT_LIMIT = 500;
 
 // How often the living page rewrites the marker.
 export const PAGE_LIFETIME_BEAT_MS = 30_000;
@@ -33,7 +39,8 @@ export const PAGE_LIFETIME_BEAT_MS = 30_000;
 export const STARTUP_BEAT_MS = 2_000;
 const STARTUP_WINDOW_MS = 60_000;
 // Capture short iOS sessions without keeping the startup write rate during play.
-const EARLY_WORLD_BEAT_MS = 10_000;
+// An iPhone's page ended up to 10 s after its last beat (2027-01-02).
+const EARLY_WORLD_BEAT_MS = 2_000;
 const EARLY_WORLD_WINDOW_MS = 120_000;
 // In steady play this covers a five-minute hunt and two minutes idle.
 const HISTORY_LIMIT = 16;
@@ -460,6 +467,71 @@ export function mobileRestartSummary( page: PreviousPage | null, agent: string )
 		boundedCounter( page.secondsSinceLastBeat ) +
 		" entities=" + boundedCounter( page.lastEntities ) + " gpuMiB=" + last + " recentPeakMiB=" + high +
 		allocationSummary( page, samples );
+}
+
+/*
+================
+holdRestart
+
+Boot: keep the dead page's summary in the tab until a signed-in page files
+it. Safari can end the next page too, before its sign-in, and that page's
+own marker then stood in for the crash that mattered (#4545). The first
+unfiled restart is the one kept; the later ones are counted.
+================
+*/
+export function holdRestart( page: PreviousPage | null, agent: string, hooks: PageLifetimeHooks = {} ): void {
+	const summary = mobileRestartSummary( page, agent );
+	const storage = hooks.storage !== undefined ? hooks.storage : sessionStorageOrNull();
+	if ( !summary || !storage ) return;
+	const held = heldRestart( storage );
+	try {
+		storage.setItem(
+			UNFILED_RESTART_KEY,
+			JSON.stringify( held ? { text: held.text, later: held.later + 1 } : { text: summary, later: 0 } )
+		);
+	} catch {
+		// A diagnostics write must never surface as a page failure.
+	}
+}
+
+/*
+================
+takeRestart
+
+The held restart as its report's message, once.
+================
+*/
+export function takeRestart( hooks: PageLifetimeHooks = {} ): string | undefined {
+	const storage = hooks.storage !== undefined ? hooks.storage : sessionStorageOrNull();
+	const held = storage && heldRestart( storage );
+	if ( !held ) return undefined;
+	try {
+		storage.removeItem( UNFILED_RESTART_KEY );
+	} catch {
+		// A refused clear can only repeat the report on the next page.
+	}
+	return held.later ? held.text + " laterRestarts=" + boundedCounter( held.later ) : held.text;
+}
+
+/*
+================
+heldRestart
+
+The stored restart, or null for none or for text this file did not write.
+================
+*/
+function heldRestart( storage: Storage ): { text: string; later: number; } | null {
+	try {
+		const held = JSON.parse( storage.getItem( UNFILED_RESTART_KEY ) ?? "null" ) as {
+			text?: unknown;
+			later?: unknown;
+		} | null;
+		const text = held?.text, later = held?.later;
+		if ( typeof text !== "string" || text.length > RESTART_TEXT_LIMIT || !RESTART_TEXT.test( text ) ) return null;
+		return { text, later: typeof later === "number" ? boundedCounter( later ) : 0 };
+	} catch {
+		return null;
+	}
 }
 
 /*

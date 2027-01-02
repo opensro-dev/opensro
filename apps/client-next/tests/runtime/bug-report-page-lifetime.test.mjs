@@ -23,15 +23,18 @@ const {
 	STARTUP_BEAT_MS,
 	beatPageLifetime,
 	endPageLifetime,
+	holdRestart,
 	gpuTotalsOrNull,
 	startPageLifetime,
 	takePreviousPage,
-	mobileRestartSummary
+	mobileRestartSummary,
+	takeRestart
 } = await import( sourceFileUrl( "src/engine/runtime/bug-report/page-lifetime.ts" ).href );
 const { restartReportable } = await import( sourceFileUrl( "src/engine/runtime/runtime-phases.ts" ).href );
 const { createDiagnosticUpload } = await import( sourceFileUrl( "src/engine/runtime/bug-report/archive.ts" ).href );
 
 const KEY = "sro:page-lifetime:1";
+const UNFILED_KEY = "sro:unfiled-restart:1";
 const SCALED_SCENE = {
 	sceneWidth: 720,
 	sceneHeight: 728,
@@ -49,7 +52,7 @@ const SCALED_SCENE = {
 // have carried it: a device request unanswered for half a minute.
 const RENDERER_STARTING = { devicePhase: "starting", startStage: "device", devicesStarted: 2, deviceAgeMs: 31000 };
 const T0 = 1_700_000_000_000;
-const EARLY_WORLD_MS = 10_000;
+const EARLY_WORLD_MS = 2_000;
 const EARLY_WINDOW_MS = 120_000;
 const MIB = 1_048_576;
 const HISTORY_LIMIT = 16;
@@ -159,7 +162,7 @@ test("iOS samples the first two minutes of world play even after a slow login", 
 	assert.equal( h.marker().lastBeatMs, entered + EARLY_WORLD_MS );
 	const previous = takePreviousPage( entered + EARLY_WORLD_MS, h.hooks );
 	const text = mobileRestartSummary( previous, "iPhone" );
-	assert.match( text, /spanSec=10 startMiB=55 startBuffersMiB=15 startTexturesMiB=40/ );
+	assert.match( text, /spanSec=2 startMiB=55 startBuffersMiB=15 startTexturesMiB=40/ );
 	endPageLifetime();
 });
 
@@ -170,7 +173,7 @@ test("iOS returns to the ordinary interval and keeps a bounded history after the
 	startPageLifetime( () => h.live, { ...h.hooks, agent: "iPad" } );
 	for ( let ms = EARLY_WORLD_MS; ms <= EARLY_WINDOW_MS; ms += EARLY_WORLD_MS ) beatPageLifetime( T0 + ms );
 	const end = T0 + EARLY_WINDOW_MS;
-	assert.equal( h.marker().history.length, 1 + EARLY_WINDOW_MS / EARLY_WORLD_MS );
+	assert.equal( h.marker().history.length, HISTORY_LIMIT );
 	assert.equal( h.marker().lastBeatMs, end );
 	beatPageLifetime( end + PAGE_LIFETIME_BEAT_MS - 1 );
 	assert.equal( h.marker().lastBeatMs, end );
@@ -442,5 +445,53 @@ test("a page that resumes its session reports the previous one before the world 
 	}
 	for ( const phase of [ "signed-out", "authenticating", "failed" ] ) {
 		assert.equal( restartReportable( phase ), false, phase );
+	}
+});
+
+test("a page that dies before its sign-in does not replace the crash before it", () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.start();
+	beatPageLifetime( T0 + PAGE_LIFETIME_BEAT_MS );
+	h.live.phase = "startup";
+	for ( const second of [ 35, 36, 37 ] ) {
+		h.setNow( T0 + second * 1000 );
+		holdRestart( takePreviousPage( T0 + second * 1000, h.hooks ), "iPhone", h.hooks );
+		h.start();
+	}
+	const message = takeRestart( h.hooks );
+	assert.match( message, /^iOS unclean restart phase=world ageSec=30 gapSec=5 / );
+	assert.match( message, / laterRestarts=2$/ );
+	assert.equal( takeRestart( h.hooks ), undefined, "a restart is filed once" );
+	endPageLifetime();
+});
+
+test("a reload before the sign-in keeps the crash, and a computer's is never held", () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.start();
+	const page = takePreviousPage( T0 + 1000, h.hooks );
+	holdRestart( page, "desktop", h.hooks );
+	assert.equal( takeRestart( h.hooks ), undefined );
+	holdRestart( page, "iPhone", h.hooks );
+	h.start();
+	endPageLifetime();
+	holdRestart( takePreviousPage( T0 + 2000, h.hooks ), "iPhone", h.hooks );
+	assert.match( takeRestart( h.hooks ), /phase=world ageSec=0 gapSec=1 entities=3 [^]*$/ );
+});
+
+test("text another page or player left in the storage never reaches the report", () => {
+	const h = harness();
+	for (
+		const raw of [
+			"not json",
+			"null",
+			JSON.stringify( { text: "someone's name" } ),
+			JSON.stringify( { text: "iOS unclean restart phase=world name=Some One" } ),
+			JSON.stringify( { text: "iOS unclean restart phase=world" + " a=1".repeat( 200 ) } )
+		]
+	) {
+		h.stored.set( UNFILED_KEY, raw );
+		assert.equal( takeRestart( h.hooks ), undefined, raw.slice( 0, 60 ) );
 	}
 });
