@@ -386,3 +386,40 @@ func TestUniqueKillsBelongToTheirSpawn(t *testing.T) {
 		}
 	}
 }
+
+/*
+================
+TestUniquePairBesideAnEventUnique
+
+A normal unique raised beside a living pair hides neither copy, and counts
+again once it stands alone.
+================
+*/
+func TestUniquePairBesideAnEventUnique(t *testing.T) {
+	const str, intel, event = 1, 2, 3
+	state := &divisionMonsterState{}
+	spawn := func(ref, gid uint32, at int64) {
+		state.markUniqueSpawn(pairTestBase, uniqueSpawn{refObjID: ref, gid: gid, atMs: at})
+	}
+	line := func() *uniqueTimeline { return state.uniqueTimes[pairTestBase] }
+	expect := func(step string, want ...UniqueVersion) {
+		t.Helper()
+		if got := line().versions([]uint32{pairTestSTR, pairTestINT}); !slices.Equal(got, want) {
+			t.Errorf("%s: versions = %+v, want %+v", step, got, want)
+		}
+	}
+	version := func(ref uint32, alive bool) UniqueVersion {
+		return UniqueVersion{RefObjID: ref, Alive: alive, SpawnedAtMs: 100}
+	}
+	spawn(pairTestSTR, str, 100)
+	spawn(pairTestINT, intel, 100)
+	state.markUniqueDeath(pairTestBase, str)
+	spawn(pairTestBase, event, 200)
+	expect("event unique up", version(pairTestSTR, false), version(pairTestINT, true))
+	state.markUniqueDeath(pairTestBase, event)
+	expect("event unique down", version(pairTestSTR, false), version(pairTestINT, true))
+	state.markUniqueDeath(pairTestBase, intel)
+	expect("both down", version(pairTestSTR, false), version(pairTestINT, false))
+	spawn(pairTestBase, event, 300)
+	expect("the normal unique alone")
+}

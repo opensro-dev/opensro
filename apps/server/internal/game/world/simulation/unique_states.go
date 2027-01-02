@@ -41,8 +41,9 @@ setup). A per-reference counter with one spawn time showed a killed
 copy's neighbour as "up since" the dead copy's spawn; each copy is its own
 row here, and a death or despawn removes exactly the copy it names.
 
-A pair's two copies (unique_pairs.go) file under their species, and paired
-says that the last spawn was one.
+A pair's two copies (unique_pairs.go) file under their species. paired says
+that the unique is told as those two (settlePair), pairAtMs when they
+spawned.
 ================
 */
 type uniqueTimeline struct {
@@ -50,6 +51,7 @@ type uniqueTimeline struct {
 	spawnedAtMs int64
 	regionID    uint16
 	paired      bool
+	pairAtMs    int64
 }
 
 // uniqueSpawn is one unique that just entered the world: the reference it
@@ -167,7 +169,30 @@ func (state *divisionMonsterState) markUniqueSpawn(ref uint32, spawn uniqueSpawn
 	line.copies[spawn.gid] = UniqueCopy{RefObjID: spawn.refObjID, RegionID: spawn.regionID, SpawnedAtMs: spawn.atMs}
 	line.spawnedAtMs = spawn.atMs
 	line.regionID = spawn.regionID
-	line.paired = spawn.refObjID != ref
+	if spawn.refObjID != ref {
+		line.pairAtMs = spawn.atMs
+	}
+	line.settlePair(ref)
+}
+
+/*
+================
+settlePair
+
+Tells the unique as its STR and INT copy while either stands, also beside a
+normal one that an event or a game master raised, and as the normal unique
+once only that is left. With nothing standing the last answer holds: it says
+who fell.
+================
+*/
+func (line *uniqueTimeline) settlePair(ref uint32) {
+	if len(line.copies) == 0 {
+		return
+	}
+	line.paired = false
+	for _, standing := range line.copies {
+		line.paired = line.paired || standing.RefObjID != ref
+	}
 }
 
 /*
@@ -186,6 +211,7 @@ func (state *divisionMonsterState) markUniqueDeath(ref, gid uint32) {
 	}
 	if line := state.uniqueTimes[ref]; line != nil {
 		delete(line.copies, gid)
+		line.settlePair(ref)
 	}
 }
 
@@ -220,8 +246,8 @@ func (line *uniqueTimeline) livingCopies() []UniqueCopy {
 ================
 versions
 
-The two halves of the pair this unique last spawned as, in copyRefs' order,
-or nil for a normal spawn.
+The two halves of the pair this unique is told as, in copyRefs' order, or
+nil for a normal one.
 ================
 */
 func (line *uniqueTimeline) versions(copyRefs []uint32) []UniqueVersion {
@@ -234,7 +260,7 @@ func (line *uniqueTimeline) versions(copyRefs []uint32) []UniqueVersion {
 	}
 	out := make([]UniqueVersion, len(copyRefs))
 	for i, ref := range copyRefs {
-		out[i] = UniqueVersion{RefObjID: ref, Alive: living[ref], SpawnedAtMs: line.spawnedAtMs}
+		out[i] = UniqueVersion{RefObjID: ref, Alive: living[ref], SpawnedAtMs: line.pairAtMs}
 	}
 	return out
 }
