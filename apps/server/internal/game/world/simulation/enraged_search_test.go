@@ -78,7 +78,8 @@ func TestEnragedSearchFindsAdmittedGround(t *testing.T) {
 TestEnragedSearchRefusesSafeZonesAndForbiddenGround
 
 A nest in a safe-zone region, forbidden ground everywhere, ground the
-surface sampler refuses and a closed object each leave no point.
+surface sampler refuses, a closed object and ground nobody can walk to
+each leave no point.
 ================
 */
 func TestEnragedSearchRefusesSafeZonesAndForbiddenGround(t *testing.T) {
@@ -100,6 +101,11 @@ func TestEnragedSearchRefusesSafeZonesAndForbiddenGround(t *testing.T) {
 	closed.SetSpawnClosedObjectCheck(func(Spawn) bool { return true })
 	if _, ok := closed.SearchEnraged(searchRequest(100, nil)); ok {
 		t.Fatal("a point inside a closed object was drawn")
+	}
+	hilltop := searchRequest(100, nil)
+	hilltop.Reachable = func(Spawn) bool { return false }
+	if _, ok := searchTestState(t, monsterTestRegion).SearchEnraged(hilltop); ok {
+		t.Fatal("a point nobody can walk to was drawn")
 	}
 }
 

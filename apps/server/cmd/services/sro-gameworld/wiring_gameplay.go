@@ -914,7 +914,7 @@ func newGameplayPlane(
 	}
 	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
 	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items, newServerMissionWorlds(
-		newEnragedWorld(game.deps.MonsterState, game.items, game.textdataDir),
+		newEnragedWorld(game.deps.MonsterState, game.items, game.water, game.textdataDir),
 		newTreasureWorld(game.deps.MonsterState, game.items, game.water, game.textdataDir)))
 	if game.fireworks, err = openFireworks(game.divisionID); err != nil {
 		return nil, err
