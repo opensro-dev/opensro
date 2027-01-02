@@ -47,12 +47,14 @@ func TestStrIntUniquesRuleNamesWhereTheyAppear(t *testing.T) {
 
 /*
 ================
-TestShippedStrIntUniquesAreForEvents
+TestShippedStrIntUniquesComeInPairs
 
-The shard loads the copies for events and keeps the field's uniques native.
+The shard spawns a field unique as the normal one or as its two copies, and
+keeps the hive setting a pair depends on: without it a stuck copy gives its
+place back and a third unique can spawn.
 ================
 */
-func TestShippedStrIntUniquesAreForEvents(t *testing.T) {
+func TestShippedStrIntUniquesComeInPairs(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "config", "shard-settings.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +64,10 @@ func TestShippedStrIntUniquesAreForEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(monster.EnvStrIntUniques, settings[monster.EnvStrIntUniques])
-	if got := monster.StrIntUniquesFromEnv(); got != monster.StrIntEvents {
+	if got := monster.StrIntUniquesFromEnv(); got != monster.StrIntPairs {
 		t.Fatalf("the shard's %s is %q", monster.EnvStrIntUniques, settings[monster.EnvStrIntUniques])
+	}
+	if got := settings["SRO_UNIQUE_HOLDS_NEST"]; got != "on" {
+		t.Fatalf("pairs without SRO_UNIQUE_HOLDS_NEST=on, it is %q", got)
 	}
 }
