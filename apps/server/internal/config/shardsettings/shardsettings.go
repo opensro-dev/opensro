@@ -1019,8 +1019,9 @@ var Settings = []Setting{
 	// Port-only, not native: build-locked STR and INT copies of the field
 	// uniques, each admitting only a character whose permanent allocation
 	// matches. Off is the native population; "events" loads the copies for
-	// events to spawn and leaves the field alone; "on" also puts them in the
-	// field, where they share the species' spawn points and never stand
+	// events to spawn and leaves the field alone; "pairs" also lets half of
+	// the field spawns be the two copies, far apart, in place of the normal
+	// unique (simulation/unique_pairs.go); "on" puts them all in the field, where they share the species' spawn points and never stand
 	// on one already held (monster/strint_uniques.go).
 	{Env: "SRO_STR_INT_UNIQUES", NomadVar: "str_int_uniques", Default: "off", Catalogue: true},
 	// Owner, 2026-10-18: respawning unique nests draw over 45-90 minutes
