@@ -127,12 +127,13 @@ const (
 	// jobKillPairPrune is the pair count past which stale pairs are dropped.
 	jobKillPairPrune = 1024
 	// announcePlusMin is the lowest plus a reinforcement notice announces
-	// (owner decision 2026-11-14: +8 and above, with no upper ceiling;
-	// it replaced 2026-10-18's +7).
-	announcePlusMin = 8
+	// (this server's rule since 2027-01-02: +9 and above, with no upper
+	// ceiling, as the failure line starts; before it +8, and +7 first).
+	announcePlusMin = 9
 	// breakNoticePerCharacterMs is #1738's per-character window on top of
 	// the break kind's per-minute shard cap: one character's repeated
-	// breaks show at most one notice per ten minutes.
+	// failures show at most one notice per ten minutes, and one more for
+	// each higher plus attempted in them (a failed +9 never hides a +11).
 	breakNoticePerCharacterMs = 10 * 60_000
 	// announcePlusGreatAt is the plus whose tiered notice leads
 	// "Great success!"; from announcePlusLegendaryAt it leads
@@ -161,7 +162,7 @@ const (
 	announceSoxDrop announceKind = iota
 	announcePlus
 	// announceHighPlus is a success at announcePlusGreatAt or above. It has
-	// no cap, so a run of +8s never swallows a +14, and takes no room in
+	// no cap, so a run of +9s never swallows a +14, and takes no room in
 	// announcePlus's bucket.
 	announceHighPlus
 	announceJobKill
@@ -258,9 +259,16 @@ type announcer struct {
 	windows map[announceWindowKey][]int64
 	pairs   map[string]int64
 	// breaks is #1738's per-character window: division and character name
-	// to the last break notice's time. The name keys the window only; it
+	// to the last break notice. The name keys the window only; it
 	// never leaves the server (the notice names the alias or "a player").
-	breaks map[string]int64
+	breaks map[string]failNotice
+}
+
+// failNotice is a character's last failure notice: when it posted and the
+// plus that attempt was for.
+type failNotice struct {
+	atMs      int64
+	attempted int
 }
 
 type announceWindowKey struct {
@@ -504,7 +512,7 @@ func plusNoticeLead(plus uint8, tiers bool) string {
 ================
 Runtime.announcePlus
 
-Item 2: a reinforcement that succeeded into +8 or above, after its commit,
+Item 2: a reinforcement that succeeded into +9 or above, after its commit,
 naming a sealed item's seal as the drop notice does. The line takes the
 later client's announcement wording (#3260, owner ask 2026-11-12, on the
 UIIT_MSG_REINFORCERR_SUCCESS_CENTER pattern): "[<player>] has succeded

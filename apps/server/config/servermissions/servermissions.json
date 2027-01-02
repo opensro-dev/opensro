@@ -25,7 +25,7 @@
 			"name": "Trade Festival",
 			"unit": "deliveries",
 			"description": "Deliver 5-star cargo between cities.\nThieves: sell 5-star hauls stolen from players at Thief Town.\nGoods taken from AI caravans do not count.",
-			"target": 20,
+			"target": 10,
 			"params": { "stars": 5 }
 		}
 	],
