@@ -400,6 +400,8 @@ export interface Renderer extends Disposable {
 	characterBounds?( gid: number ): readonly [number, number, number, number, number, number] | null;
 	/** Port-only: the 3D viewer's studio light (key, fill and direction); null keeps the environment's. */
 	setViewerLight?( light: ViewerLight | null ): void;
+	/** Port-only: the next particle draws from the start of the random table (the 3D viewer's stills). */
+	restartParticleRandom?(): void;
 	characterParticleSnapshot( gid: number ): { readonly matrix: Float32Array; readonly regionId: number; } | null;
 	characterParticleTime( gid: number ): number | undefined;
 	presentationNight(): boolean;

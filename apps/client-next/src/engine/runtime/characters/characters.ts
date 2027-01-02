@@ -1056,7 +1056,10 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 	}
 
 	const feedbackPorts = { effects, orbs, published };
-	const viewerQueries = createViewerQueries( { published, appearances, output }, resourceFor );
+	const viewerQueries = createViewerQueries(
+		{ published, appearances, output, ready: resources.ready },
+		resourceFor
+	);
 	return {
 		/*
 		================
@@ -1335,6 +1338,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		dressed: viewerQueries.dressed,
 		glows: viewerQueries.glows,
 		glowing: viewerQueries.glowing,
+		effects: viewerQueries.effects,
 		linkedRide: viewerQueries.linkedRide,
 		describe: viewerQueries.describe,
 		/*

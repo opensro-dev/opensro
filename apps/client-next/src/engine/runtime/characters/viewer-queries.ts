@@ -16,7 +16,7 @@ import type { CharacterActor } from "@/engine/contracts/character";
 import type { AnimationMetadata } from "@/engine/foundation/animation/animation-metadata";
 import type { StillDescription } from "@/engine/foundation/ui/viewer-request";
 import type { DeathModel, ItemPresentation, Resource } from "./internal/catalogue-rows";
-import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
+import { effectProgramModel, isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
 import { modelAmbientParticles } from "@/engine/foundation/animation/model-emission";
 
 // Only a monster links a characterInfo ride (presentation-auxiliary.ts
@@ -54,6 +54,8 @@ export interface ViewerQuerySources {
 	>;
 	// The frame's published results: read live, since a frame replaces its map.
 	readonly output: { readonly displayed: ReadonlyMap<number, CharacterActor>; };
+	// Whether a model or an effect program is resident.
+	readonly ready: ( path: string ) => boolean;
 }
 
 /*
@@ -99,6 +101,37 @@ function describedParticles(
 
 /*
 ================
+effectPrograms
+
+Every effect program the entity's frame may start: the described
+particles, the sets its animation fires (also on a dressed actor, whose
+appearance does not list them) and its worn handles' ambient sets.
+================
+*/
+function effectPrograms(
+	resource: Resource,
+	appearance:
+		| {
+			readonly particles: readonly unknown[];
+			readonly auxiliary: readonly { readonly entry: { readonly particleModifiers?: unknown; }; }[];
+		}
+		| undefined
+): ReadonlySet<string> {
+	const particles = [
+		...describedParticles( resource, appearance ),
+		...(resource.animationParticles ?? []).flatMap( set => [ ...set.particles ] ),
+		...(appearance?.auxiliary ?? []).flatMap( ( { entry } ) => modelAmbientParticles( entry.particleModifiers ) )
+	];
+	const programs = new Set<string>();
+	for ( const particle of particles ) {
+		const path = (particle as { effectPath?: unknown; }).effectPath;
+		if ( typeof path === "string" ) programs.add( effectProgramModel( path ) );
+	}
+	return programs;
+}
+
+/*
+================
 createViewerQueries
 
 resourceFor is characters.ts's appearance lookup (appearance-lookup.ts).
@@ -108,7 +141,7 @@ export function createViewerQueries(
 	sources: ViewerQuerySources,
 	resourceFor: ( entity: EntityState ) => Resource | undefined
 ) {
-	const { published, appearances, output } = sources;
+	const { published, appearances, output, ready } = sources;
 	return {
 		/*
 		================
@@ -191,6 +224,24 @@ export function createViewerQueries(
 				}
 			}
 			return drawn >= wanted;
+		},
+		/*
+		================
+		effects
+
+		Whether the entity starts effect programs, and whether all of them are
+		resident. An emitter whose program is still loading is skipped at its
+		trigger (animation-emission.ts), so a picture drawn before then shows
+		whatever had arrived: two drawings of one treasure box differed by it.
+		================
+		*/
+		effects( entity: EntityState ): "none" | "loading" | "loaded" {
+			const resource = resourceFor( entity );
+			if ( !resource ) return "none";
+			const programs = effectPrograms( resource, appearances.get( entity.gid ) );
+			if ( !programs.size ) return "none";
+			for ( const path of programs ) if ( !ready( path ) ) return "loading";
+			return "loaded";
 		},
 		/*
 		================

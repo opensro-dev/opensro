@@ -1472,7 +1472,7 @@
 			"consumer": "src/engine/runtime/viewer/viewer.ts",
 			"provider": "src/engine/runtime/characters/viewer-queries.ts",
 			"functions": [
-				"knows",
+				"effects", "knows",
 				"itemType",
 				"dressed",
 				"glows",
@@ -7720,6 +7720,16 @@
 			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
 			"provider": "src/engine/runtime/renderer/characters/pose-reports.ts",
 			"functions": ["take"]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/viewer-queries.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": ["ready"]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"functions": ["restartRandom"]
 		}
 	],
 	"boundaries": [

@@ -150,6 +150,7 @@ export interface ViewerCharacters {
 	dressed( gid: number ): boolean;
 	glows( gid: number ): boolean;
 	glowing( gid: number ): boolean;
+	effects( entity: EntityState ): "none" | "loading" | "loaded";
 	describe( entity: EntityState ): StillDescription | undefined;
 	linkedRide( entity: EntityState ): number | null | undefined;
 	error(): string | null | undefined;
@@ -471,6 +472,42 @@ export function createViewer( host: ViewerHost ) {
 	};
 	/*
 	================
+	place
+
+	The batch's next monster in the drawn one's place, as a page of its own
+	would begin it: its waits and its framing start over, and so does the
+	random table its particles draw from, or one monster's picture would
+	depend on the ones drawn before it.
+	================
+	*/
+	const place = ( refObjId: number ) => {
+		const gid = entity.gid + 1;
+		host.characters.receiveLifecycle( [ { kind: "despawn", gid: entity.gid } ] );
+		// The gap passes before the next one is there: inside its first step it
+		// would count as its animation's time and fire its effects early. From
+		// a whole second on, every frame rounds to the same milliseconds.
+		pose = Math.ceil( pose ) + BATCH_GAP_SECONDS;
+		host.characters.step( [], null, pose );
+		entity = viewerEntity( { kind: "monster", refObjId, still: true, size: viewport.width, batch: true }, gid );
+		entities = [ entity ];
+		last = -1;
+		elapsed = 0;
+		settled = 0;
+		// The glow wait is the new monster's own (8EA960's glows are per doll).
+		glowWaitAt = -1;
+		glowingAt = -1;
+		reading = false;
+		finished = false;
+		camera = null;
+		box = null;
+		framing = true;
+		fitting = { widened: 0, refits: 0 };
+		host.characters.receiveLifecycle( [ { kind: "spawn", entity } ] );
+		host.wake();
+		host.renderer.restartParticleRandom?.();
+	};
+	/*
+	================
 	next
 
 	A batch still's next monster: the drawn one leaves, the next spawns in
@@ -486,25 +523,7 @@ export function createViewer( host: ViewerHost ) {
 			return Promise.reject( viewerError( "bad-request" ) );
 		}
 		const still = armStill();
-		const gid = entity.gid + 1;
-		host.characters.receiveLifecycle( [ { kind: "despawn", gid: entity.gid } ] );
-		entity = viewerEntity( { kind: "monster", refObjId, still: true, size: viewport.width, batch: true }, gid );
-		entities = [ entity ];
-		last = -1;
-		elapsed = 0;
-		settled = 0;
-		// The glow wait is the new monster's own (8EA960's glows are per doll).
-		glowWaitAt = -1;
-		glowingAt = -1;
-		pose += BATCH_GAP_SECONDS;
-		reading = false;
-		finished = false;
-		camera = null;
-		box = null;
-		framing = true;
-		fitting = { widened: 0, refits: 0 };
-		host.characters.receiveLifecycle( [ { kind: "spawn", entity } ] );
-		host.wake();
+		place( refObjId );
 		return still;
 	};
 	if ( request?.batch ) window.__viewerNext = next;
@@ -537,24 +556,7 @@ export function createViewer( host: ViewerHost ) {
 		describeArmed = true;
 		// An unawaited rejection is still reported through fail().
 		described.catch( () => {} );
-		const gid = entity.gid + 1;
-		host.characters.receiveLifecycle( [ { kind: "despawn", gid: entity.gid } ] );
-		entity = viewerEntity( { kind: "monster", refObjId, still: true, size: viewport.width, batch: true }, gid );
-		entities = [ entity ];
-		last = -1;
-		elapsed = 0;
-		settled = 0;
-		glowWaitAt = -1;
-		glowingAt = -1;
-		pose += BATCH_GAP_SECONDS;
-		reading = false;
-		finished = false;
-		camera = null;
-		box = null;
-		framing = true;
-		fitting = { widened: 0, refits: 0 };
-		host.characters.receiveLifecycle( [ { kind: "spawn", entity } ] );
-		host.wake();
+		place( refObjId );
 		return described;
 	};
 	if ( request?.batch ) window.__viewerDescribe = describeNext;
@@ -737,30 +739,40 @@ export function createViewer( host: ViewerHost ) {
 			if ( !camera ) return "draw";
 			// A still of a doll with effect particles (a SoX glow, 8EA960)
 			// settles once they draw and have run GLOW_WARMUP_MS, or after
-			// GLOW_WAIT_MS (GLOW_BUILD_WAIT_MS) without them.
+			// GLOW_WAIT_MS (GLOW_BUILD_WAIT_MS) without them. A model whose
+			// effects are no glow (its ambient set, its animation's) only waits
+			// until their programs are in: how many frames they then run is the
+			// same in every drawing.
 			// The warm-up counts on the presentation clock, the give-up on wall
 			// time (an effect still loading is not part of the picture).
 			const glows = host.characters.glows( entity.gid ), clock = request?.still ? pose * 1000 : elapsed;
+			const effects = request?.still ? host.characters.effects( entity ) : "none",
+				carries = glows || effects !== "none";
 			// Only a still that waits asks for the passes: the facts are gathered
 			// anew on every read, too much for a live view's every frame.
-			const built = !request?.still || !glows || glowingAt >= 0 ||
+			const built = !request?.still || !carries || glowingAt >= 0 ||
 				particleGraphsSettled( host.renderer.adapterFacts() );
-			if ( glows ) {
+			if ( carries ) {
 				if ( glowWaitAt < 0 ) glowWaitAt = elapsed;
-				if ( glowingAt < 0 && built && host.characters.glowing( entity.gid ) ) {
+				if (
+					glowingAt < 0 && built && effects !== "loading" &&
+					(!glows || host.characters.glowing( entity.gid ))
+				) {
 					glowingAt = clock;
 					host.timeline.mark( "glowing" );
 				}
 			}
-			// A still's clock runs only once its glows are drawn: how many
-			// frames their programs took to load never reaches the pose.
-			if ( request?.still && (!glows || glowingAt >= 0) ) pose += STILL_FRAME_SECONDS;
+			// A still's clock runs only once its glows are drawn and its effects
+			// are in: how many frames their programs took to load never reaches
+			// the pose.
+			if ( request?.still && (!carries || glowingAt >= 0) ) pose += STILL_FRAME_SECONDS;
 			// Only a still waits for them: the interactive view keeps
 			// drawing, so its glows show as they emit, and its first picture
 			// never waits on effect programs and textures still loading.
-			if ( glows && request?.still ) {
+			if ( carries && request?.still ) {
 				const limit = built ? GLOW_WAIT_MS : GLOW_BUILD_WAIT_MS;
-				const waits = glowingAt < 0 ? elapsed - glowWaitAt < limit : clock - glowingAt < GLOW_WARMUP_MS;
+				const warmup = glows ? GLOW_WARMUP_MS : 0;
+				const waits = glowingAt < 0 ? elapsed - glowWaitAt < limit : clock - glowingAt < warmup;
 				if ( waits ) return "draw";
 			}
 			if ( ++settled < SETTLE_FRAMES ) return "draw";
