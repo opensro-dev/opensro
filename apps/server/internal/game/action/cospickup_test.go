@@ -254,7 +254,16 @@ func TestCosPickupCommandRetiresOnLifecycleFailure(t *testing.T) {
 				}
 			}
 			assertCosPickupAck(t, frames, gid, item.Gid, false)
+			// Only the call back keeps the drop: the client forgets a drop
+			// on code 2 and pauses the pet on 0x14.
+			want := cosPickupUnavailable
+			if cause == "follow" {
+				want = cosPickupPetPause
+			}
 			for _, frame := range frames {
+				if frame.Opcode == wire.OpCosCommandResult && frame.Payload[2] != want {
+					t.Fatalf("%s answered %#x, want %#x", cause, frame.Payload[2], want)
+				}
 				if frame.Opcode == wire.OpItemMoveResponse {
 					t.Fatal("COS command failure leaked into manual inventory lane")
 				}
