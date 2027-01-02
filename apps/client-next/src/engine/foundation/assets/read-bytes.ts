@@ -29,6 +29,18 @@ export function isResponseByteLimitError( error: unknown ): boolean {
 
 /*
 ================
+isDecodedSizeError
+
+Whether a read ended at another size than its exactSize named: the body is
+cut or damaged, unlike a failed connection.
+================
+*/
+export function isDecodedSizeError( error: unknown ): boolean {
+	return error instanceof Error && "code" in error && error.code === "ASSET_DECODED_SIZE";
+}
+
+/*
+================
 ReadBytesOptions
 
 The owner may account for asynchronous cancellation without delaying failure.
@@ -53,6 +65,15 @@ overLimit
 */
 function overLimit() {
 	return Object.assign( new Error( "Response exceeds byte limit" ), { code: "ASSET_BYTE_LIMIT" } );
+}
+
+/*
+================
+wrongSize
+================
+*/
+function wrongSize( message: string ) {
+	return Object.assign( new Error( message ), { code: "ASSET_DECODED_SIZE" } );
 }
 
 /*
@@ -98,7 +119,7 @@ export async function readBytes(
 			if ( size > limit ) {
 				throw overLimit();
 			}
-			if ( output && size > output.length ) throw Error( "Unexpected decoded size" );
+			if ( output && size > output.length ) throw wrongSize( "Unexpected decoded size" );
 			if ( output ) output.set( part.value, size - length );
 			else chunks.push( part.value );
 			if ( kept ) kept( part.value );
@@ -113,7 +134,7 @@ export async function readBytes(
 		signal?.removeEventListener( "abort", abort );
 		reader.releaseLock();
 	}
-	if ( output && output.length !== size ) throw Error( "Incomplete decoded body" );
+	if ( output && output.length !== size ) throw wrongSize( "Incomplete decoded body" );
 	if ( output ) return output;
 	const only = chunks.length === 1 ? chunks[0]! : null;
 	if (

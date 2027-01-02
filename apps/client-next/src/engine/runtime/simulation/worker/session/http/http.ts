@@ -12,7 +12,7 @@ session's release outdated, which the page shows as the update notice.
 */
 import { receivedJson } from "@/engine/foundation/assets/received-file";
 import { HUNTING_GUIDE_BYTES_LIMIT } from "@/engine/contracts/hunting-guide";
-import { isResponseByteLimitError, readBytes } from "@/engine/foundation/assets/read-bytes";
+import { isDecodedSizeError, isResponseByteLimitError, readBytes } from "@/engine/foundation/assets/read-bytes";
 import { sha256Hex } from "@/engine/foundation/assets/sha256";
 import { decodeReverseMapPoints } from "@/engine/foundation/gameplay/reverse-return-map";
 import { decodeGachaPool } from "@/engine/foundation/gameplay/gacha-pool";
@@ -350,7 +350,7 @@ function corruptReference( message: string ): Error {
 }
 
 function isCorruptReference( error: unknown ): boolean {
-	return isResponseByteLimitError( error ) ||
+	return isResponseByteLimitError( error ) || isDecodedSizeError( error ) ||
 		(error instanceof Error && "code" in error && error.code === REFERENCE_CORRUPT);
 }
 
@@ -361,6 +361,8 @@ fetchReferenceOnce
 One read of a reference under one cache mode, checked against its name.
 The decoded stream is bounded too (Content-Length describes compressed
 bytes), and each chunk is progress for the caller's stall deadline (#1010).
+The reference names its exact size, so the file (30 MB) is written once
+instead of joined from chunks that stand beside it.
 ================
 */
 async function fetchReferenceOnce(
@@ -371,8 +373,10 @@ async function fetchReferenceOnce(
 ): Promise<Uint8Array<ArrayBuffer>> {
 	const response = await fetch( source.url, { signal, cache, credentials: "omit", redirect: "error" } );
 	if ( !response.ok || !response.body ) throw Error( `Reference unavailable (${response.status})` );
-	const bytes = await readBytes( response.body, source.bytes, { received: () => progress?.() } );
-	if ( bytes.length !== source.bytes ) throw corruptReference( "Reference size mismatch" );
+	const bytes = await readBytes( response.body, source.bytes, {
+		exactSize: source.bytes,
+		received: () => progress?.()
+	} );
 	if ( await sha256Hex( bytes ) !== source.sha256 ) throw corruptReference( "Reference digest mismatch" );
 	return bytes;
 }
