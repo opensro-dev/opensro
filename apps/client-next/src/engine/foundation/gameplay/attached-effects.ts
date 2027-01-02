@@ -275,6 +275,18 @@ export function oneShotEffect( effect: AttachedEffect ) {
 
 /*
 ================
+withoutInstance
+
+The rows without one running instance, for the packet that brings it again.
+Token 0 names no instance.
+================
+*/
+export function withoutInstance( rows: readonly AttachedEffect[], token: number ) {
+	return token ? rows.filter( row => row.token !== token ) : rows;
+}
+
+/*
+================
 createAttachedEffectRoom
 
 One session's capacity owner for its attached-effect rows. The returned

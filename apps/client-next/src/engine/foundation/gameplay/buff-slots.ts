@@ -20,6 +20,17 @@ export const buffDepartureDurationMs = 900;
 
 /*
 ================
+activeBuffSlot
+
+The slot that shows one running effect instance, if the board has it.
+================
+*/
+export function activeBuffSlot( slots: readonly BuffSlot[], skill: number, token: number ) {
+	return slots.find( slot => slot.state === "active" && slot.effect.skill === skill && slot.effect.token === token );
+}
+
+/*
+================
 retireBuffSlots
 ================
 */

@@ -13,7 +13,12 @@ import {
 	castResultStageCount,
 	requestCastCancellation
 } from "@/engine/foundation/gameplay/cast-results";
-import { retireBuffSlots, buffDepartureDurationMs, type BuffSlot } from "@/engine/foundation/gameplay/buff-slots";
+import {
+	activeBuffSlot,
+	retireBuffSlots,
+	buffDepartureDurationMs,
+	type BuffSlot
+} from "@/engine/foundation/gameplay/buff-slots";
 import { createSkillCooldowns } from "@/engine/foundation/gameplay/skill-cooldowns";
 import { createCastPrediction } from "@/engine/foundation/gameplay/cast-prediction";
 import { createDisplacementQueue } from "@/engine/foundation/gameplay/displacement-queue";
@@ -28,6 +33,7 @@ import {
 	hawkCommand,
 	hawkResult,
 	linkedRecipient,
+	withoutInstance,
 	type AttachedEffect,
 	type AttachedEffectReference
 } from "@/engine/foundation/gameplay/attached-effects";
@@ -82,6 +88,9 @@ export function createCombat(
 	admitBuff
 
 	Preserve insertion order and the authored primary/secondary board policy.
+	A packet may repeat an instance the board already shows (a resumed
+	connection replays frames): it refreshes that slot, as the effect list
+	does, because a second slot would share its control's identity.
 	================
 	*/
 	function admitBuff( effect: AttachedEffect, allowZero = false ) {
@@ -89,11 +98,16 @@ export function createCombat(
 		if ( effect.gid !== localGid || (!effect.token && !allowZero) ) return;
 		const ref = effectRefs.get( effect.skill );
 		if ( ref?.zeroEffectDuration || effect.subject && ref?.hideDetectionBuff ) return; // 6DFF80
-		if ( buffSlots.length >= 2048 ) throw Error( "Buff slot capacity exceeded" );
 		const secondary = !effect.subject && !!skillMetadata.find( row => row.id === effect.skill )?.buffSecondary;
 		const display = ref?.indefiniteBuffTimer ?
 			{ ...effect, remainingMs: undefined, durationMs: undefined } :
 			effect;
+		const shown = effect.token ? activeBuffSlot( buffSlots, effect.skill, effect.token ) : undefined;
+		if ( shown ) {
+			buffSlots = buffSlots.map( slot => slot === shown ? { ...shown, effect: display, secondary } : slot );
+			return;
+		}
+		if ( buffSlots.length >= 2048 ) throw Error( "Buff slot capacity exceeded" );
 		buffSlots = [ ...buffSlots, { state: "active", serial: ++buffSerial, effect: display, secondary } ];
 	}
 	/*
@@ -581,8 +595,12 @@ results (type 7), self effects and linked follow-ups do not qualify.
 			if ( op === 0xb5ed ) {
 				const effect = detectionEffect( p, effectRefs );
 				if ( !localGid ) throw Error( "Detection effect without local character" );
-				claimLink( effect.owner, effect.skill );
-				attachedEffects = roomForEffects( attachedEffects, now );
+				// A repeated packet's recipient half is claimed already; the
+				// next unclaimed one belongs to another caster.
+				if ( !attachedEffects.some( row => row.token === effect.token ) ) {
+					claimLink( effect.owner, effect.skill );
+				}
+				attachedEffects = roomForEffects( withoutInstance( attachedEffects, effect.token ), now );
 				// 7766E6 retains the subject even without hunting (+250).
 				// 6E5E26 adds the optional rider to the authored duration;
 				// absence of RPBU/STDU does not mean a zero-length effect.
@@ -643,6 +661,9 @@ results (type 7), self effects and linked follow-ups do not qualify.
 					duration = effectRefs.get( decoded.skill )?.effectDurationMs ?? 0,
 					effect = {
 						...decoded,
+						...(decoded.token && attachedEffects.some( row => row.token === decoded.token && row.ownLink ) ?
+							{ ownLink: true } :
+							{}),
 						receivedAtMs: now,
 						...(duration && decoded.token ?
 							{
@@ -651,10 +672,7 @@ results (type 7), self effects and linked follow-ups do not qualify.
 							} :
 							{})
 					},
-					kept = roomForEffects(
-						effect.token ? attachedEffects.filter( row => row.token !== effect.token ) : attachedEffects,
-						now
-					);
+					kept = roomForEffects( withoutInstance( attachedEffects, effect.token ), now );
 				attachedEffects = [ ...kept, effect ];
 				admitBuff( effect );
 				if ( effect.gid === localGid ) {
