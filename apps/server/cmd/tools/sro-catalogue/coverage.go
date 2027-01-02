@@ -264,6 +264,7 @@ var catalogueExempt = map[string]string{
 	"SRO_ACTIVITY_HONOR_WEEK_DAYS":             "a schedule read at run time; no catalogue file carries it",
 	"SRO_ACTIVITY_HONOR_REWARDS":               "activity award amounts read at run time; no catalogue file carries them",
 	"SRO_ACTIVITY_HONOR_CAPS":                  "daily honor caps read at run time; no catalogue file carries them",
+	"SRO_ACADEMY_REWARD":                       "how long a student keeps the Academy buff and what a Guardian earns, at run time; no catalogue file carries it",
 	"SRO_ATTENDANCE_AUTO":                      "when an account checks in; no catalogue file carries it",
 	"SRO_ATTENDANCE":                           "a per-account check-in ledger; no catalogue file carries it",
 	"SRO_EVENT_BOT":                            "an operator-run chat event host; no catalogue file carries it",
