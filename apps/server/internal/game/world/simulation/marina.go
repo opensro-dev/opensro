@@ -31,7 +31,11 @@ func MarinaPoint(i int, plank bool) Spawn {
 		h = 78
 		angle = 57344
 	}
-	return NormalizeSpawnFrame(Spawn{RegionID: 0x609c, X: 140 + 5*(b.X-b.Z)/math.Sqrt2, Z: 30 + 5*(b.X+b.Z)/math.Sqrt2, Y: h, Angle: angle})
+	return marinaSpawn(b.X, b.Z, h, angle)
+}
+
+func marinaSpawn(x, z, h float64, angle uint16) Spawn {
+	return NormalizeSpawnFrame(Spawn{RegionID: 0x609c, X: 140 + 5*(x-z)/math.Sqrt2, Z: 30 + 5*(x+z)/math.Sqrt2, Y: h, Angle: angle})
 }
 
 func Quay(x, z float64) bool {
@@ -46,4 +50,51 @@ func Gangplank(x, z float64) bool {
 		}
 	}
 	return false
+}
+
+// FreeQuaySpot searches from the foot of the gangplank outwards, keeping
+// clear of the rails and players already ashore. Inn coordinates are metres.
+func FreeQuaySpot(slot int, poses map[uint32]Spawn) (Spawn, bool) {
+	b := Berths[slot]
+	// Visit alternating sides, with the centre column visited just once.
+	for column := 0; ; column++ {
+		offset := 5 * float64((column+1)/2)
+		if column%2 == 0 {
+			offset = -offset
+		}
+		x := b.X + offset
+		if !quayColumn(x, b.Z) && !quayColumn(b.X-offset, b.Z) {
+			return Spawn{}, false
+		}
+		if !quayColumn(x, b.Z) {
+			continue
+		}
+		if p, ok := freeColumnSpot(x, b.Z, poses); ok {
+			return p, true
+		}
+	}
+}
+
+func quayColumn(x, z float64) bool {
+	return Quay(x-3, z-30) && Quay(x+3, z-30)
+}
+
+func freeColumnSpot(x, z float64, poses map[uint32]Spawn) (Spawn, bool) {
+	for _, row := range [...]float64{z - 28, z - 33} {
+		p := marinaSpawn(x, row, 78, 57344)
+		if clearQuaySpot(p, poses) {
+			return p, true
+		}
+	}
+	return Spawn{}, false
+}
+
+func clearQuaySpot(p Spawn, poses map[uint32]Spawn) bool {
+	for _, other := range poses {
+		// Leave four metres around bystanders, including positions assigned this tick.
+		if math.Abs(other.Y-p.Y) < 10 && WorldDistance2D(p, other) < 20 {
+			return false
+		}
+	}
+	return true
 }

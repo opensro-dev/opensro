@@ -231,13 +231,23 @@ func TestMarinaFullOccupiedHarbourReleases(t *testing.T) {
 	var views []simulation.SessionView
 	for i := range simulation.Berths {
 		c := rebirthTestCharacter(20, 100)
-		c.ID = int64(i + 1)
+		c.ID = int64(2*i + 1)
 		c.Name = fmt.Sprintf("Docked%d", i)
 		c.World.BoatOwned = true
 		c.World.BoatDock = c.World.Spawn
 		c.World.BoatVoyage = int64(i + 1)
 		c.World.Spawn = worldSpawnFromMission(simulation.MarinaPoint(i, false))
-		players = append(players, c)
+		rider := rebirthTestCharacter(20, 100)
+		rider.ID = c.ID + 1
+		rider.Name = fmt.Sprintf("Rider%d", i)
+		rider.World.BoatOwned = false
+		rider.World.BoatCaptain = enterworld.ObjectIDForCharacter(c)
+		rider.World.BoatVoyage = c.World.BoatVoyage
+		rider.World.BoatDock = c.World.BoatDock
+		rider.World.Spawn = c.World.Spawn
+		players = append(players, c, rider)
+	}
+	for _, c := range players {
 		views = append(views, simulation.SessionView{DivisionID: testDivision, WorldInstance: domain.DefaultWorldInstance, CharacterID: c.ID, World: simulation.SeedWorldState(c)})
 	}
 	rt, clock := newTestRuntime(players[0], testItems())
@@ -263,12 +273,20 @@ func TestMarinaFullOccupiedHarbourReleases(t *testing.T) {
 		}
 	}
 	taken := rt.occupiedBerths(testDivision, f, 0, clock.NowMs())
-	for i, c := range players {
-		if taken[i] || landed[c.ID] != 1 || c.World.BoatDock != nil || !c.World.BoatOwned {
+	for n, c := range players {
+		i := n / 2
+		if taken[i] || landed[c.ID] != 1 || c.World.BoatDock != nil || c.World.BoatOwned != (n%2 == 0) {
 			t.Fatalf("berth %d transfer failed", i)
 		}
 		got := missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{})
-		if simulation.WorldDistance2D(got, simulation.MarinaPoint(i, true)) > .01 || got.Y != 78 {
+		x, z := simulation.InnLocal(got)
+		b := simulation.Berths[i]
+		for _, prev := range players[:n] {
+			if simulation.WorldDistance2D(got, missionSpawnFromWorld(prev.World.Spawn, simulation.Spawn{})) < 20 {
+				t.Fatalf("%s overlaps %s", c.Name, prev.Name)
+			}
+		}
+		if !simulation.Quay(x, z) || x < b.X-6 || x > b.X+6 || z < b.Z-35 || z > b.Z-25 || got.Y != 78 {
 			t.Fatalf("wrong landing for berth %d: %v", i, got)
 		}
 	}

@@ -357,7 +357,7 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 		}
 		ship.Crew = append(ship.Crew, step)
 	}
-	out = rt.releaseOverdueBerths(division, now, f, ships, online, out)
+	out = rt.releaseOverdueBerths(division, now, f, ships, online, poses, out)
 	// BoatVoyage is the persisted launch timestamp. Check once all passengers
 	// are attached, including those still on board while the owner is ashore.
 	for id, ship := range ships {

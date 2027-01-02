@@ -167,8 +167,10 @@ func TestHarbourmasterAndOccupiedExpiry(t *testing.T) {
 	}
 	clock.now = clock.now.Add(time.Millisecond)
 	tick()
-	if aboardShip(rider) || simulation.WorldDistance2D(missionSpawnFromWorld(rider.World.Spawn, simulation.Spawn{}), gullPlank) > .01 {
-		t.Fatal("overdue passenger did not land on the berth plank")
+	landed := missionSpawnFromWorld(rider.World.Spawn, simulation.Spawn{})
+	x, z := simulation.InnLocal(landed)
+	if aboardShip(rider) || landed.Y != 78 || !simulation.Quay(x, z) || simulation.WorldDistance2D(landed, gullPlank) > 120 {
+		t.Fatal("overdue passenger did not land on the quay near the berth")
 	}
 	if simulation.WorldDistance2D(missionSpawnFromWorld(c.World.Spawn, simulation.Spawn{}), gullPlank) > .01 {
 		t.Fatal("captain ashore was moved")
