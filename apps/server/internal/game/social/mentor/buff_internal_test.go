@@ -280,3 +280,44 @@ func TestCampKillGrantOutsideCamp(t *testing.T) {
 		t.Fatalf("state-0 show = % X, want 9 bytes starting with the state", got)
 	}
 }
+
+/*
+================
+TestPassedBuffIsSplitOncePerDonor
+
+An hour of saving is passed as 20% for the Guardian and 80% for the
+student, each truncated. A second pass replaces the rows of the first
+instead of stacking, and a row with no points is not written.
+================
+*/
+func TestPassedBuffIsSplitOncePerDonor(t *testing.T) {
+	const t0 = int64(1_762_934_400_000)
+	rt := &InviteRuntime{}
+	rt.hydrateBuffCamp(buffTestDivision, 7, []domain.TrainingCampMemberRecord{
+		{CharID: 10, Kind: MemberKindMaster},
+		{CharID: 12, Kind: MemberKindStudent},
+	})
+	guardian := buffLedgerKey{divisionID: buffTestDivision, campID: 7, charID: 10}
+	student := buffLedgerKey{divisionID: buffTestDivision, campID: 7, charID: 12}
+	for _, tc := range []struct{ saved, kept, given uint32 }{{1234, 987, 246}, {99, 79, 19}, {4, 3, 0}} {
+		saved := &rt.buffLedger[student].state
+		saved.Value, saved.Live, saved.WindowStartMs = tc.saved, true, t0
+		if _, _, ok := rt.splitSavedBuff(student, guardian, t0+60*60_000); ok {
+			t.Fatal("a buff saved for one hour exactly was passed")
+		}
+		kept, given, ok := rt.splitSavedBuff(student, guardian, t0+61*60_000)
+		if !ok || kept != tc.kept || given != tc.given {
+			t.Fatalf("pass of %d = %d kept, %d given, %v; want %d, %d, true", tc.saved, kept, given, ok, tc.kept, tc.given)
+		}
+		if saved.Live || saved.Value != 0 {
+			t.Fatalf("pass of %d left the saved buff %+v", tc.saved, *saved)
+		}
+		if len(saved.Reserved) != 1 || saved.Reserved[0].DonorCharID != 10 || saved.Reserved[0].Points != tc.kept {
+			t.Fatalf("pass of %d: student rows %+v, want one of %d points from 10", tc.saved, saved.Reserved, tc.kept)
+		}
+	}
+	// The last pass left the Guardian nothing: the row before it stands.
+	if rows := rt.buffLedger[guardian].state.Reserved; len(rows) != 1 || rows[0].DonorCharID != 12 || rows[0].Points != 19 {
+		t.Fatalf("guardian rows %+v, want the 19 points from 12", rows)
+	}
+}
