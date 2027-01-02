@@ -2524,8 +2524,8 @@ export function createUi( ports: UiPorts ) {
 		FRAME,
 		PARTS,
 		setPanel,
-		// org_ss/char_menu.png and acadmy_menu.png: no side tabs in v1.696.
-		tabs: () => !skin.v1696()
+		tabs: () => !skin.v1696(),
+		questPage: () => resLayoutResources.questsUnavailable()
 	} );
 	let controls: UiControl[] = [], blocks: UiRect[] = [], paths: string[] = [];
 	// The frame's item images (nativeItem): demanded like any path, but a

@@ -53,8 +53,12 @@ export interface MainPopupHudDeps {
 	PARTS: readonly string[];
 	setPanel( panel: UiPanel | "" ): void;
 	// Port-only, not native (v1.696 interface, #5118): the later client
-	// opens these pages from the menu bar, without the side tab column.
+	// opens these pages from the menu bar, without the side tab column
+	// (org_ss/char_menu.png, acadmy_menu.png).
 	tabs(): boolean;
+	// Whether the quests are a page of this popup. The later quest list is
+	// a window of its own, without the tabs (quest-list-window.ts).
+	questPage(): boolean;
 }
 
 /*
@@ -136,21 +140,34 @@ export function createMainPopupHud( deps: MainPopupHudDeps ) {
 	}
 	/*
 	================
+	inPopup
+
+	Is the panel a page of this popup, and not the quest list's own window?
+	================
+	*/
+	function inPopup( panel: UiPanel | "" ): panel is MainPopupPage {
+		return isMainPopupPage( panel ) && (panel !== "Quests" || deps.questPage());
+	}
+	/*
+	================
 	activate
 	================
 	*/
 	function activate( id: string, panel: UiPanel | "" ): HudActivation {
-		if ( id === "hud-menu" ) deps.setPanel( isMainPopupPage( panel ) ? "" : rememberedMainPopup );
+		if ( id === "hud-menu" ) deps.setPanel( inPopup( panel ) ? "" : rememberedMainPopup );
 		else return ACTIVATION_NONE;
 		return ACTIVATION_DIRTY;
 	}
 	/*
 	================
 	remember
+
+	The page the Menu button opens next. The quest list is none: it has no
+	tabs, so on a phone, without the window keys, nothing else would open.
 	================
 	*/
 	function remember( page: MainPopupPage ) {
-		rememberedMainPopup = page;
+		if ( inPopup( page ) ) rememberedMainPopup = page;
 	}
 	return { draw, activate, remember };
 }
