@@ -33,7 +33,7 @@ Before tagging a release:
    [docs/architecture/ASSET_DELIVERY.md](../architecture/ASSET_DELIVERY.md)) before step 6.
 6. `pnpm assets check served` measures the packs exactly as the host serves
    them (members are gzip inside, so pack bytes are download bytes) against
-   the ceiling of 80% of the original PK2 payload, and names every group.
+   the 4 GiB ceiling, and names every group.
    `pnpm assets check footprint` holds the build side: what the generated
    tree and build state keep beside those packs may not grow (#5005). The
    compact profile that used to run here was retired by e4c11c187 (#408).

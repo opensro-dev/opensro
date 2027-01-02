@@ -84,7 +84,7 @@ release.
 | `pnpm assets repack` | Rebuild every pack from the published loose tree |
 | `pnpm assets gc` | Report asset-pack outputs the published index no longer uses; `-- --apply` soft-archives them to the build state's `generated-artifacts-archive` (publishers also do this after every index publish) |
 | `pnpm assets check integrity` | Verify pack manifests and artifacts |
-| `pnpm assets check served` | Measure the download as served (every pack) against 80% of the original PK2s |
+| `pnpm assets check served` | Measure the download as served (every pack) against the 4 GiB ceiling |
 | `pnpm assets ledger` | Read-only: packed assets no build owner claims (the publication ledger); exits 1 unless empty |
 | `pnpm assets lock` | Show which process holds the generated-asset lock |
 
