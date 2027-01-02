@@ -524,7 +524,15 @@ test("the item filter reaches the pickup loop through the experimental slice", (
 	gameplay.dispose();
 });
 
-test("dead, moving, disabled and foreign pets do not issue pickup; reset retires all work", () => {
+test("a pet walking behind its owner still asks for the drops it passes", () => {
+	const f = fixture();
+	f.drop( 4, 1 );
+	f.entities.set( 2, { ...f.pet, moving: true } );
+	assert.deepEqual( f.owner.step( f.frame ), [ cosPickupRequest( 2, 4 ) ] );
+	assert.deepEqual( f.owner.step( f.frame ), [], "one request at a time" );
+});
+
+test("dead, disabled and foreign pets do not issue pickup; reset retires all work", () => {
 	for ( const patch of [ { dead: true }, { hp: 0 }, { band: 3 }, { commandMode: 7 } ] ) {
 		const f = fixture();
 		f.drop( 4, 1 );
@@ -532,9 +540,7 @@ test("dead, moving, disabled and foreign pets do not issue pickup; reset retires
 	}
 	const f = fixture();
 	f.drop( 4, 1 );
-	f.entities.set( 2, { ...f.pet, moving: true } );
-	assert.deepEqual( f.owner.step( f.frame ), [] );
-	f.entities.set( 2, { ...f.pet, moving: false, ownerGid: 99 } );
+	f.entities.set( 2, { ...f.pet, ownerGid: 99 } );
 	assert.deepEqual( f.owner.step( f.frame ), [] );
 	f.owner.clear();
 	f.entities.set( 2, { ...f.pet, ownerGid: 1 } );
