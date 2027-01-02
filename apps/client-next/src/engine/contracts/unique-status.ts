@@ -19,11 +19,15 @@ stays secret.
 UniqueStatusRow
 
 One unique's state (port-only 0x3FC4/0x3FC5; unique-status.ts). A
-diedAtMs of 0 (and an empty killer) means no kill is recorded yet.
+diedAtMs of 0 (and an empty killer) means no kill is recorded yet. A field
+unique that last spawned as its STR and INT copy has a row for each in place
+of its own; baseRefObjId names the unique they are versions of, and is 0 on
+every other row.
 ================
 */
 export interface UniqueStatusRow {
 	readonly refObjId: number;
+	readonly baseRefObjId: number;
 	readonly name: string;
 	readonly level: number;
 	readonly alive: boolean;

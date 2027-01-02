@@ -24,6 +24,7 @@ package simulation
 import (
 	"sort"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/monster"
 	"opensro.online/server/internal/game/world/temple"
 )
@@ -39,22 +40,39 @@ raises the same four references again (the v1.188 server's Floor 6 spawner
 setup). A per-reference counter with one spawn time showed a killed
 copy's neighbour as "up since" the dead copy's spawn; each copy is its own
 row here, and a death or despawn removes exactly the copy it names.
+
+A pair's two copies (unique_pairs.go) file under their species. paired says
+that the unique is told as those two (settlePair), pairAtMs when they
+spawned.
 ================
 */
 type uniqueTimeline struct {
 	copies      map[uint32]UniqueCopy
 	spawnedAtMs int64
 	regionID    uint16
+	paired      bool
+	pairAtMs    int64
+}
+
+// uniqueSpawn is one unique that just entered the world: the reference it
+// stands as, and where and when.
+type uniqueSpawn struct {
+	refObjID uint32
+	gid      uint32
+	regionID uint16
+	atMs     int64
 }
 
 /*
 ================
 UniqueCopy
 
-One living copy of a unique: where it stands and when it spawned.
+One living copy of a unique: the reference it stands as (one of a pair has
+its own), where it stands and when it spawned.
 ================
 */
 type UniqueCopy struct {
+	RefObjID    uint32
 	RegionID    uint16
 	SpawnedAtMs int64
 }
@@ -67,6 +85,10 @@ What the public tracker knows about one unique reference. Copies lists the
 living copies, oldest first; RegionID and SpawnedAtMs are the oldest living
 copy's, or the last spawn's while none lives. SpawnedAtMs is zero until the
 first spawn since the server started.
+
+Versions is the STR and the INT copy of the last spawn when that was a pair,
+the dead one included, and nil for a normal unique. CopyRefs names the
+species' two copies whatever spawned last, nil for one without.
 ================
 */
 type UniqueState struct {
@@ -77,14 +99,65 @@ type UniqueState struct {
 	Alive       bool
 	SpawnedAtMs int64
 	Copies      []UniqueCopy
+	Versions    []UniqueVersion
+	CopyRefs    []uint32
+}
+
+/*
+================
+UniqueVersion
+
+One half of the pair a unique last spawned as. SpawnedAtMs is the pair's
+spawn: a kill of the same copy from before it belongs to an earlier pair.
+================
+*/
+type UniqueVersion struct {
+	RefObjID    uint32
+	Alive       bool
+	SpawnedAtMs int64
+}
+
+/*
+================
+UniqueState.LastKill
+
+The kill the unique's own row shows, out of the newest kill of each
+reference: the latest of the normal unique and its two copies.
+================
+*/
+func (u *UniqueState) LastKill(newest map[uint32]domain.UniqueKill) (domain.UniqueKill, bool) {
+	kill, found := newest[u.RefObjID]
+	for _, copyRef := range u.CopyRefs {
+		if other, ok := newest[copyRef]; ok && (!found || other.Seq > kill.Seq) {
+			kill, found = other, true
+		}
+	}
+	return kill, found
+}
+
+/*
+================
+UniqueVersion.LastKill
+
+The kill that ended this copy, if one did.
+================
+*/
+func (v *UniqueVersion) LastKill(newest map[uint32]domain.UniqueKill) (domain.UniqueKill, bool) {
+	kill, found := newest[v.RefObjID]
+	if !found || v.Alive || kill.AtMs < v.SpawnedAtMs {
+		return domain.UniqueKill{}, false
+	}
+	return kill, true
 }
 
 /*
 ================
 markUniqueSpawn
+
+Files the spawn under ref, which is the species' for one of a pair.
 ================
 */
-func (state *divisionMonsterState) markUniqueSpawn(ref, gid uint32, regionID uint16, nowMs int64) {
+func (state *divisionMonsterState) markUniqueSpawn(ref uint32, spawn uniqueSpawn) {
 	if state.uniqueTimes == nil {
 		state.uniqueTimes = map[uint32]*uniqueTimeline{}
 	}
@@ -93,9 +166,33 @@ func (state *divisionMonsterState) markUniqueSpawn(ref, gid uint32, regionID uin
 		line = &uniqueTimeline{copies: map[uint32]UniqueCopy{}}
 		state.uniqueTimes[ref] = line
 	}
-	line.copies[gid] = UniqueCopy{RegionID: regionID, SpawnedAtMs: nowMs}
-	line.spawnedAtMs = nowMs
-	line.regionID = regionID
+	line.copies[spawn.gid] = UniqueCopy{RefObjID: spawn.refObjID, RegionID: spawn.regionID, SpawnedAtMs: spawn.atMs}
+	line.spawnedAtMs = spawn.atMs
+	line.regionID = spawn.regionID
+	if spawn.refObjID != ref {
+		line.pairAtMs = spawn.atMs
+	}
+	line.settlePair(ref)
+}
+
+/*
+================
+settlePair
+
+Tells the unique as its STR and INT copy while either stands, also beside a
+normal one that an event or a game master raised, and as the normal unique
+once only that is left. With nothing standing the last answer holds: it says
+who fell.
+================
+*/
+func (line *uniqueTimeline) settlePair(ref uint32) {
+	if len(line.copies) == 0 {
+		return
+	}
+	line.paired = false
+	for _, standing := range line.copies {
+		line.paired = line.paired || standing.RefObjID != ref
+	}
 }
 
 /*
@@ -103,28 +200,18 @@ func (state *divisionMonsterState) markUniqueSpawn(ref, gid uint32, regionID uin
 markUniqueDeath
 
 Forgets the copy gid names. A gid the timeline never marked (a quest
-unique spawned without its announcement) leaves every other copy alone.
-The death of one of a pair (unique_pairs.go) is the death of the one unique
-the shard was told of, whichever of the two fell.
+unique spawned without its announcement) leaves every other copy alone. One
+of a pair (unique_pairs.go) is filed under its species.
 ================
 */
 func (state *divisionMonsterState) markUniqueDeath(ref, gid uint32) {
 	if member, paired := state.uniquePairs[gid]; paired {
 		delete(state.uniquePairs, gid)
-		state.forgetUniqueCopy(member.baseRef, member.partner)
 		ref = member.baseRef
 	}
-	state.forgetUniqueCopy(ref, gid)
-}
-
-/*
-================
-forgetUniqueCopy
-================
-*/
-func (state *divisionMonsterState) forgetUniqueCopy(ref, gid uint32) {
 	if line := state.uniqueTimes[ref]; line != nil {
 		delete(line.copies, gid)
+		line.settlePair(ref)
 	}
 }
 
@@ -151,6 +238,29 @@ func (line *uniqueTimeline) livingCopies() []UniqueCopy {
 	out := make([]UniqueCopy, len(gids))
 	for i, gid := range gids {
 		out[i] = line.copies[gid]
+	}
+	return out
+}
+
+/*
+================
+versions
+
+The two halves of the pair this unique is told as, in copyRefs' order, or
+nil for a normal one.
+================
+*/
+func (line *uniqueTimeline) versions(copyRefs []uint32) []UniqueVersion {
+	if !line.paired {
+		return nil
+	}
+	living := make(map[uint32]bool, len(line.copies))
+	for _, standing := range line.copies {
+		living[standing.RefObjID] = true
+	}
+	out := make([]UniqueVersion, len(copyRefs))
+	for i, ref := range copyRefs {
+		out[i] = UniqueVersion{RefObjID: ref, Alive: living[ref], SpawnedAtMs: line.pairAtMs}
 	}
 	return out
 }
@@ -185,6 +295,7 @@ func (s *MonsterState) UniqueStates(division string) []UniqueState {
 			}
 			entry := &out[index]
 			entry.Copies = line.livingCopies()
+			entry.Versions = line.versions(entry.CopyRefs)
 			entry.Alive = len(entry.Copies) > 0
 			entry.SpawnedAtMs = line.spawnedAtMs
 			if line.regionID != 0 {
@@ -262,7 +373,11 @@ func (s *MonsterState) announcedUniquesLocked() ([]UniqueState, map[uint32]int) 
 			continue
 		}
 		seen[ref.RefObjID] = true
-		s.announced = append(s.announced, UniqueState{RefObjID: ref.RefObjID, Codename: ref.Codename, Level: ref.Level, RegionID: nest.RegionID})
+		entry := UniqueState{RefObjID: ref.RefObjID, Codename: ref.Codename, Level: ref.Level, RegionID: nest.RegionID}
+		if copies, ok := s.pairCopies[ref.RefObjID]; ok {
+			entry.CopyRefs = copies[:]
+		}
+		s.announced = append(s.announced, entry)
 	}
 	sort.Slice(s.announced, func(i, j int) bool { return s.announced[i].RefObjID < s.announced[j].RefObjID })
 	s.announcedAt = make(map[uint32]int, len(s.announced))
@@ -288,4 +403,16 @@ func (s *MonsterState) MonsterName(refObjID uint32) string {
 		return ""
 	}
 	return ref.EnragedLabel()
+}
+
+/*
+================
+UniqueBuildLabel
+
+"STR" or "INT" for a build-locked copy's reference, else "". No lock, as in
+MonsterName.
+================
+*/
+func (s *MonsterState) UniqueBuildLabel(refObjID uint32) string {
+	return s.template.Refs[refObjID].UniqueBuild.Label()
 }

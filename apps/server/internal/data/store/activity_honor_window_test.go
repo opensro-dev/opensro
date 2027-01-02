@@ -170,6 +170,41 @@ func TestHonorWindowsCountEachRowOnce(t *testing.T) {
 
 /*
 ================
+TestHonorRewardWrittenFindsOneReward
+
+The lookup matches the source, the ref and the character, and has no
+time limit.
+================
+*/
+func TestHonorRewardWrittenFindsOneReward(t *testing.T) {
+	t.Parallel()
+	const ref = "student:12"
+	s := openTestSync(t, t.TempDir(), newTestClock())
+	defer s.Close()
+	if err := s.LoadHonorBalances(testDivision); err != nil {
+		t.Fatal(err)
+	}
+	c := honorCharacter(t, s, "HonorPaid")
+	s.UpdateHonor(testDivision, c.ID, "honor-test", func(current domain.CharacterHonor, _ string) (domain.CharacterHonor, domain.HonorLedgerRow, bool) {
+		current.Balance += recentPoints
+		return current, domain.HonorLedgerRow{AtMs: 1, Source: recentSource, Ref: ref, BalanceDelta: recentPoints, BalanceAfter: current.Balance}, true
+	})
+	for _, tc := range []struct {
+		source, ref string
+		charID      int64
+		want        bool
+	}{
+		{recentSource, ref, c.ID, true}, {recentSource, "student:13", c.ID, false},
+		{"another", ref, c.ID, false}, {recentSource, ref, c.ID + 1, false},
+	} {
+		if got, err := s.HonorRewardWritten(testDivision, tc.source, tc.ref, tc.charID); err != nil || got != tc.want {
+			t.Errorf("%s %s of %d = %v (%v), want %v", tc.source, tc.ref, tc.charID, got, err, tc.want)
+		}
+	}
+}
+
+/*
+================
 TestHonorAccountWindowSumsItsCharacters
 
 Two characters of one account and one of another, each with a row before

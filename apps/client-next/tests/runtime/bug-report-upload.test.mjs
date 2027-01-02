@@ -318,6 +318,13 @@ test("a report keeps the nearby movers' numbers and nothing else of them", async
 	assert.deepEqual( documents["state.json"].gameplay.movers, [ 7, 1907, 16 ] );
 });
 
+test("a report keeps the target's effects as numbers", async () => {
+	const input = fixture();
+	input["state.json"] = JSON.stringify( { targetEffects: [ 900, 7, "a name", 21 ], gameplay: {} } );
+	const { documents } = await readZip( await createDiagnosticUpload( input, OPTIONS ) );
+	assert.deepEqual( documents["state.json"].gameplay.targetEffects, [ 900, 7, 21 ] );
+});
+
 test("a browser without raw DEFLATE still sends a bounded stored ZIP", async t => {
 	t.mock.method( globalThis, "CompressionStream", function unavailable() {
 		throw Error( "unsupported" );

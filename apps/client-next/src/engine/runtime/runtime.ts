@@ -69,7 +69,7 @@ import { createInput } from "./input/input";
 import { createPlatform } from "./platform/platform";
 import { chatHistoryScope } from "@/engine/foundation/gameplay/chat-history";
 import { createBuildInfo } from "./build-info/build-info";
-import { createBugReport, diagnosticActors, diagnosticMovers } from "./bug-report/bug-report";
+import { createBugReport, diagnosticActors, diagnosticMovers, diagnosticTargetEffects } from "./bug-report/bug-report";
 import { UNCAUGHT_ERROR_CODE } from "@/engine/contracts/network";
 import { frameProbe } from "./frame-probes";
 import { createFrameWork } from "./frame-work";
@@ -345,7 +345,8 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 					target: gameplay?.target ? presentation.read( gameplay.target ) : undefined,
 					entities: presentation.entities().length,
 					actors: () => diagnosticActors( presentation.entities(), gameplay?.pose ),
-					movers: () => diagnosticMovers( presentation.entities(), gameplay?.pose )
+					movers: () => diagnosticMovers( presentation.entities(), gameplay?.pose ),
+					targetEffects: () => diagnosticTargetEffects( gameplay, clock.timeMs() )
 				};
 			}
 		} )
@@ -754,7 +755,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	}
 
 	const frameLoop = startFrameLoop( {
-		restart: bugReport.restart,
+		takeRestart: bugReport.takeRestart,
 		lifetime,
 		dispose,
 		state,

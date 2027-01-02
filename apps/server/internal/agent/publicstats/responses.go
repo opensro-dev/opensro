@@ -21,11 +21,13 @@ package publicstats
 // only while their shard announcement flag is on (#4305).
 const SchemaVersion = 3
 
-// LastKill is a unique's most recent recorded kill.
+// LastKill is a unique's most recent recorded kill. Build is the version
+// that fell, "STR" or "INT", and absent for the normal unique.
 type LastKill struct {
 	At     string `json:"at"`
 	Killer string `json:"killer"`
 	Guild  string `json:"guild,omitempty"`
+	Build  string `json:"build,omitempty"`
 }
 
 // Unique is one P1 row. When a unique returns is a secret (owner,
@@ -43,6 +45,17 @@ type Unique struct {
 	// general stands on its Floor 3 nest and in the Floor 6 South stage
 	// at once. SpawnedAt and RegionID are the oldest copy's.
 	Copies []UniqueCopy `json:"copies"`
+	// Versions is the STR and the INT copy while the unique last spawned
+	// as that pair, each alive or dead for itself; absent for a normal one.
+	Versions []UniqueVersion `json:"versions,omitempty"`
+}
+
+// UniqueVersion is one half of a pair in a P1 row. LastKill is the kill that
+// ended this copy, null while it lives or when nobody killed it.
+type UniqueVersion struct {
+	Build    string    `json:"build"`
+	Alive    bool      `json:"alive"`
+	LastKill *LastKill `json:"lastKill"`
 }
 
 // UniqueCopy is one living copy of a unique in a P1 row.
@@ -57,7 +70,8 @@ type UniquesResponse struct {
 	Uniques    []Unique `json:"uniques"`
 }
 
-// Kill is one P2 row, newest first.
+// Kill is one P2 row, newest first. RefObjID is the normal unique's; Name
+// says which version fell ("Tiger Girl (STR)").
 type Kill struct {
 	At       string `json:"at"`
 	RefObjID uint32 `json:"refObjId"`

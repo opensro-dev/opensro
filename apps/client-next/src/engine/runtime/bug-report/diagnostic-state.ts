@@ -4,13 +4,14 @@
 diagnostic-state.ts - state.json row shaping for bug reports
 
 Owns the compact rows a report carries for actors (#2997), owned COS
-(#4222) and how nearby entities move. Separated from bug-report.ts so the
+(#4222), how nearby entities move and the effects on the target. Separated from bug-report.ts so the
 reporter's composition stays under the source-size limit: these shapes are
 one responsibility (what state.json names) and the reporter is another
 (when and how it files).
 
 ===========================================================================
 */
+import type { GameplayState } from "@/engine/contracts/gameplay";
 import { planarDistanceSquared, type RegionXZ } from "@/engine/foundation/world/world-space";
 
 /*
@@ -28,6 +29,8 @@ export interface DiagnosticState {
 	readonly actors: () => readonly DiagnosticActor[];
 	// A thunk too: diagnosticMovers' flat rows.
 	readonly movers: () => readonly number[];
+	// And this one: diagnosticTargetEffects' flat rows.
+	readonly targetEffects: () => readonly number[];
 }
 
 /*
@@ -83,6 +86,13 @@ export const MAX_DIAGNOSTIC_MOVERS = 32;
 export const DIAGNOSTIC_MOVER_FIELDS = 17;
 // A column the entity has no value for.
 const MOVER_UNKNOWN = -1;
+
+// How many effects of the target one report carries, newest kept, and the
+// numbers in each.
+export const MAX_DIAGNOSTIC_TARGET_EFFECTS = 32;
+export const DIAGNOSTIC_TARGET_EFFECT_FIELDS = 9;
+// A time the effect has no value for.
+const TARGET_EFFECT_UNKNOWN = -1;
 
 /*
 ================
@@ -143,6 +153,38 @@ export function diagnosticMovers(
 			path?.startedAtMs ?? MOVER_UNKNOWN
 		];
 	} );
+}
+
+/*
+================
+diagnosticTargetEffects
+
+The newest effects tied to the selected target, as flat rows of
+DIAGNOSTIC_TARGET_EFFECT_FIELDS numbers: [clockAtMs, skill, token, source,
+ownLink, restored, receivedAtMs, remainingMs, durationMs]. source is 1 for
+the local player's half of a link to the target, 0 for a row on the target
+itself. clockAtMs is the simulation clock the interface draws with, so a
+gauge in the screenshot can be checked against the time it should show.
+================
+*/
+export function diagnosticTargetEffects(
+	game: Pick<GameplayState, "target" | "attachedEffects"> | null | undefined,
+	clockAtMs: number
+): number[] {
+	const target = game?.target;
+	if ( !target ) return [];
+	const tied = (game.attachedEffects ?? []).filter( row => row.gid === target || row.subject?.gid === target );
+	return tied.slice( -MAX_DIAGNOSTIC_TARGET_EFFECTS ).flatMap( row => [
+		clockAtMs,
+		row.skill,
+		row.token,
+		row.subject?.gid === target ? 1 : 0,
+		row.ownLink ? 1 : 0,
+		row.restored ? 1 : 0,
+		row.receivedAtMs ?? TARGET_EFFECT_UNKNOWN,
+		row.remainingMs ?? TARGET_EFFECT_UNKNOWN,
+		row.durationMs ?? TARGET_EFFECT_UNKNOWN
+	] );
 }
 
 /*

@@ -43,7 +43,7 @@ real function instead (bug-report-actors.test.mjs).
 ================
 */
 const plainExports = {
-	"bug-report": [ "diagnosticActors", "diagnosticCompanions", "diagnosticMovers" ],
+	"bug-report": [ "diagnosticActors", "diagnosticCompanions", "diagnosticMovers", "diagnosticTargetEffects" ],
 	// releaseNotice's empty-world value is its "none": no newer page is
 	// served and the server does not refuse this one.
 	release: [ [ "releaseNotice", '"none"' ] ]
@@ -175,6 +175,8 @@ presentUpdate
 		presentUpdate() {}
 	} );
 	owners.release.newerAvailable = () => false;
+	// No earlier page of this tab ended without a report.
+	owners["bug-report"].takeRestart = () => undefined;
 	Object.assign( owners.input, {
 		drain: () => null,
 		error: () => null,

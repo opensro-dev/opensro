@@ -412,7 +412,9 @@ func publicSources(gameplay *gameplayPlane, hub *transport.Hub, authority *store
 			}
 			return monsters.UniqueStates(shard)
 		},
-		UniqueName: uniqueNameSource(monsters),
+		UniqueName:  uniqueNameSource(monsters),
+		UniqueBase:  uniqueBaseSource(monsters),
+		UniqueBuild: uniqueBuildSource(monsters),
 		Guilds: func() []publicstats.GuildEntry {
 			return publicGuildEntries(authority, shard, publicFortressHolders(publicFortresses(gameplay.siege, authority, shard)))
 		},
@@ -605,4 +607,28 @@ func uniqueNameSource(monsters *simulation.MonsterState) func(uint32) string {
 		}
 		return monsters.MonsterName(refObjID)
 	}
+}
+
+/*
+================
+uniqueBaseSource
+================
+*/
+func uniqueBaseSource(monsters *simulation.MonsterState) func(uint32) uint32 {
+	if monsters == nil {
+		return nil
+	}
+	return monsters.UniqueBaseRef
+}
+
+/*
+================
+uniqueBuildSource
+================
+*/
+func uniqueBuildSource(monsters *simulation.MonsterState) func(uint32) string {
+	if monsters == nil {
+		return nil
+	}
+	return monsters.UniqueBuildLabel
 }

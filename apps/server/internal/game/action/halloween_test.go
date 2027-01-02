@@ -179,7 +179,7 @@ func TestHalloweenExchangeSpendsEveryBox(t *testing.T) {
 	if bagCount(c, progression.HalloweenBoxCodename) != 0 || bagCount(c, "ITEM_ETC_E051123_EVATION_SCROLL") != 5 {
 		t.Fatal("exchange all bag", c.MissionInventory)
 	}
-	if !bytes.Equal(frames[len(frames)-2].Payload, chat.EncodeChatNotice(fmt.Sprintf(halloweenGiftsDoneBanner, 5))) {
+	if !bytes.Equal(frames[len(frames)-2].Payload, chat.EncodeChatNotice(fmt.Sprintf(exchangeNamedBanner, "5 ITEM_ETC_E051123_EVATION_SCROLL"))) {
 		t.Fatal("exchange all banner", frames)
 	}
 
@@ -947,15 +947,15 @@ func TestHalloweenPriceAndGiftShownAtEveryBoxCount(t *testing.T) {
 	}
 
 	// Gift row across the same counts: zero shows the no-box line alone;
-	// every other count spends the whole bag and the banner counts gifts.
+	// every other count spends the whole bag and the banner names the gifts.
 	gifts := []struct {
 		boxes int64
 		want  string
 	}{
 		{0, ""},
-		{1, fmt.Sprintf(halloweenGiftsDoneBanner, 1)},
-		{59, fmt.Sprintf(halloweenGiftsDoneBanner, 59)},
-		{60, fmt.Sprintf(halloweenGiftsDoneBanner, 60)},
+		{1, fmt.Sprintf(exchangeNamedBanner, "1 ITEM_ETC_E051123_EVATION_SCROLL")},
+		{59, fmt.Sprintf(exchangeNamedBanner, "59 ITEM_ETC_E051123_EVATION_SCROLL")},
+		{60, fmt.Sprintf(exchangeNamedBanner, "60 ITEM_ETC_E051123_EVATION_SCROLL")},
 	}
 	for _, tc := range gifts {
 		c := testCharacter()

@@ -28,6 +28,8 @@ const FRAME_MS = 16;
 const COMPILE_FRAMES = 625;
 // A still's glows run 600 ms of its own clock (1/64 s a frame).
 const WARM_FRAMES = 38;
+// viewer.ts GLOW_WAIT_MS: how long a still waits for its effects.
+const GLOW_WAIT_MS = 8000;
 const SETTLE_SLACK = 6;
 
 /*
@@ -57,7 +59,9 @@ small opaque still. The character owner knows the monster and has it
 ready and dressed, so a running renderer frames it at once. options:
 the page's query (a batch still by default) and whether the doll has
 glows. They never draw until state.glowing says so, and the particle
-passes are built from the start unless state.graphs says otherwise.
+passes are built from the start unless state.graphs says otherwise. The
+model starts no effects unless state.effects says so, and state.seconds is
+the presentation clock of the last step.
 ================
 */
 function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", glows: false } ) {
@@ -67,6 +71,8 @@ function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", g
 		steps: 0,
 		error: /** @type {string | null} */ (null),
 		glowing: false,
+		effects: "none",
+		seconds: -1,
 		factReads: 0,
 		graphs: /** @type {any} */ ({ particleGraphs: { graphsReady: true } })
 	};
@@ -102,8 +108,9 @@ function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", g
 		},
 		characters: {
 			receiveLifecycle() {},
-			step() {
+			step( _entities, _gameplay, seconds ) {
 				state.steps++;
+				state.seconds = seconds;
 			},
 			ready: () => true,
 			knows: () => true,
@@ -112,6 +119,7 @@ function fakeHost( phase, options = { search: "?monster=1933&still=1&batch=1", g
 			linkedRide: () => undefined,
 			glows: () => options.glows,
 			glowing: () => state.glowing,
+			effects: () => state.effects,
 			error: () => null,
 			failure: () => null
 		}
@@ -291,6 +299,31 @@ test("a still is not read while the particle passes still compile", () =>
 		const warm = await framesUntilStill( viewer, state, COMPILE_FRAMES, COMPILE_FRAMES );
 		assert.equal( state.factReads, reads + 1, "a glow that draws needs no further read" );
 		assert.ok( warm >= WARM_FRAMES && warm < WARM_FRAMES + SETTLE_SLACK, `read after ${warm} frames` );
+	} ));
+
+test("a still's clock stands until the model's effects are in, and then draws the same frames", () =>
+	withBrowserGlobals( async () => {
+		const clocks = [];
+		for ( const loading of [ 1, WARM_FRAMES ] ) {
+			const { host, state } = fakeHost( "running", { search: "?monster=50645&still=1", glows: false } );
+			state.effects = "loading";
+			const viewer = createViewer( host );
+			assert.equal( await framesUntilStill( viewer, state, 0, loading ), loading );
+			assert.equal( state.seconds, 0, "the animation has not begun" );
+			state.effects = "loaded";
+			assert.ok( await framesUntilStill( viewer, state, loading, COMPILE_FRAMES ) <= SETTLE_SLACK );
+			clocks.push( state.seconds );
+		}
+		assert.equal( clocks[0], clocks[1], "how long the effects took never reaches the picture" );
+	} ));
+
+test("a still goes on without effects that never arrive", () =>
+	withBrowserGlobals( async () => {
+		const { host, state } = fakeHost( "running", { search: "?monster=50645&still=1", glows: false } );
+		state.effects = "loading";
+		const viewer = createViewer( host );
+		const frames = Math.ceil( GLOW_WAIT_MS / FRAME_MS ) + SETTLE_SLACK;
+		assert.ok( await framesUntilStill( viewer, state, 0, frames ) < frames );
 	} ));
 
 test("a live view never reads the device's facts for its glow", () =>

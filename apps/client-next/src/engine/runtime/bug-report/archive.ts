@@ -77,6 +77,8 @@ const PREDICTION_COUNTERS = [
 	"queuedLeadMs",
 	"queuedOneWayMs"
 ];
+// Flat rows of numbers beside the gameplay (diagnostic-state.ts): no name in them.
+const SHARED_NUMBER_ROWS = [ "movers", "targetEffects" ];
 const SHARED_GAMEPLAY_FIELDS = [
 	"revision",
 	"localGid",
@@ -910,8 +912,11 @@ export async function createDiagnosticUpload(
 	} ) as Record<string, unknown>;
 	const state = read( "state.json" );
 	const gameplay = selectedFields( markIconless( state.gameplay ), SHARED_GAMEPLAY_FIELDS );
-	// Beside the gameplay fields, so the upload limit can drop it like them.
-	if ( Array.isArray( state.movers ) ) gameplay.movers = state.movers.filter( value => typeof value === "number" );
+	// Beside the gameplay fields, so the upload limit can drop them like those.
+	for ( const key of SHARED_NUMBER_ROWS ) {
+		const rows = state[key];
+		if ( Array.isArray( rows ) ) gameplay[key] = rows.filter( value => typeof value === "number" );
+	}
 	const sourceEnvironment = read( "environment.json" );
 	const environment = selectedFields( sourceEnvironment, SHARED_ENVIRONMENT_FIELDS );
 	// Browser identification is an explicit environmental field, not game text.

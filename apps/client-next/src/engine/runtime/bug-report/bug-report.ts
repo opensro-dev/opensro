@@ -48,9 +48,10 @@ import { visualSample } from "./visual-sample";
 import {
 	beatPageLifetime,
 	endPageLifetime,
+	holdRestart,
 	startPageLifetime,
 	takePreviousPage,
-	mobileRestartSummary,
+	takeRestart,
 	type PreviousPage
 } from "./page-lifetime";
 import { diagnosticActors, diagnosticCompanions, type DiagnosticState } from "./diagnostic-state";
@@ -59,6 +60,7 @@ export {
 	diagnosticActors,
 	diagnosticCompanions,
 	diagnosticMovers,
+	diagnosticTargetEffects,
 	type DiagnosticActor,
 	type DiagnosticCompanion,
 	type DiagnosticState
@@ -148,7 +150,8 @@ BugReportOwner
 ================
 */
 export interface BugReportOwner extends BugReportControl {
-	readonly restart: string | undefined;
+	/** The tab's unfiled iOS restart as a report message, once. */
+	takeRestart(): string | undefined;
 	/** A runtime failure worth attaching to the next report. */
 	note( message: string ): void;
 	movement(
@@ -181,7 +184,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 	const previousPage: PreviousPage | null = takePreviousPage( Date.now() );
 	// True once this page's first UI frame started its own marker.
 	let pageLifetimeStarted = false;
-	const restart = mobileRestartSummary( previousPage, typeof navigator === "undefined" ? "" : navigator.userAgent );
+	holdRestart( previousPage, typeof navigator === "undefined" ? "" : navigator.userAgent );
 	let movementOriginMs: number | undefined;
 	/*
 	================
@@ -660,6 +663,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			entities: current.entities,
 			actors: current.actors(),
 			movers: current.movers(),
+			targetEffects: current.targetEffects(),
 			companions,
 			gameplay
 		};
@@ -845,7 +849,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 	addEventListener( "hashchange", offerLinked, { signal: lifetime.signal } );
 
 	return {
-		restart,
+		takeRestart: () => takeRestart(),
 		/*
 		================
 		movement

@@ -1,12 +1,12 @@
 /*
 ===========================================================================
 
-unique_pairs_test.go - a due field unique is the normal one or a silent pair
+unique_pairs_test.go - a due field unique is the normal one or a pair
 
 Pins SRO_STR_INT_UNIQUES=pairs: the draw, the two copies far apart on the
 species' own points, a respawn timer the first kill starts, the other copy
-making way for the next spawn, and that no notice and no tracker row ever
-tells a pair from the normal unique.
+making way for the next spawn, one appearance notice under the base's name,
+a kill that names the copy, and a tracker that knows which copies live.
 
 ===========================================================================
 */
@@ -15,9 +15,11 @@ package simulation
 import (
 	"encoding/binary"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
+	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/game/world/monster"
 )
 
@@ -84,19 +86,45 @@ func pairTestLive(w *lifecycleWorld, offsetMs int64) []monster.Instance {
 ================
 pairTestNotices
 
-The kinds of the notices sent since the last call. Each must name the base.
+The notices sent since the last call. An appearance must name the base.
 ================
 */
-func pairTestNotices(w *lifecycleWorld) []uint8 {
+func pairTestNotices(w *lifecycleWorld) []pairTestNotice {
 	w.t.Helper()
-	var kinds []uint8
+	var notices []pairTestNotice
 	for _, frame := range w.s.DrainUniqueNotices("division") {
-		kinds = append(kinds, frame.Payload[0])
-		if ref := binary.LittleEndian.Uint32(frame.Payload[1:]); ref != pairTestBase {
-			w.t.Fatalf("a notice names reference %d, want the base", ref)
+		notice := pairTestNotice{kind: frame.Payload[0], ref: binary.LittleEndian.Uint32(frame.Payload[1:])}
+		if notice.kind == uniqueNoticeAppear && notice.ref != pairTestBase {
+			w.t.Fatalf("an appearance names reference %d, want the base", notice.ref)
 		}
+		notices = append(notices, notice)
 	}
-	return kinds
+	return notices
+}
+
+// pairTestNotice is one notice's kind and the reference it names.
+type pairTestNotice struct {
+	kind uint8
+	ref  uint32
+}
+
+/*
+================
+pairTestVersions
+
+Checks which halves of the pair the tracker shows alive.
+================
+*/
+func pairTestVersions(w *lifecycleWorld, str, intel bool) {
+	w.t.Helper()
+	status := pairTestStatus(w)
+	want := []UniqueVersion{{RefObjID: pairTestSTR, Alive: str}, {RefObjID: pairTestINT, Alive: intel}}
+	for i := range status.Versions {
+		status.Versions[i].SpawnedAtMs = 0
+	}
+	if !slices.Equal(status.Versions, want) || status.Alive != (str || intel) {
+		w.t.Fatalf("status = %+v, want STR %v and INT %v", status, str, intel)
+	}
 }
 
 /*
@@ -129,10 +157,10 @@ func pairTestStatus(w *lifecycleWorld) UniqueState {
 
 /*
 ================
-TestUniquePairSpawnsFarApartAndSilent
+TestUniquePairSpawnsFarApartWithOneNotice
 ================
 */
-func TestUniquePairSpawnsFarApartAndSilent(t *testing.T) {
+func TestUniquePairSpawnsFarApartWithOneNotice(t *testing.T) {
 	w := pairTestWorld(t, 3, pairTestStride, pairTestPairWord)
 	live := pairTestLive(w, 0)
 	if len(live) != 2 || live[0].Ref.UniqueBuild == live[1].Ref.UniqueBuild ||
@@ -146,11 +174,12 @@ func TestUniquePairSpawnsFarApartAndSilent(t *testing.T) {
 	if !live[0].NaturalUnique || !live[1].NaturalUnique {
 		t.Fatal("a copy of a pair is not a natural field unique")
 	}
-	if kinds := pairTestNotices(w); len(kinds) != 1 || kinds[0] != uniqueNoticeAppear {
-		t.Fatalf("notices %v, want the one appearance", kinds)
+	if notices := pairTestNotices(w); len(notices) != 1 || notices[0].kind != uniqueNoticeAppear {
+		t.Fatalf("notices %v, want the one appearance", notices)
 	}
-	if status := pairTestStatus(w); !status.Alive || len(status.Copies) != 1 {
-		t.Fatalf("status = %+v, want one living unique", status)
+	pairTestVersions(w, true, true)
+	if status := pairTestStatus(w); len(status.Copies) != 2 {
+		t.Fatalf("status = %+v, want two living copies", status)
 	}
 }
 
@@ -168,12 +197,11 @@ func pairTestFirstKill(t *testing.T, first int) (*lifecycleWorld, monster.Instan
 	live := pairTestLive(w, 0)
 	pairTestNotices(w)
 	w.kill(pairTestKillMs, live[first].Gid)
-	if kinds := pairTestNotices(w); len(kinds) != 1 || kinds[0] != uniqueNoticeDeath {
-		t.Fatalf("first kill of %d: notices %v, want one death", first, kinds)
+	fallen := live[first].Ref.RefObjID
+	if notices := pairTestNotices(w); !slices.Equal(notices, []pairTestNotice{{uniqueNoticeDeath, fallen}}) {
+		t.Fatalf("first kill of %d: notices %v, want the copy's death", fallen, notices)
 	}
-	if status := pairTestStatus(w); status.Alive {
-		t.Fatalf("after the first kill of %d: status %+v, want it dead", first, status)
-	}
+	pairTestVersions(w, fallen != pairTestSTR, fallen != pairTestINT)
 	return w, live[1-first]
 }
 
@@ -189,9 +217,10 @@ func pairTestNewPair(w *lifecycleWorld, live []monster.Instance, old uint32) {
 	if len(live) != 2 || live[0].Gid == old || live[1].Gid == old || len(w.s.divs["division"].uniquePairs) != 2 {
 		w.t.Fatalf("live = %+v, want a new pair alone", live)
 	}
-	if kinds := pairTestNotices(w); len(kinds) != 1 || kinds[0] != uniqueNoticeAppear {
-		w.t.Fatalf("notices %v, want the one appearance", kinds)
+	if notices := pairTestNotices(w); len(notices) != 1 || notices[0].kind != uniqueNoticeAppear {
+		w.t.Fatalf("notices %v, want the one appearance", notices)
 	}
+	pairTestVersions(w, true, true)
 }
 
 /*
@@ -217,7 +246,7 @@ func TestUniquePairFirstKillStartsTheTimer(t *testing.T) {
 ================
 TestUniquePairSecondKillLeavesTheTimerAlone
 
-The other copy's own kill is told and recorded as the base's, and the
+The other copy's own kill is told and recorded as that copy's, and the
 species still comes back one delay after the first kill.
 ================
 */
@@ -227,13 +256,14 @@ func TestUniquePairSecondKillLeavesTheTimerAlone(t *testing.T) {
 		second := int64(pairTestKillMs + pairTestDelayMs - 2000)
 		pairTestLive(w, second)
 		pairTestEmptyHP(w, left)
-		if ref, told := w.s.RecordUniqueKiller("division", left.Gid, "Hunter", "Hunter"); !told || ref != pairTestBase {
-			t.Fatalf("the second kill is recorded as %d (%v), want the base", ref, told)
+		if ref, told := w.s.RecordUniqueKiller("division", left.Gid, "Hunter", "Hunter"); !told || ref != left.Ref.RefObjID {
+			t.Fatalf("the second kill is recorded as %d (%v), want the copy", ref, told)
 		}
 		w.kill(second, left.Gid)
-		if kinds := pairTestNotices(w); len(kinds) != 1 || kinds[0] != uniqueNoticeDeath {
-			t.Fatalf("second kill: notices %v, want one death", kinds)
+		if notices := pairTestNotices(w); !slices.Equal(notices, []pairTestNotice{{uniqueNoticeDeath, left.Ref.RefObjID}}) {
+			t.Fatalf("second kill: notices %v, want the copy's death", notices)
 		}
+		pairTestVersions(w, false, false)
 		pairTestNewPair(w, pairTestLive(w, pairTestKillMs+pairTestDelayMs+2000), left.Gid)
 	}
 }
@@ -311,8 +341,85 @@ func TestUniquePairFallsBackToTheNormalUnique(t *testing.T) {
 			t.Errorf("%s: live = %+v, want the normal unique alone", name, live)
 			continue
 		}
-		if kinds := pairTestNotices(w); len(kinds) != 1 || !pairTestStatus(w).Alive {
-			t.Errorf("%s: notices %v, want one appearance", name, kinds)
+		status := pairTestStatus(w)
+		if notices := pairTestNotices(w); len(notices) != 1 || !status.Alive || status.Versions != nil {
+			t.Errorf("%s: notices %v and status %+v, want one normal unique", name, notices, status)
 		}
 	}
+}
+
+/*
+================
+TestUniqueKillsBelongToTheirSpawn
+
+The species' row shows the latest kill of any version. A copy's shows its
+own, and never one from before the pair it belongs to.
+================
+*/
+func TestUniqueKillsBelongToTheirSpawn(t *testing.T) {
+	kill := func(seq, at int64, ref uint32) domain.UniqueKill {
+		return domain.UniqueKill{Seq: seq, AtMs: at, RefObjID: ref}
+	}
+	newest := map[uint32]domain.UniqueKill{
+		pairTestBase: kill(2, 200, pairTestBase), pairTestSTR: kill(3, 300, pairTestSTR), pairTestINT: kill(1, 100, pairTestINT),
+	}
+	status := UniqueState{RefObjID: pairTestBase, CopyRefs: []uint32{pairTestSTR, pairTestINT}}
+	if got, ok := status.LastKill(newest); !ok || got.RefObjID != pairTestSTR {
+		t.Errorf("the species' last kill is %+v (%v), want the STR copy's", got, ok)
+	}
+	for _, tc := range []struct {
+		version UniqueVersion
+		ended   bool
+	}{
+		{UniqueVersion{RefObjID: pairTestSTR, SpawnedAtMs: 250}, true},
+		{UniqueVersion{RefObjID: pairTestSTR, SpawnedAtMs: 250, Alive: true}, false},
+		{UniqueVersion{RefObjID: pairTestINT, SpawnedAtMs: 250}, false},
+	} {
+		if _, ok := tc.version.LastKill(newest); ok != tc.ended {
+			t.Errorf("%+v: ended by a kill %v, want %v", tc.version, ok, tc.ended)
+		}
+	}
+	w := pairTestWorld(t, 1, pairTestStride, pairTestPairWord)
+	for ref, base := range map[uint32]uint32{pairTestBase: pairTestBase, pairTestSTR: pairTestBase, pairTestINT: pairTestBase, 99: 99} {
+		if got := w.s.UniqueBaseRef(ref); got != base {
+			t.Errorf("the base of %d is %d, want %d", ref, got, base)
+		}
+	}
+}
+
+/*
+================
+TestUniquePairBesideAnEventUnique
+
+A normal unique raised beside a living pair hides neither copy, and counts
+again once it stands alone.
+================
+*/
+func TestUniquePairBesideAnEventUnique(t *testing.T) {
+	const str, intel, event = 1, 2, 3
+	state := &divisionMonsterState{}
+	spawn := func(ref, gid uint32, at int64) {
+		state.markUniqueSpawn(pairTestBase, uniqueSpawn{refObjID: ref, gid: gid, atMs: at})
+	}
+	line := func() *uniqueTimeline { return state.uniqueTimes[pairTestBase] }
+	expect := func(step string, want ...UniqueVersion) {
+		t.Helper()
+		if got := line().versions([]uint32{pairTestSTR, pairTestINT}); !slices.Equal(got, want) {
+			t.Errorf("%s: versions = %+v, want %+v", step, got, want)
+		}
+	}
+	version := func(ref uint32, alive bool) UniqueVersion {
+		return UniqueVersion{RefObjID: ref, Alive: alive, SpawnedAtMs: 100}
+	}
+	spawn(pairTestSTR, str, 100)
+	spawn(pairTestINT, intel, 100)
+	state.markUniqueDeath(pairTestBase, str)
+	spawn(pairTestBase, event, 200)
+	expect("event unique up", version(pairTestSTR, false), version(pairTestINT, true))
+	state.markUniqueDeath(pairTestBase, event)
+	expect("event unique down", version(pairTestSTR, false), version(pairTestINT, true))
+	state.markUniqueDeath(pairTestBase, intel)
+	expect("both down", version(pairTestSTR, false), version(pairTestINT, false))
+	spawn(pairTestBase, event, 300)
+	expect("the normal unique alone")
 }

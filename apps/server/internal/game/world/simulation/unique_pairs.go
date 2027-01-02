@@ -9,19 +9,16 @@ due, one spawn in uniquePairOneIn is a pair instead: the STR and the INT
 copy (monster/strint_uniques.go), each on a spawn point of the species,
 uniquePairMinimumDistance apart or more.
 
-Nobody is told which of the two happened. The pair counts as the one unique
-the shard always hears of: one spawn notice and one tracker row, both under
-the base's reference, and a kill of either copy reads as the base's. So the
-first kill shows the unique as dead, and the other copy is nowhere to be
-seen until someone finds it or its own kill is announced. Only a player who
-stands before a copy reads STR or INT in its name.
+The spawn notice is the one the shard always hears: the base's name, once
+for the pair. A kill names the copy that fell, in the notice and in the
+record, and the tracker says of each copy whether it still lives
+(unique_states.go).
 
-On the species' hive the pair counts as the one unique it is told as: the
-first kill starts the respawn timer, as a kill of the normal unique does. A
-copy still standing when the next spawn is due leaves without a word, or a
-pair would hold the species back for as long as nobody who can hurt that
-copy finds it. Only a copy in a fight stays, and the spawn waits for the
-fight's end.
+On the species' hive the pair counts as one unique: the first kill starts
+the respawn timer, as a kill of the normal unique does. A copy still
+standing when the next spawn is due leaves without a word, or a pair would
+hold the species back for as long as nobody who can hurt that copy finds it.
+Only a copy in a fight stays, and the spawn waits for the fight's end.
 
 "pairs" expects SRO_UNIQUE_HOLDS_NEST=on. Without it a stuck copy gives its
 place back early, the original's own weakness, and a third one can spawn.
@@ -51,7 +48,7 @@ const (
 )
 
 // uniquePairMember is a living copy of a pair: the other copy's gid and the
-// reference the shard is told of.
+// species' normal unique.
 type uniquePairMember struct {
 	partner uint32
 	baseRef uint32
@@ -77,6 +74,28 @@ func (s *MonsterState) SetUniquePairs(copies map[uint32][2]uint32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pairCopies = copies
+	s.copyBases = make(map[uint32]uint32, len(copies)*uniquePairGIDs)
+	for base, pair := range copies {
+		for _, copyRef := range pair {
+			s.copyBases[copyRef] = base
+		}
+	}
+}
+
+/*
+================
+UniqueBaseRef
+
+The normal unique a pair's copy stands for, and every other reference
+itself: a kill of Tiger Girl (STR) is a kill of Tiger Girl. SetUniquePairs
+fills the table before listeners start, so no lock is taken.
+================
+*/
+func (s *MonsterState) UniqueBaseRef(refObjID uint32) uint32 {
+	if base, ok := s.copyBases[refObjID]; ok {
+		return base
+	}
+	return refObjID
 }
 
 /*
@@ -123,7 +142,7 @@ func (s *MonsterState) placePairPartner(state *divisionMonsterState, index int, 
 		roll := monster.RollNativeSpawn(ref, there, false, s.randomWord)
 		spawn, placement := s.placeNativeSpawn(there, ref, roll.Grade())
 		if placement == spawnPlaced {
-			return nestHatch{index: member, nest: there, ref: ref, roll: roll, spawn: spawn, toldRef: toldNobody}, true
+			return nestHatch{index: member, nest: there, ref: ref, roll: roll, spawn: spawn, baseRef: nest.RefObjID, partner: true}, true
 		}
 	}
 	return nestHatch{}, false
@@ -164,8 +183,8 @@ func gridOf(point monster.SpawnPoint) worldgeom.GridXZ {
 ================
 hatchPairPartner
 
-The second copy enters the world, unannounced, and the two know each other.
-The hive counts the first alone: the pair is one unique there.
+The second copy enters the world without a notice of its own, and the two
+know each other. The hive counts the first alone: the pair is one unique there.
 ================
 */
 func (s *MonsterState) hatchPairPartner(state *divisionMonsterState, pair uniquePairPlan, first uint32, nowMs int64) {
@@ -175,21 +194,6 @@ func (s *MonsterState) hatchPairPartner(state *divisionMonsterState, pair unique
 	}
 	state.uniquePairs[first] = uniquePairMember{partner: second, baseRef: pair.baseRef}
 	state.uniquePairs[second] = uniquePairMember{partner: first, baseRef: pair.baseRef}
-}
-
-/*
-================
-toldUniqueRef
-
-The reference the shard is told of when this unique dies: its own, or the
-base's for one of a pair.
-================
-*/
-func (state *divisionMonsterState) toldUniqueRef(instance *monster.Instance) uint32 {
-	if member, paired := state.uniquePairs[instance.Gid]; paired {
-		return member.baseRef
-	}
-	return instance.Ref.RefObjID
 }
 
 /*

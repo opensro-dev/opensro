@@ -1472,7 +1472,7 @@
 			"consumer": "src/engine/runtime/viewer/viewer.ts",
 			"provider": "src/engine/runtime/characters/viewer-queries.ts",
 			"functions": [
-				"knows",
+				"effects", "knows",
 				"itemType",
 				"dressed",
 				"glows",
@@ -4286,6 +4286,7 @@
 				"network",
 				"renderer",
 				"state",
+				"targetEffects",
 				"visualActors"
 			]
 		},
@@ -4301,7 +4302,8 @@
 			"provider": "src/engine/runtime/bug-report/diagnostic-state.ts",
 			"functions": [
 				"diagnosticActors",
-				"diagnosticMovers"
+				"diagnosticMovers",
+				"diagnosticTargetEffects"
 			]
 		},
 		{
@@ -7720,6 +7722,21 @@
 			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
 			"provider": "src/engine/runtime/renderer/characters/pose-reports.ts",
 			"functions": ["take"]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/viewer-queries.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": ["ready"]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"functions": ["restartRandom"]
+		},
+		{
+			"consumer": "src/engine/runtime/runtime-frame.ts",
+			"provider": "src/engine/runtime/bug-report/bug-report.ts",
+			"functions": ["takeRestart"]
 		}
 	],
 	"boundaries": [

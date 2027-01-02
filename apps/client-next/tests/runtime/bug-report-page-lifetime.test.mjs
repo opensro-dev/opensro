@@ -23,15 +23,18 @@ const {
 	STARTUP_BEAT_MS,
 	beatPageLifetime,
 	endPageLifetime,
+	holdRestart,
 	gpuTotalsOrNull,
 	startPageLifetime,
 	takePreviousPage,
-	mobileRestartSummary
+	mobileRestartSummary,
+	takeRestart
 } = await import( sourceFileUrl( "src/engine/runtime/bug-report/page-lifetime.ts" ).href );
 const { restartReportable } = await import( sourceFileUrl( "src/engine/runtime/runtime-phases.ts" ).href );
 const { createDiagnosticUpload } = await import( sourceFileUrl( "src/engine/runtime/bug-report/archive.ts" ).href );
 
 const KEY = "sro:page-lifetime:1";
+const UNFILED_KEY = "sro:unfiled-restart:1";
 const SCALED_SCENE = {
 	sceneWidth: 720,
 	sceneHeight: 728,
@@ -49,10 +52,10 @@ const SCALED_SCENE = {
 // have carried it: a device request unanswered for half a minute.
 const RENDERER_STARTING = { devicePhase: "starting", startStage: "device", devicesStarted: 2, deviceAgeMs: 31000 };
 const T0 = 1_700_000_000_000;
-const EARLY_WORLD_MS = 10_000;
+const EARLY_WORLD_MS = 2_000;
 const EARLY_WINDOW_MS = 120_000;
 const MIB = 1_048_576;
-const HISTORY_LIMIT = 16;
+const HISTORY_LIMIT = EARLY_WINDOW_MS / EARLY_WORLD_MS + 16;
 const LONG_RUN_BEATS = HISTORY_LIMIT + 1;
 
 /*
@@ -159,7 +162,7 @@ test("iOS samples the first two minutes of world play even after a slow login", 
 	assert.equal( h.marker().lastBeatMs, entered + EARLY_WORLD_MS );
 	const previous = takePreviousPage( entered + EARLY_WORLD_MS, h.hooks );
 	const text = mobileRestartSummary( previous, "iPhone" );
-	assert.match( text, /spanSec=10 startMiB=55 startBuffersMiB=15 startTexturesMiB=40/ );
+	assert.match( text, /spanSec=2 startMiB=55 startBuffersMiB=15 startTexturesMiB=40/ );
 	endPageLifetime();
 });
 
@@ -364,24 +367,24 @@ test("a reload preserves a bounded numeric GPU trend, a new tab segment starts c
 	const h = harness();
 	h.live.phase = "world";
 	h.start();
-	for ( let i = 1; i <= 20; i++ ) {
+	for ( let i = 1; i <= HISTORY_LIMIT + 4; i++ ) {
 		h.live.gpu = { buffers: i, bufferBytes: i * 100, textures: 1, textureBytes: 400 };
 		beatPageLifetime( T0 + i * PAGE_LIFETIME_BEAT_MS );
 	}
 	const marker = h.marker();
-	assert.equal( marker.history.length, 16 );
+	assert.equal( marker.history.length, HISTORY_LIMIT );
 	marker.history[0].name = "private";
 	Object.assign( marker.history[0], { particleBytes: 500, actorBytes: 400, macroHunt: "bad" } );
 	Object.assign( marker.history[2], { particleBytes: 200, actorBytes: 400, macroHunt: true } );
 	marker.history[1].entities = "bad";
 	h.stored.set( KEY, JSON.stringify( marker ) );
-	const { gpuHistory } = takePreviousPage( T0 + 21 * PAGE_LIFETIME_BEAT_MS, h.hooks );
-	assert.equal( gpuHistory.length, 15 );
+	const { gpuHistory } = takePreviousPage( T0 + (HISTORY_LIMIT + 5) * PAGE_LIFETIME_BEAT_MS, h.hooks );
+	assert.equal( gpuHistory.length, HISTORY_LIMIT - 1 );
 	assert.equal( gpuHistory[1].particleBytes, 200 );
 	assert.equal( gpuHistory[1].actorBytes, 400 );
 	assert.equal( gpuHistory[1].macroHunt, true );
 	assert.deepEqual( gpuHistory[0], { elapsedS: 150, entities: 3, bufferBytes: 500, textureBytes: 400, world: true } );
-	assert.equal( gpuHistory.at( -1 ).bufferBytes, 2000 );
+	assert.equal( gpuHistory.at( -1 ).bufferBytes, (HISTORY_LIMIT + 4) * 100 );
 	h.live.gpu = null;
 	h.start();
 	assert.equal( h.marker().history, undefined );
@@ -442,5 +445,53 @@ test("a page that resumes its session reports the previous one before the world 
 	}
 	for ( const phase of [ "signed-out", "authenticating", "failed" ] ) {
 		assert.equal( restartReportable( phase ), false, phase );
+	}
+});
+
+test("a page that dies before its sign-in does not replace the crash before it", () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.start();
+	beatPageLifetime( T0 + PAGE_LIFETIME_BEAT_MS );
+	h.live.phase = "startup";
+	for ( const second of [ 35, 36, 37 ] ) {
+		h.setNow( T0 + second * 1000 );
+		holdRestart( takePreviousPage( T0 + second * 1000, h.hooks ), "iPhone", h.hooks );
+		h.start();
+	}
+	const message = takeRestart( h.hooks );
+	assert.match( message, /^iOS unclean restart phase=world ageSec=30 gapSec=5 / );
+	assert.match( message, / laterRestarts=2$/ );
+	assert.equal( takeRestart( h.hooks ), undefined, "a restart is filed once" );
+	endPageLifetime();
+});
+
+test("a reload before the sign-in keeps the crash, and a computer's is never held", () => {
+	const h = harness();
+	h.live.phase = "world";
+	h.start();
+	const page = takePreviousPage( T0 + 1000, h.hooks );
+	holdRestart( page, "desktop", h.hooks );
+	assert.equal( takeRestart( h.hooks ), undefined );
+	holdRestart( page, "iPhone", h.hooks );
+	h.start();
+	endPageLifetime();
+	holdRestart( takePreviousPage( T0 + 2000, h.hooks ), "iPhone", h.hooks );
+	assert.match( takeRestart( h.hooks ), /phase=world ageSec=0 gapSec=1 entities=3 [^]*$/ );
+});
+
+test("text another page or player left in the storage never reaches the report", () => {
+	const h = harness();
+	for (
+		const raw of [
+			"not json",
+			"null",
+			JSON.stringify( { text: "someone's name" } ),
+			JSON.stringify( { text: "iOS unclean restart phase=world name=Some One" } ),
+			JSON.stringify( { text: "iOS unclean restart phase=world" + " a=1".repeat( 200 ) } )
+		]
+	) {
+		h.stored.set( UNFILED_KEY, raw );
+		assert.equal( takeRestart( h.hooks ), undefined, raw.slice( 0, 60 ) );
 	}
 });

@@ -169,7 +169,7 @@ func (s *MonsterState) SpawnEnraged(request EnragedSpawn) (uint32, bool) {
 	armLifetimeLocked(state, actor, request.NowMs)
 	if actor.Announces() {
 		state.uniqueNotices = append(state.uniqueNotices, enragedAppearNotice(ref.RefObjID, ref.UniqueBuild, request.ZoneName))
-		state.markUniqueSpawn(ref.RefObjID, actor.Gid, spawn.RegionID, request.NowMs)
+		state.markUniqueSpawn(ref.RefObjID, uniqueSpawn{refObjID: ref.RefObjID, gid: actor.Gid, regionID: spawn.RegionID, atMs: request.NowMs})
 	}
 	if s.enraged == nil {
 		s.enraged = map[uint32]*enragedRecord{}

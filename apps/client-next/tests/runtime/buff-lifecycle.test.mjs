@@ -157,6 +157,36 @@ test("new application during departure has separate slot identity and reset/rese
 	f.c.clear();
 	assert.equal( f.c.state().buffSlots.length, 0 );
 });
+test("a repeated packet refreshes the icon it already has", () => {
+	const f = fixture(),
+		ids = () => buffBoard( { ...f.c.state(), localGid: 10, skillCatalog: f.catalog }, 100 ).map( row => row.id );
+	f.apply( 10, 1, 100 );
+	f.apply( 10, 3, 101 );
+	f.apply( 10, 1, 100 );
+	// Two controls with one identity stop the whole client.
+	assert.deepEqual( ids(), [ "buff:100:1", "buff:101:3" ] );
+	assert.equal( f.c.state().attachedEffects.length, 2 );
+	f.end( 100 );
+	assert.deepEqual( f.c.state().buffSlots.map( s => s.state ), [ "departing", "active" ] );
+	f.c.seedEffects( 10, [ { id: 3, token: 102, status: 2, remaining: 500 } ], 100 );
+	f.apply( 10, 3, 102 );
+	assert.deepEqual( ids(), [ "buff:102:3" ], "an effect the spawn already carried" );
+});
+test("repeated packets of a link keep whose it is", () => {
+	const f = fixture();
+	const own = () => f.c.state().attachedEffects.filter( row => row.ownLink ).map( row => row.token );
+	const link = token =>
+		f.c.receive( 0xb5ed, Uint8Array.from( [ ...u32( 1 ), ...u32( token ), ...u32( 11 ), 0, 0 ] ), 100 );
+	// Another caster's half first, then the player's own pair.
+	f.apply( 11, 1, 200 );
+	f.apply( 11, 1, 201 );
+	link( 300 );
+	assert.deepEqual( own(), [ 201 ] );
+	link( 300 );
+	f.apply( 11, 1, 201 );
+	assert.deepEqual( own(), [ 201 ] );
+	assert.equal( f.c.state().attachedEffects.length, 3 );
+});
 test("explicit dura zero excludes a slot whereas absent dura admits an untimed slot", () => {
 	const f = fixture();
 	f.c.references( [ { id: 1, status: true, effectRider: false, effectDurationMs: 0, zeroEffectDuration: true }, {

@@ -86,7 +86,8 @@ The stages runtime.ts keeps internal come as they are.
 ================
 */
 export interface FramePorts {
-	readonly restart?: string | undefined;
+	/** The iOS restart no page has filed yet, as a report message, once. */
+	takeRestart(): string | undefined;
 	readonly lifetime: Lifetime;
 	readonly dispose: () => void;
 	readonly state: RuntimeState;
