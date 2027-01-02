@@ -28,6 +28,12 @@ with the game's own UIIT_MSG_AVATAR_MAGICOPTION_ADD_ERORR text, on by
 default: a missing message is a presentation defect, not a rule (owner
 2026-11-21).
 
+Both compound answers refuse with code 7 when the bag holds too few Rondos
+(alchemy/process.go consumeRondo). The original prints code 7 as "Fusing
+failed", so equipment that needs hundreds of them looked impossible to
+dismantle (BR-270102-0828-6591). Its own text data holds a line for each
+Rondo that no client code uses; the port shows those.
+
 ===========================================================================
 */
 import { constantNativeNotice } from "./native-notice";
@@ -58,6 +64,15 @@ const ADVANCED_RONDO_NOTICE = {
 	value: 0,
 	nativeType: 0
 } as const;
+// The server's "too few Rondos" refusal (banner) and the game's own lines for
+// it: Void Rondo splits a material, Destroyer Rondo dismantles equipment.
+const RONDO_SHORTAGE = 7;
+const VOID_RONDO_NOTICE = { key: "UIIT_MSG_ENCHANTERR_RONDO1_INSUFFICIENCY", value: 0, nativeType: 0 } as const;
+const DESTROYER_RONDO_NOTICE = {
+	key: "UIIT_MSG_ENCHANTERR_RONDO2_INSUFFICIENCY",
+	value: 0,
+	nativeType: 0
+} as const;
 const STONE_OPTIONS_FULL_NOTICE = {
 	key: "UIIT_MSG_AVATAR_MAGICOPTION_ADD_ERORR",
 	value: 0,
@@ -83,6 +98,9 @@ export function alchemyNotice( opcode: number, payload: Uint8Array ): SystemNoti
 	) {
 		if ( payload.length !== 2 || payload[0] !== ALCHEMY_REFUSED ) return null;
 		if ( opcode === DISSOLVE_RESULT_OPCODE && payload[1] === ADVANCED_RONDO_REFUSAL ) return ADVANCED_RONDO_NOTICE;
+		if ( payload[1] === RONDO_SHORTAGE ) {
+			return opcode === DISSOLVE_RESULT_OPCODE ? DESTROYER_RONDO_NOTICE : VOID_RONDO_NOTICE;
+		}
 		return constantNativeNotice( COMPOUND_NOTICE_CATEGORY, payload[1]! );
 	}
 	if ( opcode !== REINFORCE_RESULT_OPCODE && opcode !== ALCHEMY_STONE_RESULT_OPCODE ) return null;

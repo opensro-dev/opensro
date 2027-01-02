@@ -62,6 +62,20 @@ test("a refused dissolve shows its category 0x17 reason (0xB549 [2, 8])", () => 
 
 /*
 ================
+too few Rondos
+================
+*/
+test("a refusal for too few Rondos names the Rondo ([2, 7])", () => {
+	assert.equal( alchemyNotice( 0xb549, Uint8Array.of( 2, 7 ) )?.key, "UIIT_MSG_ENCHANTERR_RONDO2_INSUFFICIENCY" );
+	for ( const opcode of [ 0xb16f, 0x3359 ] ) {
+		assert.equal( alchemyNotice( opcode, Uint8Array.of( 2, 7 ) )?.key, "UIIT_MSG_ENCHANTERR_RONDO1_INSUFFICIENCY" );
+	}
+	// The elixir answer's code 7 is another refusal.
+	assert.notEqual( alchemyNotice( 0xb373, Uint8Array.of( 2, 7 ) )?.key, "UIIT_MSG_ENCHANTERR_RONDO2_INSUFFICIENCY" );
+});
+
+/*
+================
 silent answers
 ================
 */
