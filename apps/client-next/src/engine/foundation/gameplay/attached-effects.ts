@@ -41,6 +41,8 @@ export interface AttachedEffect {
 	readonly durationMs?: number;
 	readonly restored?: boolean;
 	readonly hawk?: { readonly revision: number; readonly target: number; readonly damage: number; };
+	// The recipient half of a link the local player made (linkedRecipient).
+	readonly ownLink?: boolean;
 }
 // 74DC91 registers 357A -> 775510 -> 8E2D30: instance u32, target
 // u32, packed damage u16. This is neither a cast nor an entity spawn.
@@ -199,6 +201,24 @@ export function attachedEffect(
 		phase,
 		...(payload.length >= 16 ? { extra: v.getUint32( hasPhase ? 13 : 12, true ) } : {})
 	};
+}
+/*
+================
+linkedRecipient
+
+The recipient row a B5ED source half of the local player belongs to, or
+undefined. The two halves carry different tokens and no reference to each
+other, but the server publishes the recipient (B419) first and the source
+right after it (action skillperiodic.go, skilllinkedeffect.go): it is the
+newest row of that skill on that subject no earlier link has claimed.
+================
+*/
+export function linkedRecipient(
+	effects: readonly AttachedEffect[],
+	gid: number,
+	skill: number
+): AttachedEffect | undefined {
+	return effects.filter( row => row.gid === gid && row.skill === skill && !row.subject && !row.ownLink ).at( -1 );
 }
 // 7759B0: count followed by instance tokens, not skill or entity IDs.
 /*

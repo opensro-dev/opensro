@@ -27,6 +27,7 @@ import {
 	createAttachedEffectRoom,
 	hawkCommand,
 	hawkResult,
+	linkedRecipient,
 	type AttachedEffect,
 	type AttachedEffectReference
 } from "@/engine/foundation/gameplay/attached-effects";
@@ -94,6 +95,21 @@ export function createCombat(
 			{ ...effect, remainingMs: undefined, durationMs: undefined } :
 			effect;
 		buffSlots = [ ...buffSlots, { state: "active", serial: ++buffSerial, effect: display, secondary } ];
+	}
+	/*
+	================
+	claimLink
+
+	Marks the recipient half of the local player's new link as its own, in
+	the row's place and order.
+	================
+	*/
+	function claimLink( gid: number, skill: number ) {
+		const row = linkedRecipient( attachedEffects, gid, skill );
+		if ( !row ) return;
+		const owned = { ...row, ownLink: true };
+		effectOrder.set( owned, effectOrder.get( row )! );
+		attachedEffects = attachedEffects.map( other => other === row ? owned : other );
 	}
 	/*
 	================
@@ -565,6 +581,7 @@ results (type 7), self effects and linked follow-ups do not qualify.
 			if ( op === 0xb5ed ) {
 				const effect = detectionEffect( p, effectRefs );
 				if ( !localGid ) throw Error( "Detection effect without local character" );
+				claimLink( effect.owner, effect.skill );
 				attachedEffects = roomForEffects( attachedEffects, now );
 				// 7766E6 retains the subject even without hunting (+250).
 				// 6E5E26 adds the optional rider to the authored duration;
