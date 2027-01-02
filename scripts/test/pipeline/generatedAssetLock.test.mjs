@@ -659,6 +659,37 @@ test("a writer whose heartbeat went stale is reaped even while its pid lives", a
 	assert.equal( await sleeper.finished, 0, sleeper.output );
 });
 
+/*
+================
+waitingHeartbeat
+
+The heartbeat of the one waiting writer's claim, once it is later than after.
+================
+*/
+async function waitingHeartbeat( f, after ) {
+	const folder = path.join( f.lockDir, "waiting" ), deadline = Date.now() + CHILD_PROGRESS_TIMEOUT_MS;
+	while ( Date.now() < deadline ) {
+		const [name] = await readdir( folder ).catch( () => [] );
+		const text = name ? await readFile( path.join( folder, name ), "utf8" ).catch( () => "" ) : "";
+		const heartbeatMs = Date.parse( text && JSON.parse( text ).heartbeatAt );
+		if ( heartbeatMs > after ) return heartbeatMs;
+		await new Promise( resolve => setTimeout( resolve, PARENT_POLL_MS ) );
+	}
+	throw new Error( "the waiting writer never refreshed its heartbeat" );
+}
+
+for ( const language of [ "node", "python" ] ) {
+	test(`a waiting ${language} writer keeps its heartbeat fresh`, async ( t ) => {
+		const f = await fixture( t ), { reader } = await liveReader( f );
+		const writer = start( f, { cwd: f.alias, language, env: { SRO_REBUILD_LOCK_POLL_MS: "500" } } );
+		const first = await waitingHeartbeat( f, 0 );
+		assert.ok( await waitingHeartbeat( f, first ) > first );
+		reader.stdin.end( "\n" );
+		assert.equal( await reader.finished, 0, reader.output );
+		assert.equal( await writer.finished, 0, writer.output );
+	});
+}
+
 // A killed build's record, its process id since handed to a younger process:
 // Windows reuses ids within minutes, and the next build once got the very id.
 for ( const language of [ "node", "python" ] ) {

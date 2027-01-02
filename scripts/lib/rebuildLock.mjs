@@ -241,7 +241,7 @@ async function acquireRebuildLock( { name, label, mode, timeoutMs, pollMs, stale
 	const startHeartbeat = ( targets ) => {
 		heartbeat = setInterval( () => {
 			for ( const target of targets ) {
-				writeStateFile( target, { ...record, mode, heartbeatAt: new Date().toISOString() } )
+				writeStateFile( target, claimRecord( record, mode ) )
 					.catch( () => {} );
 			}
 			if ( mode === "read" ) {
@@ -258,16 +258,16 @@ async function acquireRebuildLock( { name, label, mode, timeoutMs, pollMs, stale
 				if ( blocker ) {
 					return { acquired: false, blocker };
 				}
-				await writeStateFile( myReaderPath, { ...record, mode: "read" } );
-				await writeStateFile( ownerPath, { ...record, mode: "read" } );
+				await writeStateFile( myReaderPath, claimRecord( record, "read" ) );
+				await writeStateFile( ownerPath, claimRecord( record, "read" ) );
 				return { acquired: true };
 			}
 			// A writer publishes its intent before it waits, so readers that
 			// arrive from this moment on queue behind it (writer preference).
 			if ( !waitingPublished ) {
-				await writeStateFile( myWaitingPath, { ...record, mode: "waiting" } );
+				await writeStateFile( myWaitingPath, claimRecord( record, "waiting" ) );
 				waitingPublished = true;
-				state.waiting.push( { ...record, mode: "waiting" } );
+				state.waiting.push( claimRecord( record, "waiting" ) );
 			}
 			const blocker = state.writer ?? state.readers[0];
 			if ( blocker ) {
@@ -275,8 +275,8 @@ async function acquireRebuildLock( { name, label, mode, timeoutMs, pollMs, stale
 			}
 			await removeStatePath( myWaitingPath );
 			waitingPublished = false;
-			await writeStateFile( writerPath, { ...record, mode: "write" } );
-			await writeStateFile( ownerPath, { ...record, mode: "write" } );
+			await writeStateFile( writerPath, claimRecord( record, "write" ) );
+			await writeStateFile( ownerPath, claimRecord( record, "write" ) );
 			return { acquired: true };
 		} );
 
@@ -326,7 +326,7 @@ async function acquireRebuildLock( { name, label, mode, timeoutMs, pollMs, stale
 		// A waiting writer keeps its intent fresh so contenders never reap it
 		// as stale while it legitimately queues behind long readers.
 		if ( mode === "write" && waitingPublished ) {
-			await writeStateFile( myWaitingPath, { ...record, mode: "waiting" } ).catch( () => {} );
+			await writeStateFile( myWaitingPath, claimRecord( record, "waiting" ) ).catch( () => {} );
 		}
 
 		const now = Date.now();
@@ -756,6 +756,19 @@ function ownerRecord( { name, label, token, lockDir, mode } ) {
 		heartbeatAt: now,
 		mode
 	};
+}
+
+/*
+================
+claimRecord
+
+The owner record as a claim file carries it now. Every write is a sign of
+life, a waiting writer's refresh too: with the first heartbeat kept, its
+claim looked quiet after a minute and each poll asked for its start time.
+================
+*/
+function claimRecord( record, mode ) {
+	return { ...record, mode, heartbeatAt: new Date().toISOString() };
 }
 
 /*

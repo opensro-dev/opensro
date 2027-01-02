@@ -142,22 +142,22 @@ def acquire_rebuild_lock(name: str, label: str, mode: str, lock_dir: Path,
 				if blocker:
 					decision["blocker"] = blocker
 					return
-				write_state_file(my_reader_path, {**record, "mode": "read"})
-				write_state_file(owner_path, {**record, "mode": "read"})
+				write_state_file(my_reader_path, claim_record(record, "read"))
+				write_state_file(owner_path, claim_record(record, "read"))
 				decision["acquired"] = True
 				return
 			# A writer publishes its intent before it waits, so readers that
 			# arrive from this moment on queue behind it (writer preference).
 			if not waiting_published:
-				write_state_file(my_waiting_path, {**record, "mode": "waiting"})
+				write_state_file(my_waiting_path, claim_record(record, "waiting"))
 				waiting_published = True
 			blocker = state["writer"] or (state["readers"][0] if state["readers"] else None)
 			if blocker:
 				decision["blocker"] = blocker
 				return
 			remove_state_path(my_waiting_path)
-			write_state_file(writer_path, {**record, "mode": "write"})
-			write_state_file(owner_path, {**record, "mode": "write"})
+			write_state_file(writer_path, claim_record(record, "write"))
+			write_state_file(owner_path, claim_record(record, "write"))
 			decision["acquired"] = True
 
 		inspected = inspect_under_mutex(lock_dir, stale_ms, deadline_ms, decide)
@@ -178,7 +178,7 @@ def acquire_rebuild_lock(name: str, label: str, mode: str, lock_dir: Path,
 		# as stale while it legitimately queues behind long readers.
 		if mode == "write" and waiting_published:
 			try:
-				write_state_file(my_waiting_path, {**record, "mode": "waiting"})
+				write_state_file(my_waiting_path, claim_record(record, "waiting"))
 			except OSError:
 				pass
 
@@ -509,6 +509,16 @@ def owner_record(name: str, label: str, token: str, lock_dir: Path, mode: str) -
 
 
 # ================
+# claim_record
+#
+# The owner record as a claim file carries it now: every write is a sign of
+# life, a waiting writer's refresh too (claimRecord in rebuildLock.mjs).
+# ================
+def claim_record(record: dict, mode: str) -> dict:
+	return {**record, "mode": mode, "heartbeatAt": iso_now()}
+
+
+# ================
 # heartbeat_claims
 # ================
 def heartbeat_claims(targets: list, record: dict, mode: str, owner_path: Path, token: str,
@@ -516,7 +526,7 @@ def heartbeat_claims(targets: list, record: dict, mode: str, owner_path: Path, t
 	while not stop_event.wait(HEARTBEAT_MS / 1000):
 		for target in targets:
 			try:
-				write_state_file(target, {**record, "mode": mode, "heartbeatAt": iso_now()})
+				write_state_file(target, claim_record(record, mode))
 			except OSError:
 				return
 		if mode == "read":
