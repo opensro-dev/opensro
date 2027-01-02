@@ -13,7 +13,7 @@ observed download is counted under the group that owns its pack.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { observedTransfer, OUTSIDE_PACKS } from "../../build/shared/observedTransfer.mjs";
-import { deviceReach, ORIGINAL_PK2_BYTES, SERVED_CEILING_BYTES, servedSize } from "../../build/shared/servedSize.mjs";
+import { deviceReach, SERVED_CEILING_BYTES, servedSize } from "../../build/shared/servedSize.mjs";
 
 const manifest = {
 	groups: [
@@ -53,8 +53,8 @@ test("a pack without a byte count is a broken manifest", () => {
 	assert.throws( () => servedSize( { groups: [ { name: "x", packs: [] } ] } ), /no name or load class/ );
 });
 
-test("the ceiling is 80% of the original PK2 payload", () => {
-	assert.equal( SERVED_CEILING_BYTES, Math.floor( ORIGINAL_PK2_BYTES * 0.8 ) );
+test("the ceiling is 4 GiB", () => {
+	assert.equal( SERVED_CEILING_BYTES, 4_294_967_296 );
 });
 
 /*

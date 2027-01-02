@@ -276,7 +276,7 @@ export const ASSET_TASKS = [
 	} ),
 	commandTask( {
 		name: "assets:check:served",
-		description: "Measure the served packs against the 80%-of-PK2 ceiling",
+		description: "Measure the served packs against the 4 GiB ceiling",
 		kind: "check",
 		ci: false,
 		requires: [ "generated-assets" ],

@@ -1,7 +1,7 @@
 /*
 ===========================================================================
 
-check_served_size.mjs - the published packs stay under 80% of the original
+check_served_size.mjs - the published packs stay under 4 GiB
 
 Measures the packs exactly as the host serves them (servedSize.mjs): each
 manifest pack must exist on disk at its recorded size, and the total must
