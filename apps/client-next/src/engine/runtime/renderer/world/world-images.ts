@@ -18,8 +18,7 @@ made yet, or a new device.
 
 ===========================================================================
 */
-import type { NativeTexture } from "@/engine/contracts/texture";
-import { freeBytes } from "@/engine/foundation/binary/free-bytes";
+import { freeNativeTexture } from "@/engine/foundation/assets/received-file";
 import type { WorldTexture } from "@/engine/contracts/texture";
 import type { ImageCommands, ImageDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
 import { nativePickAlpha, validPickAlpha } from "@/engine/foundation/rendering/pick-alpha";
@@ -33,11 +32,13 @@ const BYTES_PER_PIXEL = 5;
 ================
 closeTexture
 
-A bitmap's pixels are released; a native texture holds no handle.
+Gives back the pixels of a texture this owner was handed: a bitmap is
+closed, a native texture's levels are freed.
 ================
 */
 export function closeTexture( image: WorldTexture ) {
-	if ( !("kind" in image) ) image.close();
+	if ( "kind" in image ) freeNativeTexture( image );
+	else image.close();
 }
 
 /*
@@ -49,17 +50,6 @@ and its picking mask once made.
 ================
 */
 type WorldImage = { readonly size: number; source: WorldTexture | null; mask?: PickAlpha; };
-
-/*
-================
-freeLevels
-
-Gives back the pixels of a texture that is on the GPU.
-================
-*/
-function freeLevels( texture: NativeTexture ) {
-	for ( const level of texture.levels ) freeBytes( level );
-}
 
 /*
 ================
@@ -98,7 +88,6 @@ export function createWorldImages( readAlpha?: ( image: ImageBitmap ) => PickAlp
 			const image = images.get( path );
 			if ( !image?.source ) continue;
 			closeTexture( image.source );
-			if ( "kind" in image.source ) freeLevels( image.source );
 			image.source = null;
 		}
 	}

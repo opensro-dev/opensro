@@ -8,6 +8,7 @@ resourceRevision so no retained bind group can refer to a retired texture.
 
 ===========================================================================
 */
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import type { UiAnchors, UiScene, UiQuad, UiUploads } from "@/engine/contracts/ui";
 import { ANCHOR_CHARACTER, ANCHOR_DAMAGE, ANCHOR_HIDDEN } from "@/engine/foundation/ui/world-labels";
 import { createUiAnchors } from "./ui-anchors";
@@ -631,15 +632,18 @@ fs
 			textureChanged( id );
 		}
 		if ( "kind" in image ) {
+			// A decoded copy serves this one upload, which takes its own copy.
+			const decoded = compressed ? null : decodeNativeTextureLevel( image, 0 );
 			device.queue.writeTexture(
 				{ texture: slot.texture },
-				(compressed ? image.levels[0]! : decodeNativeTextureLevel( image, 0 )) as Uint8Array<ArrayBuffer>,
+				(decoded ?? image.levels[0]!) as Uint8Array<ArrayBuffer>,
 				{
 					bytesPerRow: compressed ? (image.width / BLOCK_SIDE) * blockBytes : image.width * 4,
 					rowsPerImage: compressed ? image.height / BLOCK_SIDE : image.height
 				},
 				[ image.width, image.height ]
 			);
+			if ( decoded ) freeBytes( decoded );
 		} else if ( "data" in image ) {
 			device.queue.writeTexture( { texture: slot.texture }, image.data, { bytesPerRow: image.width * 4 }, [
 				image.width,

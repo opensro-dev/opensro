@@ -15,6 +15,7 @@ at any time (texture settings, water reflection) and must find its texture.
 
 ===========================================================================
 */
+import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import type { ImageCommands, ImageDraw } from "@/engine/runtime/renderer/internal/gpu-contract";
 import type { WorldTexture } from "@/engine/contracts/texture";
 import {
@@ -205,6 +206,8 @@ export function createImages( device: ImageDevice ) {
 										compressed ? Math.ceil( height / BLOCK_SIDE ) * BLOCK_SIDE : height
 									]
 								);
+								// A decoded copy serves this one upload.
+								if ( decompress ) freeBytes( data );
 							}
 						} else {
 							gpu.queue.copyExternalImageToTexture(

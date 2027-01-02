@@ -41,7 +41,9 @@ function fakeDevice( bc ) {
 		},
 		createBindGroup: () => ({}),
 		queue: {
-			writeTexture: ( destination, data, layout, size ) => writes.push( { data, layout, size } ),
+			// The queue copies the bytes at the call; written is the caller's own array.
+			writeTexture: ( destination, data, layout, size ) =>
+				writes.push( { data: data.slice(), written: data, layout, size } ),
 			writeBuffer() {},
 			copyExternalImageToTexture() {}
 		}
@@ -95,7 +97,7 @@ test("an adapter with BC uploads the first level's blocks unchanged", async () =
 		assert.equal( descriptor.format, "bc1-rgba-unorm" );
 		assert.equal( descriptor.usage & 4, 0, "a block texture is never a render target" );
 		const write = device.writes.at( -1 );
-		assert.equal( write.data, tile.levels[0] );
+		assert.equal( write.written, tile.levels[0] );
 		assert.deepEqual( write.layout, { bytesPerRow: 64 * 8, rowsPerImage: 64 } );
 		assert.deepEqual( write.size, [ 256, 256 ] );
 	} );
@@ -111,6 +113,16 @@ test("an adapter without BC draws the decoded level as RGBA8", async () => {
 		assert.deepEqual( [ ...write.data.subarray( 0, 4 ) ], [ 255, 0, 0, 255 ] );
 		assert.deepEqual( write.layout, { bytesPerRow: 32, rowsPerImage: 8 } );
 	} );
+});
+
+test("a decoded level is given back after its upload, the texture itself is kept for a reopen", async () => {
+	const decoding = fakeDevice( false ), sampling = fakeDevice( true ), image = bc1( 8, 8 );
+	for ( const device of [ decoding, sampling ] ) {
+		await withUi( device, ui => ui.texture( "/minimap/1x1.texture", image ) );
+	}
+	assert.equal( decoding.writes.at( -1 ).written.length, 0 );
+	assert.equal( sampling.writes.at( -1 ).written, image.levels[0] );
+	assert.ok( image.levels[0].length > 0 );
 });
 
 test("the UI budget counts the blocks a native texture occupies", async () => {

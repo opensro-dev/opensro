@@ -5,7 +5,7 @@ received-file.ts - a received file as its value
 
 Each function takes a whole file the caller received and gives up, and
 frees it, so a file's bytes do not wait for the collector beside the value
-made from them (free-bytes.ts).
+made from them (free-bytes.ts). freeNativeTexture gives the value back too.
 
 ===========================================================================
 */
@@ -39,4 +39,16 @@ export function receivedNativeTexture( file: ArrayBuffer ): NativeTexture {
 	const texture = decodeNativeTexture( new Uint8Array( file ) );
 	freeBytes( file );
 	return texture;
+}
+
+/*
+================
+freeNativeTexture
+
+Gives back a texture's levels, which its owner alone holds: nobody draws
+or uploads from them again.
+================
+*/
+export function freeNativeTexture( texture: NativeTexture ): void {
+	for ( const level of texture.levels ) freeBytes( level );
 }

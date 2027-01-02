@@ -182,3 +182,13 @@ test("one scene draws a texture alone and as a frame of an animation", () => {
 	assert.equal( world.stats().pendingTextures, 0 );
 	assert.deepEqual( [ ...textures.uploads ].sort(), [ 1, 1, 2 ] );
 });
+
+test("a texture nobody draws any more gives back its pixels, and so does a replaced one", () => {
+	const images = createWorldImages(), owner = textureOwner();
+	const dropped = texture(), replaced = texture(), kept = texture();
+	images.add( LEAF, dropped, TEXTURE_BYTES );
+	images.add( BARK, replaced, TEXTURE_BYTES );
+	images.add( BARK, kept, TEXTURE_BYTES );
+	images.collect( owner, new Set(), new Set( [ BARK ] ) );
+	assert.deepEqual( [ dropped, replaced, kept ].map( image => image.levels[0].length ), [ 0, 0, BC1_BLOCK_BYTES ] );
+});
