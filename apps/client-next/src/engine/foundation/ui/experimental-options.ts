@@ -218,7 +218,7 @@ export interface ExperimentalOptions {
 	// (the owner's choice, 2026-10-15); off hides them from the banner and
 	// the chat log.
 	readonly jobKillNotices: boolean;
-	// Port-only, not native: the shard's seal-drop and +8-and-above
+	// Port-only, not native: the shard's seal-drop and +9-and-above
 	// announcements (their own 0x3667 channel, server
 	// wire.DropPlusNoticeChannel). On unless turned off (the owner's
 	// choice, 2026-10-15); off hides them from the banner and the chat log.
