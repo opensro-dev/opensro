@@ -376,14 +376,20 @@ func TestWeekLimitOutlastsTheDay(t *testing.T) {
 	h.character(capTestChar, "acct")
 	pay := func(ref string) AwardResult {
 		t.Helper()
-		result, err := h.engine.Award(Award{CharacterID: capTestChar, Source: SourceAcademy, Ref: ref, Points: 5, WeekLimit: weekLimit})
+		result, err := h.engine.Award(Award{CharacterID: capTestChar, Source: SourceAcademy, Ref: ref, Points: 5, WeekLimit: weekLimit, Once: true})
 		if err != nil {
 			t.Fatalf("award %s: %v", ref, err)
 		}
 		return result
 	}
+	// Three points of room are too few for a reward paid whole or not at all.
+	h.earn(SourceStyria, "m0", capTestTotal-3)
+	if r := pay("student:1"); r.Granted != 0 || !r.Capped {
+		t.Fatalf("a student with 3 points of room = %+v, want nothing", r)
+	}
+	h.now = h.now.AddDate(0, 0, 1)
 	h.earn(SourceStyria, "m1", capTestTotal-5)
-	if r := pay("student:1"); r.Granted != 5 || r.Weekly != capTestTotal-5 {
+	if r := pay("student:1"); r.Granted != 5 || r.Weekly != 2*capTestTotal-8 {
 		t.Fatalf("first student = %+v, want 5 and no weekly score", r)
 	}
 	if r := pay("student:2"); r.Granted != 0 {
@@ -406,7 +412,10 @@ func TestWeekLimitOutlastsTheDay(t *testing.T) {
 	if r := pay("student:4"); r.Granted != 5 {
 		t.Fatalf("the fourth student on Monday = %+v, want 5", r)
 	}
+	// The engine forgets ordinary rewards after dedupeRetention; this one
+	// stays paid for good.
+	h.now = h.now.AddDate(0, 0, 40)
 	if r := pay("student:1"); !r.Duplicate {
-		t.Fatalf("the first student again = %+v, want a duplicate", r)
+		t.Fatalf("the first student 40 days later = %+v, want a duplicate", r)
 	}
 }

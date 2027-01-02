@@ -58,6 +58,29 @@ func (s *Store) HonorSourceWindow(division, source string, charID, fromMs, toMs 
 
 /*
 ================
+HonorRewardWritten
+
+Whether the ledger's table holds one reward of a character, however old.
+A row still waiting for its write is not seen: the engine remembers the
+recent rewards itself (honor.Award's Once).
+================
+*/
+func (s *Store) HonorRewardWritten(division, source, ref string, charID int64) (bool, error) {
+	db := s.honorDB()
+	if db == nil {
+		return false, nil
+	}
+	var found bool
+	err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM honor_ledger
+WHERE division = ? AND char_id = ? AND source = ? AND ref = ?)`, division, charID, source, ref).Scan(&found)
+	if err != nil {
+		return false, fmt.Errorf("look up an honor reward: %w", err)
+	}
+	return found, nil
+}
+
+/*
+================
 HonorAccountSourceWindow
 
 HonorSourceWindow over every character of an account: a purchase cap

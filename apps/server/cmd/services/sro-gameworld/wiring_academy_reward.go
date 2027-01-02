@@ -39,7 +39,7 @@ func (game *gameplayPlane) installAcademyReward() {
 	game.mentorInvites.PayGuardian = func(guardianID, studentID int64) {
 		_, err := engine.Award(honor.Award{
 			CharacterID: guardianID, Source: honor.SourceAcademy, Ref: fmt.Sprintf(academyRewardRef, studentID),
-			Points: mentor.RewardGuardianHonor, WeekLimit: mentor.RewardGuardianHonor * mentor.RewardStudentsPerWeek,
+			Points: mentor.RewardGuardianHonor, WeekLimit: mentor.RewardGuardianHonor * mentor.RewardStudentsPerWeek, Once: true,
 		})
 		if err != nil {
 			log.WithError(err).WithField("character", guardianID).Warn("academy: a student's honor was refused; the next level asks again")

@@ -74,8 +74,9 @@ func (r *InviteRuntime) studentBuffCap() int64 {
 rewardGuardian
 
 Pays the Guardian for a student who reached the rule's level. Every later
-level asks again, and the honor ledger pays one student once: so a reward
-the Guardian's full day refused is made up at the student's next level.
+level asks again, and the honor ledger pays one student once for good: so
+a reward the Guardian's full day or week refused is made up at the
+student's next level.
 ================
 */
 func (r *InviteRuntime) rewardGuardian(members []domain.TrainingCampMemberRecord, studentID, level int64) {

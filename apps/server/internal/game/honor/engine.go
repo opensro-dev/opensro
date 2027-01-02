@@ -109,6 +109,9 @@ type Store interface {
 	// HonorAccountSourceWindow is the same sum over an account's
 	// characters: the shop's per-account caps read it (spend.go).
 	HonorAccountSourceWindow(division, source, accountID string, fromMs, toMs int64) (int64, error)
+	// HonorRewardWritten reports a reward the ledger's table holds,
+	// however old: an award that pays once for good reads it (Award.Once).
+	HonorRewardWritten(division, source, ref string, charID int64) (bool, error)
 	// HonorEarnedBySource sums one character's credits over [fromMs,
 	// toMs) by source: the daily caps read it (earncaps.go).
 	HonorEarnedBySource(division string, charID, fromMs, toMs int64) (map[string]int64, error)
@@ -151,6 +154,10 @@ type Award struct {
 	// WeekLimit is the most this source pays the character in one honor
 	// week; 0 sets no limit.
 	WeekLimit int64
+	// Once pays this Ref one time for good, past dedupeRetention, and whole:
+	// where a limit leaves less than Points it pays nothing, so the caller
+	// can ask again.
+	Once bool
 }
 
 /*
@@ -330,6 +337,25 @@ func (e *Engine) observeAward(a Award, result AwardResult, err error) {
 
 /*
 ================
+paidLocked
+
+Whether a reward was paid: the remembered ones, and for an award that
+pays once for good every one the ledger holds. Called with e.mu held.
+================
+*/
+func (e *Engine) paidLocked(key rewardKey, once bool) (bool, error) {
+	if _, seen := e.seen[key]; seen || !once {
+		return seen, nil
+	}
+	paid, err := e.deps.Store.HonorRewardWritten(e.deps.Division, key.source, key.ref, key.charID)
+	if err != nil {
+		return false, fmt.Errorf("honor: read an earlier reward: %w", err)
+	}
+	return paid, nil
+}
+
+/*
+================
 award
 ================
 */
@@ -347,8 +373,8 @@ func (e *Engine) award(a Award) (AwardResult, error) {
 	}
 	e.pruneLocked(now.UnixMilli())
 	key := rewardKey{source: a.Source, ref: a.Ref, charID: a.CharacterID}
-	if _, dup := e.seen[key]; dup {
-		return AwardResult{Duplicate: true}, nil
+	if dup, err := e.paidLocked(key, a.Once); dup || err != nil {
+		return AwardResult{Duplicate: dup}, err
 	}
 	nowMs := now.UnixMilli()
 	a.Unranked = a.Unranked || UnrankedSource(a.Source)
@@ -356,7 +382,7 @@ func (e *Engine) award(a Award) (AwardResult, error) {
 	if err != nil {
 		return AwardResult{}, err
 	}
-	if room.points <= 0 {
+	if room.points <= 0 || a.Once && room.points < a.Points {
 		e.tellLocked(a.CharacterID, room.notice())
 		return AwardResult{Capped: true}, nil
 	}
