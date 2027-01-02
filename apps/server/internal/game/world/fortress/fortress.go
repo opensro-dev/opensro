@@ -164,8 +164,10 @@ type Authority struct {
 	parked map[uint32]bool
 	// unserved are the stored fortresses the catalogue does not list
 	// (parkUnservedLocked), named for the boot log.
-	unserved  []uint32
-	divisions map[string]*division
+	unserved []uint32
+	// unservedHeld says a guild has something in one of them.
+	unservedHeld bool
+	divisions    map[string]*division
 	// war mirrors each division's warActive (division -> bool) so WarActive
 	// takes no lock: action code asks it while holding a character store
 	// door, and CollectTax/HireStaff hold mu while they write the store, so
@@ -233,10 +235,12 @@ holding #5884 promised to keep stopped the world at boot ("stored
 fortress 3 is not served", #5940). Its rows stay in the store unread,
 as a switched-off fortress's do, and come back with the fortress. A
 foreign catalogue, the case that refusal guarded, is the world's
-game-data bundle record's to refuse (#5776), before Restore runs.
+game-data bundle record's to refuse (#5776), before Restore runs. held
+says the row is worth something to a guild: a holder, taxes or a request.
 ================
 */
-func (a *Authority) parkUnservedLocked(id uint32) {
+func (a *Authority) parkUnservedLocked(id uint32, held bool) {
+	a.unservedHeld = a.unservedHeld || held
 	if a.parked[id] {
 		return
 	}
@@ -249,16 +253,16 @@ func (a *Authority) parkUnservedLocked(id uint32) {
 Unserved
 
 The stored fortresses Restore parked because the catalogue does not
-list them, in the order met.
+list them, in the order met, and whether a guild has anything in one.
 ================
 */
-func (a *Authority) Unserved() []uint32 {
+func (a *Authority) Unserved() (ids []uint32, held bool) {
 	if a == nil {
-		return nil
+		return nil, false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return append([]uint32(nil), a.unserved...)
+	return append([]uint32(nil), a.unserved...), a.unservedHeld
 }
 
 /*

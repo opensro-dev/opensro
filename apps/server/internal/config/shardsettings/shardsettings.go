@@ -633,8 +633,8 @@ var Settings = []Setting{
 	// (a rider moves at its ride's), so the deployment
 	// default is native ("off").
 	{Env: "SRO_MALL_RIDE_SPEED", NomadVar: "mall_ride_speed", Default: "off"},
-	// Owner, 2026-10-14: shard notices for seal drops, high pluses (+8 and above since
-	// 2026-11-14), and job kills.
+	// Owner, 2026-10-14: shard notices for seal drops, high pluses (+9 and above since
+	// 2027-01-02), and job kills.
 	{Env: "SRO_ANNOUNCE_SOX_DROP", NomadVar: "announce_sox_drop", Default: "on"},
 	// Owner, 2026-10-25 (#1604 P9): the weekly seal board counts Star,
 	// Moon and Sun drops per job alias. Off is native: nothing counts.
@@ -704,6 +704,10 @@ var Settings = []Setting{
 	// caps per source and "total" over the 04:00 UTC honor day. Empty
 	// caps nothing, the engine as it was.
 	{Env: "SRO_ACTIVITY_HONOR_CAPS", NomadVar: "activity_honor_caps", Default: "", Origin: OriginCustom},
+	// 2027-01-02: a student keeps the Academy's buff until level 90, and the
+	// Guardian earns Activity Honor for a student who gets there
+	// (mentor/student_reward.go). Port-only; off is native.
+	{Env: "SRO_ACADEMY_REWARD", NomadVar: "academy_reward", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-11-12 (#3255): a monthly attendance calendar with
 	// continuity and accumulation tiers. Port-only; off is native:
 	// nothing opens and no snapshot is sent.
@@ -1019,7 +1023,9 @@ var Settings = []Setting{
 	// Port-only, not native: build-locked STR and INT copies of the field
 	// uniques, each admitting only a character whose permanent allocation
 	// matches. Off is the native population; "events" loads the copies for
-	// events to spawn and leaves the field alone; "on" also puts them in the
+	// events to spawn and leaves the field alone; "pairs" also lets half of
+	// the field spawns be the two copies, far apart, in place of the normal
+	// unique (simulation/unique_pairs.go); "on" puts them all in the
 	// field, where they share the species' spawn points and never stand
 	// on one already held (monster/strint_uniques.go).
 	{Env: "SRO_STR_INT_UNIQUES", NomadVar: "str_int_uniques", Default: "off", Catalogue: true},

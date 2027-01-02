@@ -28,6 +28,8 @@ const LOCK_TIMEOUT_MS = 600000;
 const LIVE_CLAIM_STALE_MS = 3600000;
 const PARENT_POLL_MS = 20;
 const EXPIRED_CLAIM_AGE_MS = 60000;
+// Past the age at which a contender asks when a silent owner started.
+const QUIET_CLAIM_AGE_MS = 120000;
 const DELAYED_ENTRY_MS = 6000;
 // The caller's generated-root override would point every child at the real tree.
 const LOCK_ENV = [ "SRO_REBUILD_LOCK_NAME", "SRO_REBUILD_LOCK_TOKEN", "SRO_REBUILD_LOCK_DIR", "SRO_GENERATED_ROOT" ];
@@ -36,7 +38,9 @@ const LOCK_ENV = [ "SRO_REBUILD_LOCK_NAME", "SRO_REBUILD_LOCK_TOKEN", "SRO_REBUI
 const LOCK_SOURCES = [
 	"lib/rebuildLock.mjs",
 	"lib/rebuildLockCli.mjs",
+	"lib/lockOwnerProcess.mjs",
 	"core/__init__.py",
+	"core/lock_owner_process.py",
 	"core/rebuild_lock.py",
 	"core/sro_paths.py",
 	"core/checkout_root.py",
@@ -596,18 +600,18 @@ for ( const language of [ "node", "python" ] ) {
 	});
 }
 
-test("a writer whose heartbeat went stale is reaped even while its pid lives", async ( t ) => {
-	const f = await fixture( t );
-	// A live pid to plant on the stale record (its own reader claim does not
-	// block the reader contender; only the planted writer record can).
-	const sleeper = start( f, { cwd: f.owner, language: "node", env: { HOLD: "1", MODE: "read" } } );
-	await entered( sleeper );
-	const pid = Number( sleeper.output.match( /ENTERED PID=(\d+)/ )[1] );
-	const staleAt = new Date( Date.now() - 120000 ).toISOString();
+/*
+================
+plantWriter
+
+A writer record nobody releases, under the id of a live process.
+================
+*/
+async function plantWriter( f, pid, { startedAt, heartbeatAt } ) {
 	const planted = {
 		name: "generated-assets",
-		label: "planted stale writer",
-		token: "planted-stale-writer",
+		label: "planted writer",
+		token: "planted-writer",
 		pid,
 		ppid: 1,
 		user: "test",
@@ -615,12 +619,35 @@ test("a writer whose heartbeat went stale is reaped even while its pid lives", a
 		cwd: f.owner,
 		command: "planted",
 		lockDir: f.lockDir,
-		startedAt: staleAt,
-		heartbeatAt: staleAt,
+		startedAt,
+		heartbeatAt,
 		mode: "write"
 	};
-	await writeFile( path.join( f.lockDir, "writer.json" ), `${JSON.stringify( planted, null, 2 )}\n`, "utf8" );
-	await writeFile( path.join( f.lockDir, "owner.json" ), `${JSON.stringify( planted, null, 2 )}\n`, "utf8" );
+	const text = `${JSON.stringify( planted, null, 2 )}\n`;
+	await writeFile( path.join( f.lockDir, "writer.json" ), text, "utf8" );
+	await writeFile( path.join( f.lockDir, "owner.json" ), text, "utf8" );
+}
+
+/*
+================
+liveReader
+
+A reader that holds on, for a live process id to plant. Its own claim does
+not block another reader; only the planted writer can.
+================
+*/
+async function liveReader( f ) {
+	const reader = start( f, { cwd: f.owner, language: "node", env: { HOLD: "1", MODE: "read" } } );
+	await entered( reader );
+	return { reader, pid: Number( reader.output.match( /ENTERED PID=(\d+)/ )[1] ) };
+}
+
+test("a writer whose heartbeat went stale is reaped even while its pid lives", async ( t ) => {
+	const f = await fixture( t ), { reader: sleeper, pid } = await liveReader( f );
+	await plantWriter( f, pid, {
+		startedAt: new Date().toISOString(),
+		heartbeatAt: new Date( Date.now() - QUIET_CLAIM_AGE_MS ).toISOString()
+	} );
 	const reader = start( f, {
 		cwd: f.alias,
 		language: "python",
@@ -631,6 +658,72 @@ test("a writer whose heartbeat went stale is reaped even while its pid lives", a
 	sleeper.stdin.end( "\n" );
 	assert.equal( await sleeper.finished, 0, sleeper.output );
 });
+
+/*
+================
+waitingHeartbeat
+
+The heartbeat of the one waiting writer's claim, once it is later than after.
+================
+*/
+async function waitingHeartbeat( f, after ) {
+	const folder = path.join( f.lockDir, "waiting" ), deadline = Date.now() + CHILD_PROGRESS_TIMEOUT_MS;
+	while ( Date.now() < deadline ) {
+		const [name] = await readdir( folder ).catch( () => [] );
+		const text = name ? await readFile( path.join( folder, name ), "utf8" ).catch( () => "" ) : "";
+		const heartbeatMs = Date.parse( text && JSON.parse( text ).heartbeatAt );
+		if ( heartbeatMs > after ) return heartbeatMs;
+		await new Promise( resolve => setTimeout( resolve, PARENT_POLL_MS ) );
+	}
+	throw new Error( "the waiting writer never refreshed its heartbeat" );
+}
+
+for ( const language of [ "node", "python" ] ) {
+	test(`a waiting ${language} writer keeps its heartbeat fresh`, async ( t ) => {
+		const f = await fixture( t ), { reader } = await liveReader( f );
+		const writer = start( f, { cwd: f.alias, language, env: { SRO_REBUILD_LOCK_POLL_MS: "500" } } );
+		const first = await waitingHeartbeat( f, 0 );
+		assert.ok( await waitingHeartbeat( f, first ) > first );
+		reader.stdin.end( "\n" );
+		assert.equal( await reader.finished, 0, reader.output );
+		assert.equal( await writer.finished, 0, writer.output );
+	});
+}
+
+// A killed build's record, its process id since handed to a younger process:
+// Windows reuses ids within minutes, and the next build once got the very id.
+for ( const language of [ "node", "python" ] ) {
+	test(
+		`a ${language} contender reaps a dead writer whose process id is in use again`,
+		{ skip: process.platform === "win32" ? false : "only Windows is asked for a start time" },
+		async ( t ) => {
+			const f = await fixture( t ), { reader: sleeper, pid } = await liveReader( f );
+			const writtenAt = new Date( Date.now() - QUIET_CLAIM_AGE_MS ).toISOString();
+			await plantWriter( f, pid, { startedAt: writtenAt, heartbeatAt: writtenAt } );
+			const reader = start( f, { cwd: f.alias, language, env: { MODE: "read" } } );
+			assert.equal( await reader.finished, 0, reader.output );
+			assert.match( reader.output, /ENTERED/ );
+			sleeper.stdin.end( "\n" );
+			assert.equal( await sleeper.finished, 0, sleeper.output );
+		}
+	);
+	test(`a ${language} contender waits for a quiet writer that still runs`, async ( t ) => {
+		const f = await fixture( t ), { reader: sleeper, pid } = await liveReader( f );
+		await plantWriter( f, pid, {
+			startedAt: new Date().toISOString(),
+			heartbeatAt: new Date( Date.now() - QUIET_CLAIM_AGE_MS ).toISOString()
+		} );
+		const blocked = start( f, {
+			cwd: f.alias,
+			language,
+			env: { MODE: "read", SRO_REBUILD_LOCK_TIMEOUT_MS: "3000", SRO_REBUILD_LOCK_POLL_MS: "500" }
+		} );
+		assert.notEqual( await blocked.finished, 0, blocked.output );
+		assert.match( blocked.output, /timed out waiting/ );
+		sleeper.stdin.end( "\n" );
+		assert.equal( await sleeper.finished, 0, sleeper.output );
+	});
+}
 
 test("a reader nests inside a writer, and a writer refuses to nest inside a reader", async ( t ) => {
 	const f = await fixture( t );

@@ -244,3 +244,31 @@ func TestPlusFailQuietCapPerCharacter(t *testing.T) {
 		t.Fatalf("%v, want the two lines after the window", got)
 	}
 }
+
+/*
+================
+TestPlusFailHigherAttemptPasses
+
+Inside one character's window a higher attempted plus still posts, once:
+a failed +9 does not hide the +11 that fails after it, while the same or
+a lower plus stays quiet.
+================
+*/
+func TestPlusFailHigherAttemptPasses(t *testing.T) {
+	rt, _ := newTestRuntime(testCharacter(), testItems())
+	rt.Announce.PlusFail = true
+	rt.Announce.PlusFailMin = announcePlusFailMinDefault
+	player := breakCharacter("leChiffre")
+	for i, step := range []struct {
+		from   uint8
+		posted bool
+	}{{8, true}, {10, true}, {10, false}, {9, false}, {8, false}, {11, true}} {
+		outcome := failedAt(step.from, false, false, 0)
+		if got := rt.announcePlusFail(testDivision, player, failTarget(outcome), outcome, int64(i)*1000); got != step.posted {
+			t.Fatalf("attempt %d at +%d: posted %v, want %v", i, step.from+1, got, step.posted)
+		}
+	}
+	if got := drainedNotices(t, rt); len(got) != 3 {
+		t.Fatalf("%v, want the three rising attempts", got)
+	}
+}

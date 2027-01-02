@@ -128,7 +128,9 @@ export const OFF = Object.freeze( {
 	petFilterGold: true,
 	petFilterEquipment: true,
 	petFilterAlchemy: true,
+	petFilterStones: true,
 	petFilterPotions: true,
+	petFilterEvent: true,
 	petFilterOther: true,
 	petFilterPetGear: true,
 	petGearFilter: Object.freeze( {

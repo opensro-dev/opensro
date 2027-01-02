@@ -34,7 +34,14 @@ import type { FrontendSnapshot } from "@/engine/contracts/frontend";
 import type { GameplayState } from "@/engine/contracts/gameplay";
 import type { Renderer } from "@/engine/contracts/runtime";
 import type { UiSemantics } from "@/engine/contracts/ui";
-import { creationPreview, creationStage, dockActive, streamsWorld, titleMusic } from "./runtime-phases";
+import {
+	creationPreview,
+	creationStage,
+	dockActive,
+	restartReportable,
+	streamsWorld,
+	titleMusic
+} from "./runtime-phases";
 import { frameProbe, recordBenchFrame } from "./frame-probes";
 import { createUiStage } from "./runtime-ui-stage";
 import { createSessionPhase } from "./runtime-session-phase";
@@ -290,7 +297,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 		const published = simulation.pollSession();
 		if ( !published ) return;
 		state.session = published;
-		if ( restart && (published.phase === "character-select" || published.phase === "world") ) {
+		if ( restart && restartReportable( published.phase ) ) {
 			sessions.send( {
 				kind: "client-report",
 				incidentKind: "degraded",

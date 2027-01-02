@@ -64,7 +64,7 @@ system is the Academy's (the native check on #3530).
 
 ## Storage
 
-`job-honor.db` sits beside the shard's authority state. Points are kept in memory and flushed every minute and at shutdown, so a stuck disk never stalls a trade sale. Points and snapshots are kept for 35 days.
+`job-honor.db` sits beside the shard's authority state. Points are kept in memory and flushed every minute and at shutdown, so a stuck disk never stalls a trade sale. Every read answers from memory too: the window and the tier buff ask inside the game tick. Points and snapshots are kept for 35 days.
 
 ## Public board
 

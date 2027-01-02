@@ -255,3 +255,34 @@ func TestLateJoinAndVisibility(t *testing.T) {
 		t.Fatalf("hidden viewer rows = %v / %v, want no hidden row", hidden.current, hidden.previous)
 	}
 }
+
+/*
+================
+TestAnUnchangedBoardIsNotResentAsTheClockRuns
+
+The payload opens with the server clock, so every poll's bytes differ. Only
+a change behind the clock is worth a frame.
+================
+*/
+func TestAnUnchangedBoardIsNotResentAsTheClockRuns(t *testing.T) {
+	feed := &fakeFeed{current: []jobhonor.Standing{{CharacterID: 1, Job: jobhonor.JobTrader, Points: 10, Rank: 1, Tier: jobhonor.TierKing}}}
+	sources := feed.sources()
+	at := feedNow
+	sources.Now = func() time.Time { return at }
+	service := New(sources)
+	sessions := []Session{{ID: "s", CharacterID: 1}}
+	poll := func() int {
+		at = at.Add(pollIntervalMs * time.Millisecond)
+		return len(service.Tick(at.UnixMilli(), sessions))
+	}
+	if got := poll(); got != 1 {
+		t.Fatalf("first sight sent %d snapshots, want 1", got)
+	}
+	if got := poll(); got != 0 {
+		t.Fatalf("an unchanged board was sent again (%d)", got)
+	}
+	feed.current[0].Points = 25
+	if got := poll(); got != 1 {
+		t.Fatalf("a moved board sent %d snapshots, want 1", got)
+	}
+}

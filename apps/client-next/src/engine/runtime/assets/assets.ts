@@ -515,6 +515,8 @@ export function createAssets(): AssetOwner & { setPageHidden( hidden: boolean ):
 	// starts, and a live toggle re-sends it. The installer's published
 	// state is kept here for the Experimental row to poll.
 	let wholeGameInstallEnabled = false, latestInstallStatus: BackgroundInstallStatus | null = null;
+	// The list a phone has not started, until its row asks for the whole game.
+	let waitingInstallList = "";
 	try {
 		const options = texturePreferences( storedExperimentalRecord( globalThis.localStorage ) );
 		compressedTextures = options.compressedTextures;
@@ -742,10 +744,14 @@ export function createAssets(): AssetOwner & { setPageHidden( hidden: boolean ):
 		install
 
 		Start background installation without consuming a foreground request slot.
+		On request it waits for the whole-game row: a phone's page has no
+		memory to spare for files nobody has opened (#4545).
 		================
 		*/
-		install( listUrl ) {
+		install( listUrl, onRequest = false ) {
 			if ( disposed || failure ) return;
+			waitingInstallList = onRequest && !wholeGameInstallEnabled ? listUrl : "";
+			if ( waitingInstallList ) return;
 			send( { kind: "install", url: new URL( listUrl ).href, wholeGame: wholeGameInstallEnabled } );
 		},
 
@@ -761,6 +767,9 @@ export function createAssets(): AssetOwner & { setPageHidden( hidden: boolean ):
 			if ( disposed ) return;
 			wholeGameInstallEnabled = enabled;
 			send( { kind: "whole-game-install", enabled } );
+			if ( !enabled || !waitingInstallList ) return;
+			send( { kind: "install", url: new URL( waitingInstallList ).href, wholeGame: true } );
+			waitingInstallList = "";
 		},
 
 		/*

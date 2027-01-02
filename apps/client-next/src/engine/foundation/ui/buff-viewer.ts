@@ -9,8 +9,9 @@ it must not acquire the private power and duration rows of the local HUD.
 
 ===========================================================================
 */
-import { oneShotEffect, type AttachedEffect } from "../gameplay/attached-effects";
+import { effectRemainingMs, oneShotEffect, type AttachedEffect } from "../gameplay/attached-effects";
 import type { SkillMetadata } from "../gameplay/skill-catalog";
+import { isWarlockMacroDot } from "../gameplay/sro-macro-dot";
 import type { UiHelpSource } from "@/engine/contracts/ui";
 import { abnormalIcon, buffTimerRoot } from "./buff-board";
 import { iconPath } from "./icon";
@@ -409,7 +410,8 @@ export function createBuffViewer( layout: BuffViewerLayout ) {
 }
 
 // CIFStateSlot (6E7FA0 / 6E8410) drawn from a viewer cell. Viewer gauges are
-// never fed, so CIFGauge keeps its constructed value of 1.0 (523440). The
+// never fed, so CIFGauge keeps its constructed value of 1.0 (523440); only
+// the target window's own curses count down (curseFraction). The
 // admittance tile and cross cover a suppressed buff at the cell size.
 /*
 ================
@@ -424,6 +426,8 @@ export interface BuffViewerIcon {
 	readonly y: number;
 	readonly size: number;
 	readonly gauge: readonly string[];
+	// The gauge's filled share; absent is the constructed 1.0.
+	readonly fraction?: number;
 	readonly overlay: readonly string[];
 	readonly helpSource: UiHelpSource;
 }
@@ -440,7 +444,27 @@ export function admittanceOverlay() {
 }
 /*
 ================
+curseFraction
+
+Port-only, custom: the share of its time one of the local player's own
+Warlock curses has left. The original never feeds a viewer gauge, so the
+bar of a curse that runs out always looks full. Everyone else's effects,
+and every other skill, keep the full bar.
+================
+*/
+function curseFraction( slot: BuffViewerSlot, record: SkillMetadata | undefined, timeMs: number | undefined ) {
+	const effect = slot.effect;
+	if ( timeMs === undefined || !slot.gauge || !effect?.ownLink || !effect.durationMs ) return undefined;
+	if ( !record || !isWarlockMacroDot( record ) ) return undefined;
+	const remaining = effectRemainingMs( effect, timeMs );
+	return remaining === null ? undefined : Math.min( 1, remaining / effect.durationMs );
+}
+/*
+================
 buffViewerIcons
+
+timeMs is the simulation clock of a window whose curse gauges count down
+(curseFraction); without it every gauge is full.
 ================
 */
 export function buffViewerIcons(
@@ -448,7 +472,7 @@ export function buffViewerIcons(
 	state: BuffViewerState,
 	gid: number,
 	skill: SkillLookup,
-	options: { readonly unlevelled?: boolean; } = {}
+	options: { readonly unlevelled?: boolean; readonly timeMs?: number; } = {}
 ): readonly BuffViewerIcon[] {
 	return buffViewerCells( layout, state ).map( ( { slot, x, y }, index ) => {
 		const common = { x, y, size: layout.cell, id: index + ":" + slot.kind + ":" + slot.id };
@@ -478,11 +502,13 @@ export function buffViewerIcons(
 				),
 				...(slot.named ? [ nativeImage( buffTimerRoot + "s_stateodd_time_gauge.ddj" ) ] : [])
 			];
+		const fraction = curseFraction( slot, record, options.timeMs );
 		return {
 			...common,
 			path: iconPath( record?.icon ) ?? "",
 			label: record?.name ?? "",
 			gauge,
+			...(fraction === undefined ? {} : { fraction }),
 			overlay: slot.suppressed ? admittanceOverlay() : [],
 			helpSource: { kind: "effect", gid, token: effect.token, skill: slot.id, viewer: true }
 		};

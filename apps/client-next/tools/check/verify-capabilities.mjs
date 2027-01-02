@@ -46,6 +46,8 @@ const ASYNC_OWNERS = [
 	runtime + "assets/worker/model-load.ts",
 	runtime + "assets/worker/image-load.ts",
 	"src/engine/foundation/assets/read-bytes.ts",
+	// The asset worker's shared index files: a caller waits for a running read.
+	"src/engine/foundation/assets/json-documents.ts",
 	// The digest that names and checks content-addressed bytes (packs, references).
 	"src/engine/foundation/assets/sha256.ts",
 	runtime + "assets/worker/packs/packs.ts",

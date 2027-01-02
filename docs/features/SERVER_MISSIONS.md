@@ -893,7 +893,7 @@ the owner's nominal test configuration:
 - the nominal PvP Championship (`pvp-championship`, kind
   `pvp-match-completed`): 50 matches, drawn only with `SRO_PVP_QUEUE` on;
 - the nominal Trade Festival (`trade-festival`, kind `trade-delivery`):
-  20 deliveries of 5 stars, traders' runs and thieves' hauls alike;
+  10 deliveries of 5 stars, traders' runs and thieves' hauls alike;
 - two `test-timer` events, to exercise the random draw, the preparation
   and the cooldown;
 - the Enraged Unique Hunt with the owner's nominal values;

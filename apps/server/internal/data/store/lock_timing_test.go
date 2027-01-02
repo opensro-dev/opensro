@@ -14,9 +14,14 @@ and the phase that took it, under the door's label.
 package store
 
 import (
+	"bytes"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/testsupport/wait"
@@ -176,5 +181,36 @@ func TestFastWriterAttributionDoesNotAllocate(t *testing.T) {
 		m.Unlock()
 	}); allocs != 0 {
 		t.Fatalf("uncontended writer allocates %.1f times", allocs)
+	}
+}
+
+/*
+================
+TestASlowHoldIsNamedOnlyWhileTheWorldTicks
+
+The boot's upgrades and the closing checkpoint may hold the store as long as
+they need: no tick waits for them.
+================
+*/
+func TestASlowHoldIsNamedOnlyWhileTheWorldTicks(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	now := time.Unix(1, 0)
+	m := &timedRWMutex{clock: func() time.Time { return now }}
+	hold := func() bool {
+		buf.Reset()
+		now = now.Add(slowCommitLogInterval)
+		m.Lock()
+		now = now.Add(slowStoreThreshold + time.Millisecond)
+		m.Unlock()
+		return strings.Contains(buf.String(), "slow write")
+	}
+	if hold() {
+		t.Fatal("a hold before the first tick was named")
+	}
+	m.ticking.Store(true)
+	if !hold() {
+		t.Fatal("a hold that delays the tick was not named")
 	}
 }

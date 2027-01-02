@@ -24,6 +24,7 @@ import (
 	"opensro.online/server/internal/game/quest"
 	"opensro.online/server/internal/game/servermission"
 	"opensro.online/server/internal/game/servermission/enragedhunt"
+	"opensro.online/server/internal/game/social/mentor"
 	"opensro.online/server/internal/game/sookarena"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -48,6 +49,9 @@ func honorExtraSources(config honor.Config, war *jobWar) []publicstats.HonorSour
 	}
 	if sookarena.Enabled(os.Getenv(sookarena.Env)) {
 		sources = append(sources, survivalArenaHonorSource(config))
+	}
+	if mentor.AcademyRewardFromEnv() {
+		sources = append(sources, academyHonorSource(config))
 	}
 	quests, _ := quest.DailyQuestsFromEnv(os.Getenv)
 	managers, _ := simulation.DailyQuestManagersFromEnv()

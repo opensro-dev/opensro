@@ -324,3 +324,36 @@ func TestManaOrbitHealsThePartyInRangeOverTime(t *testing.T) {
 	p.castReleased(t, skill, wire.SkillAction{ActionId: skill.ID})
 	expectPulses(t, p.supportPair, skill, []*enterworld.Character{p.c, p.m, near}, []*enterworld.Character{far, stranger})
 }
+
+/*
+==================
+TestRecastManaOrbitNamesItsWearerAsAudience
+
+A second cast replaces the running effect: each member's end (0xB6A0) and
+start (0xB419) go to the sessions that see that member and to the member,
+wherever the caster stands. Routed around the caster, a member who did not
+see the bard yet missed the end, and the old icon stayed for good.
+==================
+*/
+func TestRecastManaOrbitNamesItsWearerAsAudience(t *testing.T) {
+	skill := shippedOffense(t, "SKILL_EU_BARD_RECOVERA_MPHEAL_B_01")
+	affordable(&skill)
+	p := newSupportParty(t, skill, 250)
+	equipHarp(p.supportPair)
+	near := p.mates[1]
+	emptyForCast(p.supportPair, skill, p.c, p.m, near)
+	wearers := []*enterworld.Character{p.c, p.m, near}
+	now := p.rt.Now().UnixMilli()
+	for cast := range 2 {
+		frames, installed := p.rt.installHealsOverTime(testDivision, p.c, skill, wearers, healCast, false, now, p.rt.tickDoors())
+		if len(installed) != len(wearers) || len(frames) != (1+cast)*len(wearers) {
+			t.Fatalf("cast %d: %d frames on %d members", cast, len(frames), len(installed))
+		}
+		for i, frame := range frames {
+			wearer := wearers[i/(1+cast)]
+			if frame.ObserverGID != enterworld.ObjectIDForCharacter(wearer) || frame.ObserverOwner != wearer.Name {
+				t.Errorf("cast %d: 0x%04X goes to the observers of %d (%q), want %s", cast, frame.Opcode, frame.ObserverGID, frame.ObserverOwner, wearer.Name)
+			}
+		}
+	}
+}

@@ -470,7 +470,7 @@ test("the WebTransport connection defaults on and one setting turns it off", () 
 
 test("the pickup pet item filter is off by default and only narrows inside itself", () => {
 	// ground-item's PICKUP_KIND bits: gold 1, equipment 2, alchemy 4,
-	// potions 8, other 16; the mask reaches the worker only while the
+	// potions 8, other 16, pet gear 32, stones 64, event items 128; the mask reaches the worker only while the
 	// filter row is on, so off is the native loop.
 	for ( const value of [ undefined, null, {}, { petPickupFilter: "true" }, { petPickupFilter: 1 } ] ) {
 		const options = experimentalOptions( value );
@@ -478,20 +478,20 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 		assert.equal( experimentalGameplay( options ).petPickupKinds, undefined );
 	}
 	const on = experimentalOptions( { petPickupFilter: true } );
-	assert.equal( experimentalGameplay( on ).petPickupKinds, 63 );
+	assert.equal( experimentalGameplay( on ).petPickupKinds, 255 );
 	// Kinds narrow only on an explicit false, never on a stored non-boolean.
 	for ( const value of [ "false", 0, null ] ) {
 		assert.equal(
 			experimentalGameplay( experimentalOptions( { petPickupFilter: true, petFilterGold: value } ) )
 				.petPickupKinds,
-			63,
+			255,
 			JSON.stringify( value )
 		);
 	}
 	assert.equal(
 		experimentalGameplay( experimentalOptions( { petPickupFilter: true, petFilterGold: false } ) )
 			.petPickupKinds,
-		62
+		254
 	);
 	assert.equal(
 		experimentalGameplay( experimentalOptions( {
@@ -499,7 +499,9 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 			petFilterGold: false,
 			petFilterEquipment: false,
 			petFilterAlchemy: false,
+			petFilterStones: false,
 			petFilterPotions: false,
+			petFilterEvent: false,
 			petFilterOther: false,
 			petFilterPetGear: false
 		} ) ).petPickupKinds,
@@ -518,6 +520,17 @@ test("the pickup pet item filter is off by default and only narrows inside itsel
 			.petFilterPetGear,
 		true
 	);
+	// The stones and the event items left Alchemy and Other the same way.
+	const older = experimentalOptions( { petPickupFilter: true, petFilterAlchemy: false, petFilterOther: false } );
+	assert.deepEqual( [ older.petFilterStones, older.petFilterEvent ], [ false, false ] );
+	const apart = experimentalOptions( {
+		petPickupFilter: true,
+		petFilterAlchemy: false,
+		petFilterStones: true,
+		petFilterOther: false,
+		petFilterEvent: true
+	} );
+	assert.equal( experimentalGameplay( apart ).petPickupKinds, 1 | 2 | 8 | 64 | 128 );
 });
 
 test("compressed textures are on unless explicitly false, and the stored reader parses the saved key", () => {

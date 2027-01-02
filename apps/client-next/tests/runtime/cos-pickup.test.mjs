@@ -16,8 +16,11 @@ const {
 	PICKUP_KIND_ALCHEMY,
 	PICKUP_KIND_EQUIPMENT,
 	PICKUP_KIND_GOLD,
+	PICKUP_KIND_EVENT,
 	PICKUP_KIND_OTHER,
-	PICKUP_KIND_POTIONS
+	PICKUP_KIND_POTIONS,
+	PICKUP_KIND_STONES,
+	pickupItemKind
 } = await import( "../../src/engine/foundation/gameplay/ground-item.ts" );
 const { createGameplay } = await import(
 	"../../src/engine/runtime/simulation/worker/session/world/gameplay/gameplay.ts"
@@ -339,6 +342,7 @@ test("the experimental item filter narrows the native loop by kind and never wid
 		[ 0x08ec, PICKUP_KIND_POTIONS ],
 		[ 0x0d6c, PICKUP_KIND_ALCHEMY ],
 		[ 0x1dec, PICKUP_KIND_ALCHEMY ],
+		[ 0x0dec, PICKUP_KIND_STONES ],
 		[ 0x06c, PICKUP_KIND_OTHER ]
 	];
 	for ( const [typeFlags, kind] of cases ) {
@@ -366,6 +370,19 @@ test("the experimental item filter narrows the native loop by kind and never wid
 	const native = fixture();
 	native.drop( 10, 1, 0x0d6c );
 	assert.deepEqual( native.owner.step( native.frame ), [ cosPickupRequest( 2, 10 ) ] );
+});
+
+test("the item filter tells stones from the other alchemy items and knows the event items", () => {
+	// Magic, attribute and special stones (TID4 1, 2, 7) against the elixir,
+	// powder, tablet, material (4, 12) and catalyst (17) words.
+	for ( const word of [ 0x0dec, 0x15ec, 0x3dec ] ) assert.equal( pickupItemKind( word ), PICKUP_KIND_STONES );
+	for ( const word of [ 0x0d6c, 0x156c, 0x1dec, 0x25ec, 0x65ec, 0x8dec ] ) {
+		assert.equal( pickupItemKind( word ), PICKUP_KIND_ALCHEMY );
+	}
+	// The Jewel Box and the snowflake share the plain 3/3/9 word with others.
+	assert.equal( pickupItemKind( 0x04ec, 3862 ), PICKUP_KIND_EVENT );
+	assert.equal( pickupItemKind( 0x04ec, 640028 ), PICKUP_KIND_EVENT );
+	assert.equal( pickupItemKind( 0x04ec, 3863 ), PICKUP_KIND_OTHER );
 });
 
 test("native retry classes expire on simulation time and stale results cannot release a new command", () => {
@@ -524,7 +541,15 @@ test("the item filter reaches the pickup loop through the experimental slice", (
 	gameplay.dispose();
 });
 
-test("dead, moving, disabled and foreign pets do not issue pickup; reset retires all work", () => {
+test("a pet walking behind its owner still asks for the drops it passes", () => {
+	const f = fixture();
+	f.drop( 4, 1 );
+	f.entities.set( 2, { ...f.pet, moving: true } );
+	assert.deepEqual( f.owner.step( f.frame ), [ cosPickupRequest( 2, 4 ) ] );
+	assert.deepEqual( f.owner.step( f.frame ), [], "one request at a time" );
+});
+
+test("dead, disabled and foreign pets do not issue pickup; reset retires all work", () => {
 	for ( const patch of [ { dead: true }, { hp: 0 }, { band: 3 }, { commandMode: 7 } ] ) {
 		const f = fixture();
 		f.drop( 4, 1 );
@@ -532,9 +557,7 @@ test("dead, moving, disabled and foreign pets do not issue pickup; reset retires
 	}
 	const f = fixture();
 	f.drop( 4, 1 );
-	f.entities.set( 2, { ...f.pet, moving: true } );
-	assert.deepEqual( f.owner.step( f.frame ), [] );
-	f.entities.set( 2, { ...f.pet, moving: false, ownerGid: 99 } );
+	f.entities.set( 2, { ...f.pet, ownerGid: 99 } );
 	assert.deepEqual( f.owner.step( f.frame ), [] );
 	f.owner.clear();
 	f.entities.set( 2, { ...f.pet, ownerGid: 1 } );

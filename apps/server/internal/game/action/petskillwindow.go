@@ -96,24 +96,29 @@ records) walks. sorted caches the owners in keys() order between
 membership turns: the sweeps run every tick, the membership turns
 only when track hands an owner in or a sweep forgets an empty one,
 so the per-tick rebuild and re-sort bought the same list (#2033).
+
+Each owner carries the instant its sweep has to look at the rows again
+(rest); 0 is at once, and what an owner nobody rested keeps.
 ================
 */
 type petSkillWindowIndex struct {
 	mu     sync.Mutex
-	owners map[petOwnerKey]struct{}
+	owners map[petOwnerKey]int64
 	sorted []petOwnerKey
 }
 
 /*
 ================
 track
+
+Hands an owner in, or wakes one that is resting: its rows may have changed.
 ================
 */
 func (index *petSkillWindowIndex) track(divisionID, characterName string) {
 	index.mu.Lock()
 	defer index.mu.Unlock()
 	if index.owners == nil {
-		index.owners = map[petOwnerKey]struct{}{}
+		index.owners = map[petOwnerKey]int64{}
 	}
 	key := petOwnerKey{division: divisionID, name: characterName}
 	if _, ok := index.owners[key]; !ok {
@@ -121,7 +126,7 @@ func (index *petSkillWindowIndex) track(divisionID, characterName string) {
 		// one leaves the cached order standing.
 		index.sorted = nil
 	}
-	index.owners[key] = struct{}{}
+	index.owners[key] = 0
 }
 
 /*
@@ -159,6 +164,9 @@ func (index *petSkillWindowIndex) keys() []petOwnerKey {
 /*
 ================
 forget
+
+Drops an owner with no rows left. Call it inside the door that found them
+gone, for the reason rest gives.
 ================
 */
 func (index *petSkillWindowIndex) forget(key petOwnerKey) {
@@ -167,6 +175,36 @@ func (index *petSkillWindowIndex) forget(key petOwnerKey) {
 	if _, ok := index.owners[key]; ok {
 		delete(index.owners, key)
 		index.sorted = nil
+	}
+}
+
+/*
+================
+due
+
+Whether the owner's sweep has to look at its rows at nowMs.
+================
+*/
+func (index *petSkillWindowIndex) due(key petOwnerKey, nowMs int64) bool {
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	return nowMs >= index.owners[key]
+}
+
+/*
+================
+rest
+
+Nothing of the owner's ends before untilMs. Call it inside the character door
+the rows were read under: a writer changes them and tracks the owner behind
+the same door, so its wake-up can never be overwritten by an older answer.
+================
+*/
+func (index *petSkillWindowIndex) rest(key petOwnerKey, untilMs int64) {
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	if _, ok := index.owners[key]; ok {
+		index.owners[key] = untilMs
 	}
 }
 
@@ -213,11 +251,7 @@ func (rt *Runtime) advancePetSkillWindows(nowMs int64) {
 	}
 	var due []retirement
 	for _, key := range rt.petSkillWindows.keys() {
-		frames, empty := rt.advancePetSkillWindowsInDivision(key, nowMs)
-		if empty {
-			rt.petSkillWindows.forget(key)
-		}
-		if len(frames) > 0 {
+		if frames := rt.advancePetSkillWindowsInDivision(key, nowMs); len(frames) > 0 {
 			due = append(due, retirement{key: key, frames: frames})
 		}
 	}
@@ -239,15 +273,14 @@ door nor marks the record dirty. The door commits only when a window
 actually expired.
 ================
 */
-func (rt *Runtime) advancePetSkillWindowsInDivision(key petOwnerKey, nowMs int64) ([]wire.Frame, bool) {
+func (rt *Runtime) advancePetSkillWindowsInDivision(key petOwnerKey, nowMs int64) []wire.Frame {
 	unlock := rt.lockDivision(key.division)
 	defer unlock()
 	character := rt.findCharacter(key.division, key.name)
 	if character == nil {
-		return nil, false
+		return nil
 	}
 	var frames []wire.Frame
-	empty := false
 	rt.deps.UpdateDeferred(character, "pet-skill-windows", func() bool {
 		kept := character.PetSkillWindows[:0]
 		for _, window := range character.PetSkillWindows {
@@ -262,8 +295,10 @@ func (rt *Runtime) advancePetSkillWindowsInDivision(key petOwnerKey, nowMs int64
 		}
 		retired := len(kept) != len(character.PetSkillWindows)
 		character.PetSkillWindows = kept
-		empty = len(kept) == 0
+		if len(kept) == 0 {
+			rt.petSkillWindows.forget(key)
+		}
 		return retired
 	})
-	return frames, empty
+	return frames
 }

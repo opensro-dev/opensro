@@ -11,10 +11,14 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"opensro.online/server/internal/domain"
 	"opensro.online/server/internal/testsupport/tier"
 )
+
+// killAnswerWait is far longer than an answer from memory takes.
+const killAnswerWait = 5 * time.Second
 
 /*
 ================
@@ -164,5 +168,80 @@ func TestMonthlyKillIndex(t *testing.T) {
 	all, err := db.UniqueKillsAfter(testDivision, 0)
 	if err != nil || len(all) != 4 {
 		t.Fatalf("history changed: %d %v", len(all), err)
+	}
+}
+
+/*
+================
+TestAskingForNewKillsNeverWaitsForTheStore
+
+The Unique Status feed asks every second from inside the game tick. A reader
+that has seen every kill gets its answer while a writer holds the store, and
+the next kill is found at once.
+================
+*/
+func TestAskingForNewKillsNeverWaitsForTheStore(t *testing.T) {
+	s := openTest(t, t.TempDir(), newTestClock())
+	first, err := s.RecordUniqueKill(testDivision, domain.UniqueKill{RefObjID: 1954, AtMs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answered := make(chan error, 1)
+	s.mu.Lock()
+	go func() {
+		kills, err := s.UniqueKillsAfter(testDivision, first.Seq)
+		if len(kills) != 0 {
+			err = errors.New("a kill after the newest one")
+		}
+		answered <- err
+	}()
+	select {
+	case err = <-answered:
+	case <-time.After(killAnswerWait):
+		err = errors.New("the question waited for the store lock")
+	}
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.RecordUniqueKill(testDivision, domain.UniqueKill{RefObjID: 1982, AtMs: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kills, err := s.UniqueKillsAfter(testDivision, first.Seq)
+	if err != nil || len(kills) != 1 || kills[0].Seq != second.Seq {
+		t.Fatalf("after a new kill: %+v %v", kills, err)
+	}
+}
+
+/*
+================
+TestAReadLearnsTheNewestKill
+
+After a restart the store has recorded nothing yet, so the first read names
+the newest kill. A page that ends before it must not hide the rest.
+================
+*/
+func TestAReadLearnsTheNewestKill(t *testing.T) {
+	dir := t.TempDir()
+	s := openTest(t, dir, newTestClock())
+	for at := int64(1); at <= 3; at++ {
+		if _, err := s.RecordUniqueKill(testDivision, domain.UniqueKill{RefObjID: 1954, AtMs: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	s = openTest(t, dir, newTestClock())
+	if s.newestKills.none(testDivision, 3) {
+		t.Fatal("a fresh store claims to know its newest kill")
+	}
+	if kills, err := s.UniqueKillsAfter(testDivision, 3); err != nil || len(kills) != 0 {
+		t.Fatalf("past the newest: %+v %v", kills, err)
+	}
+	if !s.newestKills.none(testDivision, 3) || s.newestKills.none(testDivision, 2) {
+		t.Fatal("the read did not learn that kill 3 is the newest")
+	}
+	if kills, err := s.UniqueKillsAfter(testDivision, 1); err != nil || len(kills) != 2 {
+		t.Fatalf("kills after the first: %+v %v", kills, err)
 	}
 }

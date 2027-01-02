@@ -54,18 +54,19 @@ func (rt *Runtime) advancePKRecords() {
 	now := rt.Now()
 	for _, key := range rt.pkOwners.keys() {
 		c := rt.findCharacter(key.division, key.name)
-		running, due := false, false
-		if c != nil {
-			rt.deps.Read(key.division, func() {
-				r := c.PK
-				running = r != nil && (r.TotalDecayAt != 0 || r.DailyCount != 0)
-				due = running && pk.ClockDue(c, now)
-			})
-		}
-		if !running {
+		if c == nil {
 			rt.pkOwners.forget(key)
 			continue
 		}
+		due := false
+		rt.deps.Read(key.division, func() {
+			r := c.PK
+			if r == nil || r.TotalDecayAt == 0 && r.DailyCount == 0 {
+				rt.pkOwners.forget(key)
+				return
+			}
+			due = pk.ClockDue(c, now)
+		})
 		if due {
 			rt.tickPKRecord(key.division, c, false)
 		}

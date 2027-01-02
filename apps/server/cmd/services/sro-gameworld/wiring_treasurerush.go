@@ -380,7 +380,7 @@ func (w *treasureWorld) admit(drawn worldgeom.RegionXZ, request treasurerush.Sea
 		return treasurerush.Placement{}, false
 	}
 	point := treasurerush.Placement{RegionID: at.RegionID, X: at.X, Y: at.Y, Z: at.Z}
-	return point, spaced(point, request)
+	return point, spaced(point, request) && w.water.OpenGround(at)
 }
 
 /*

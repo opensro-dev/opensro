@@ -27,6 +27,7 @@ serve.
 ===========================================================================
 */
 
+import { createJsonDocuments } from "@/engine/foundation/assets/json-documents";
 import { freeBytes } from "@/engine/foundation/binary/free-bytes";
 import { assetRequestBudget } from "@/engine/foundation/assets/asset-budget";
 import { assetSlotsFree } from "@/engine/foundation/assets/asset-slots";
@@ -98,7 +99,8 @@ Own decoders, foreground requests and the background installation scheduler.
 ================
 */
 export function createLoader( send: Send ) {
-	const navigation = createNavigationResources();
+	const documents = createJsonDocuments();
+	const navigation = createNavigationResources( documents );
 	const models = createModelDecoder();
 	// Demand can be cancelled immediately; execution holds capacity until its
 	// promise settles, including native decodes that AbortSignal cannot stop.
@@ -157,6 +159,7 @@ export function createLoader( send: Send ) {
 	const worldLoads = createWorldLoads( {
 		characterModel,
 		packs,
+		documents,
 		downloads,
 		post: message => {
 			if ( !disposed ) send( message, [] );

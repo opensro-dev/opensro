@@ -110,11 +110,47 @@ func TestStrIntUniquesFromEnv(t *testing.T) {
 	for value, want := range map[string]StrIntUniques{
 		"": StrIntOff, "off": StrIntOff, "event": StrIntOff,
 		"events": StrIntEvents, " Events ": StrIntEvents,
-		"on": StrIntField, "1": StrIntField, "TRUE": StrIntField,
+		"pairs": StrIntPairs, "on": StrIntField, "1": StrIntField, "TRUE": StrIntField,
 	} {
 		t.Setenv(EnvStrIntUniques, value)
 		if got := StrIntUniquesFromEnv(); got != want {
 			t.Errorf("%s=%q is %d, want %d", EnvStrIntUniques, value, got, want)
+		}
+	}
+}
+
+/*
+================
+TestStrIntUniquesPairsNameEachCopy
+
+"pairs" leaves the field's spawn points alone, as "events" does, and names
+each field unique's two copies; no other setting names any.
+================
+*/
+func TestStrIntUniquesPairsNameEachCopy(t *testing.T) {
+	base := strIntTestTemplate()
+	template, err := AppendStrIntUniques(base, StrIntPairs)
+	if err != nil {
+		t.Fatalf("AppendStrIntUniques(pairs): %v", err)
+	}
+	if !reflect.DeepEqual(template.Nests, base.Nests) {
+		t.Fatal("pairs changed the field's spawn points")
+	}
+	pairs := FieldUniquePairs(template, StrIntPairs)
+	if len(pairs) != len(strIntUniqueBases) {
+		t.Fatalf("%d species have a pair, want %d", len(pairs), len(strIntUniqueBases))
+	}
+	for baseID, copies := range pairs {
+		strong, wise := template.Refs[copies[0]], template.Refs[copies[1]]
+		codename := template.Refs[baseID].Codename
+		if strong.VariantOf != codename || strong.UniqueBuild != UniqueBuildSTR ||
+			wise.VariantOf != codename || wise.UniqueBuild != UniqueBuildINT {
+			t.Errorf("%s: pair %s and %s", codename, strong.Codename, wise.Codename)
+		}
+	}
+	for _, where := range []StrIntUniques{StrIntOff, StrIntEvents, StrIntField} {
+		if got := FieldUniquePairs(template, where); len(got) != 0 {
+			t.Errorf("setting %d names %d pairs", where, len(got))
 		}
 	}
 }

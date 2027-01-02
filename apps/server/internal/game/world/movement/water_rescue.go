@@ -73,14 +73,29 @@ func (v *WaterValidator) tileOnMainland(start globalTile, tilesPerAxis int, cach
 	if verdict, known := cache[start.key()]; known {
 		return verdict
 	}
+	visited := v.connectedTiles(start, tilesPerAxis, minMainlandComponentTiles)
+	mainland := len(visited) >= minMainlandComponentTiles
+	// Every visited tile is in the start's component: on an early mainland
+	// break they connect to a component that already cleared the threshold;
+	// on exhaustion they are the entire island.
+	for key := range visited {
+		cache[key] = mainland
+	}
+	return mainland
+}
+
+/*
+================
+connectedTiles
+
+The walkable tiles joined to start side by side, start included, across
+region borders. The fill ends once it holds enough tiles.
+================
+*/
+func (v *WaterValidator) connectedTiles(start globalTile, tilesPerAxis, enough int) map[uint64]bool {
 	visited := map[uint64]bool{start.key(): true}
 	queue := []globalTile{start}
-	mainland := false
-	for len(queue) > 0 {
-		if len(visited) >= minMainlandComponentTiles {
-			mainland = true
-			break
-		}
+	for len(queue) > 0 && len(visited) < enough {
 		tile := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
 		for _, neighbor := range [4]globalTile{
@@ -97,13 +112,7 @@ func (v *WaterValidator) tileOnMainland(start globalTile, tilesPerAxis int, cach
 			queue = append(queue, neighbor)
 		}
 	}
-	// Every visited tile is in the start's component: on an early mainland
-	// break they connect to a component that already cleared the threshold;
-	// on exhaustion they are the entire island.
-	for key := range visited {
-		cache[key] = mainland
-	}
-	return mainland
+	return visited
 }
 
 // RelocateStrandedSpawn is the enter-world unstuck: a spawn is STRANDED when

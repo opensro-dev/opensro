@@ -261,7 +261,7 @@ test("a drop or plus notice (port-only channel 0x81) shows like channel 7 unless
 test("a plus notice for a +7 item (channel 0x81) is a drop/plus notice: the +7 row is retired (#3681)", () => {
 	// The announced item's body as ItemBody.Encode writes it: RefObjID,
 	// the plus byte, then the rest of the fixed 18-byte header. The server
-	// announces +8 and up (#3493); a +7 frame from an older server reads as
+	// announces +9 and up (#3493); a +7 frame from an older server reads as
 	// any other plus notice and answers to the drop/plus row.
 	const body = Buffer.alloc( 18 );
 	body.writeUInt32LE( 1234, 0 );

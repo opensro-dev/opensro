@@ -279,7 +279,7 @@ func (a *Authority) restoreItemForgesLocked(divisionID string, state *division, 
 		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
-			a.parkUnservedLocked(row.FortressID)
+			a.parkUnservedLocked(row.FortressID, true)
 			continue
 		}
 		if len(record.forges) == 2 {

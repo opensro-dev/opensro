@@ -265,11 +265,13 @@ function drawEffect( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyVi
 drawSlots
 
 A running fuse holds the reinforce page's slots only: material processing
-stays free while its result effect plays out.
+stays free while its result effect plays out. A closed slot takes a drop as
+the bare window does (client 62B6D0): the item alone names its place.
 ================
 */
 function drawSlots( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyView, page: AlchemyPage ) {
-	const capacity = alchemySlotCapacity( view.mode, !!page.later );
+	// A catalyst opens the slot it lies in on the classic page too.
+	const capacity = Math.max( alchemySlotCapacity( view.mode, !!page.later ), view.slots.length );
 	const held = page.busy || view.fusing && !page.processing;
 	const nodes = Object.values( page.layout ).filter( node => node.type === "CIFSlotWithHelp" );
 	nodes.sort( ( a, b ) => a.id - b.id );
@@ -280,7 +282,7 @@ function drawSlots( frame: UiAuthoredFrame, draw: AlchemyPaint, view: AlchemyVie
 			id: slot === undefined ? "alchemy-empty:" + i : "alchemy-slot:" + slot,
 			item: view.game?.inventory.find( row => row.slot === slot ),
 			r,
-			disabled: held || closed
+			disabled: held
 		} );
 	}
 }

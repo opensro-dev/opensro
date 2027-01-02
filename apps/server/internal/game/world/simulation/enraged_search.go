@@ -22,7 +22,8 @@ the point is kept only when:
     object (the Hwan trial check, when installed);
   - eight points on its leash circle are outdoor, available, not a safe
     zone and not forbidden, so the leash cannot draw the unique into a
-    town.
+    town;
+  - the caller's Reachable admits it: players can walk there.
 
 The attempts are bounded by the caller; an attempt is a few table
 lookups and at most nine surface samples. Nothing invalid is ever
@@ -62,6 +63,8 @@ type EnragedSearch struct {
 	LeashUnits float64
 	Attempts   int
 	Forbidden  func(monster.Pose) bool
+	// Reachable, when set, says whether players can walk to a point.
+	Reachable func(Spawn) bool
 	// SpawnPoints are the codenames whose native open-world nests anchor
 	// the draw (EnragedSpawnPoints); none: every ordinary open-world nest.
 	SpawnPoints []string
@@ -289,7 +292,7 @@ func (s *MonsterState) enragedCandidateLocked(nest monster.NestRow, request Enra
 	if !s.enragedLeashClear(grounded, request) {
 		return Spawn{}, false
 	}
-	return at, true
+	return at, request.Reachable == nil || request.Reachable(at)
 }
 
 /*

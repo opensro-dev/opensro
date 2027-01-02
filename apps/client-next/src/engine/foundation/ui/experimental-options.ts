@@ -218,7 +218,7 @@ export interface ExperimentalOptions {
 	// (the owner's choice, 2026-10-15); off hides them from the banner and
 	// the chat log.
 	readonly jobKillNotices: boolean;
-	// Port-only, not native: the shard's seal-drop and +8-and-above
+	// Port-only, not native: the shard's seal-drop and +9-and-above
 	// announcements (their own 0x3667 channel, server
 	// wire.DropPlusNoticeChannel). On unless turned off (the owner's
 	// choice, 2026-10-15); off hides them from the banner and the chat log.
@@ -372,8 +372,12 @@ export interface ExperimentalOptions {
 	readonly petFilterGold: boolean;
 	readonly petFilterEquipment: boolean;
 	readonly petFilterAlchemy: boolean;
+	// A profile saved before this row follows petFilterAlchemy.
+	readonly petFilterStones: boolean;
 	readonly petFilterPotions: boolean;
 	readonly petFilterOther: boolean;
+	// A profile saved before this row follows petFilterOther.
+	readonly petFilterEvent: boolean;
 	// Port-only (SRO_ATTACK_PET_EXPANSION): collect attack-pet gear (collars,
 	// harnesses, charms) while petPickupFilter is on, further narrowed by
 	// petGearFilter (degrees, slots, seals, blue rarity & affix categories).
@@ -596,7 +600,7 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		value as Record<string, unknown> :
 		{};
 	const enabled = ( key: ExperimentalKey ) => record[key] === true;
-	const petFilterOther = record.petFilterOther !== false;
+	const petFilterOther = record.petFilterOther !== false, petFilterAlchemy = record.petFilterAlchemy !== false;
 	return {
 		...videoPreferences( record ),
 		...texturePreferences( record ),
@@ -646,9 +650,11 @@ export function experimentalOptions( value: unknown = null ): ExperimentalOption
 		petPickupFilter: enabled( "petPickupFilter" ),
 		petFilterGold: record.petFilterGold !== false,
 		petFilterEquipment: record.petFilterEquipment !== false,
-		petFilterAlchemy: record.petFilterAlchemy !== false,
+		petFilterAlchemy,
+		petFilterStones: record.petFilterStones === undefined ? petFilterAlchemy : record.petFilterStones !== false,
 		petFilterPotions: record.petFilterPotions !== false,
 		petFilterOther,
+		petFilterEvent: record.petFilterEvent === undefined ? petFilterOther : record.petFilterEvent !== false,
 		petFilterPetGear: record.petFilterPetGear === undefined ? petFilterOther : record.petFilterPetGear !== false,
 		petGearFilter: petGearFilter( record.petGearFilter ),
 		petBagActions: enabled( "petBagActions" ),

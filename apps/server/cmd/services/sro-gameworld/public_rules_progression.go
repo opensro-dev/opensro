@@ -544,7 +544,9 @@ var nativeMasteryTotals = fmt.Sprintf("The total of all mastery levels is capped
 strIntUniquesPublicRule
 
 The STR and INT copies of the field uniques (SRO_STR_INT_UNIQUES): only for
-events, or in the field as well.
+events, in place of some of the normal field spawns, or beside all of them.
+With pairs the page names the copies and keeps how they spawn to itself:
+players are never told whether one unique or a pair is out there.
 ================
 */
 func strIntUniquesPublicRule() publicstats.Rule {
@@ -553,6 +555,10 @@ func strIntUniquesPublicRule() publicstats.Rule {
 		Native: "Each field unique spawns once per species: one Tiger Girl, one Cerberus, one Uruchi, and so on.",
 		Now:    "Events can spawn Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan, Demon Shaitan and many other bosses, such as Selket, Seth and Baal, in three kinds: the normal one, a STR copy and an INT copy, with the same strength and loot. " + strIntBuildRule + " In the field only the normal ones appear, on their usual timers.",
 		Why:    "Port-only: the original has no such split, so an event can give physical and magical characters a boss each."}
+	if where == monster.StrIntPairs {
+		rule.Now = "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan can also appear as an STR or an INT copy, with the same strength and loot. " + strIntBuildRule + " Events can spawn these copies and those of many other bosses, too."
+		rule.Why = "Port-only: the original has no such split, so here physical and magical characters get a unique of their own more often; the single spawn returns with one setting."
+	}
 	if where == monster.StrIntField {
 		rule.Now = "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. " + strIntBuildRule
 		rule.Why = "Port-only: the original has no such split, so a physical and a magical party can each hunt the same species here; the single spawn returns with one setting."

@@ -852,8 +852,12 @@ func newGameplayPlane(
 	if err := items.Fortresses.Restore(ownedShard.ID, deps.Fortresses); err != nil {
 		return nil, err
 	}
-	if unserved := items.Fortresses.Unserved(); len(unserved) > 0 {
-		log.Warnf("fortress: stored fortresses %v are not in this data; their rows are kept unread until they return (#5940)",
+	if unserved, held := items.Fortresses.Unserved(); len(unserved) > 0 {
+		level := log.InfoLevel
+		if held {
+			level = log.WarnLevel
+		}
+		log.StandardLogger().Logf(level, "fortress: stored fortresses %v are not in this data; their rows are kept unread until they return (#5940)",
 			unserved)
 	}
 	items.FortressStore = deps.Fortresses
@@ -921,7 +925,7 @@ func newGameplayPlane(
 	}
 	// The Server Mission Engine (port-only, SRO_SERVER_MISSIONS; nil while off).
 	game.serverMissions = openServerMissions(game.divisionID, authorityStore, game.items, newServerMissionWorlds(
-		newEnragedWorld(game.deps.MonsterState, game.items, game.textdataDir),
+		newEnragedWorld(game.deps.MonsterState, game.items, game.water, game.textdataDir),
 		newTreasureWorld(game.deps.MonsterState, game.items, game.water, game.textdataDir)))
 	if game.fireworks, err = openFireworks(game.divisionID); err != nil {
 		return nil, err

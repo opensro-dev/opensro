@@ -82,8 +82,10 @@ type timedRWMutex struct {
 	writerHeld atomic.Bool
 	// operation is what the holding writer says it does (name); like
 	// heldSince it belongs to the writer.
-	operation      string
-	lastSlowLog    atomic.Int64
+	operation   string
+	lastSlowLog atomic.Int64
+	// ticking is set while the world runs (BeginTickBatch to Close).
+	ticking        atomic.Bool
 	writerPC       atomic.Uintptr
 	readersWaiting atomic.Int64
 	readWait       latency.Live
@@ -187,8 +189,10 @@ timedRWMutex.recordSlowWriter
 
 Resolve the existing acquisition frame after unlock. Consecutive writers
 may finish reporting out of order, so only replace a shorter hold. The log
-names each slow hold, at most one per slowCommitLogInterval: a hold makes
-the tick late, and the metric keeps no more than the longest.
+names each slow hold while the world ticks, at most one per
+slowCommitLogInterval: a hold makes the tick late, and the metric keeps no
+more than the longest. The boot's upgrades and the closing checkpoint hold
+the store with no tick to delay.
 ================
 */
 func (m *timedRWMutex) recordSlowWriter(pc uintptr, operation string, started time.Time, held time.Duration) {
@@ -196,7 +200,7 @@ func (m *timedRWMutex) recordSlowWriter(pc uintptr, operation string, started ti
 	frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
 	door := shortDoorName(frame.Function)
 	last, now := m.lastSlowLog.Load(), m.now().UnixNano()
-	if now-last >= int64(slowCommitLogInterval) && m.lastSlowLog.CompareAndSwap(last, now) {
+	if m.ticking.Load() && now-last >= int64(slowCommitLogInterval) && m.lastSlowLog.CompareAndSwap(last, now) {
 		log.Warnf("store: slow write %q: %s held the store %.1f ms", operation, door, millis)
 	}
 	prev := m.longestHold.Load()

@@ -152,6 +152,7 @@ import { extendedQuickslotOptions } from "@/engine/foundation/ui/extended-quicks
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import {
+	afterAlchemyOutcome,
 	alchemyBoxSelection,
 	alchemyBoxTabMode,
 	alchemyDisjointAll,
@@ -2388,8 +2389,8 @@ export function createUi( ports: UiPorts ) {
 		FRAME,
 		PARTS,
 		setPanel,
-		// org_ss/char_menu.png and acadmy_menu.png: no side tabs in v1.696.
-		tabs: () => !skin.v1696()
+		tabs: () => !skin.v1696(),
+		questPage: () => resLayoutResources.questsUnavailable()
 	} );
 	let controls: UiControl[] = [], blocks: UiRect[] = [], paths: string[] = [];
 	// The frame's item images (nativeItem): demanded like any path, but a
@@ -10986,14 +10987,8 @@ export function createUi( ports: UiPorts ) {
 				// (BR-261020-1019-8648), so free the selection: the next item
 				// clicked binds as the new target.
 				if ( outcome.flags & ALCHEMY_DESTROYED ) alchemySlots = [];
-				else if ( alchemySlots.length > 1 && next.gameplay?.inventory ) {
-					// A Magic Cube stays in the bag after spending its last elixir;
-					// clear its reagent slot once empty so it cannot sit stale.
-					alchemySlots = alchemySlots.filter( ( slot, idx ) => {
-						if ( idx === 0 ) return true;
-						const row = next.gameplay!.inventory.find( r => r.slot === slot );
-						return !row || !isMagicCube( row.typeFlags ) || row.quantity > 0;
-					} );
+				else if ( next.gameplay?.inventory ) {
+					alchemySlots = afterAlchemyOutcome( alchemyMode, alchemySlots, next.gameplay.inventory );
 				}
 				dirty = true;
 			}
@@ -15499,13 +15494,14 @@ Only the original modal policy retires controls outside the question.
 							sideTooltip = [];
 							tooltip = items.flatMap( itemRows );
 						}
-						// Price belongs to the current offer, outside the item-property memo.
-						// A package gets one total even when several item details precede it.
+						// Outside the item memo; a closed merchant's retained catalog prices nothing (#2552).
 						if ( item ) {
+							const priced = panel === "Shop" ? game : {};
 							tooltip = [
 								...tooltip,
-								...commerceTooltip( id, game, {
+								...commerceTooltip( { id, item, cosGid, repairing: repairHud.armed() }, priced, {
 									price: lookup( "UIIT_STT_PRICE" ),
+									repair: lookup( "PARAM_REPAIRING_CHARGES" ),
 									gold: lookup( "UIIT_STT_GOLD" ),
 									honor: lookup( "UIIT_STT_TC_HONOR_POINT" ),
 									point: lookup( "UIIT_STT_SILKMALL_P_POINT" ),
@@ -15514,7 +15510,6 @@ Only the original modal policy retires controls outside the question.
 									// Port-only (#3910): the arena coin row's word.
 									arenaCoin: BATTLE_ARENA_COPY.UIIT_MSG_ARENA_HONORMEDAL,
 									arenaCoinUnit: lookup( "UIIT_STT_UNIT" ),
-									// Port-only (SRO_ACTIVITY_HONOR): the honor balance's word.
 									held: "You hold"
 								} )
 							];

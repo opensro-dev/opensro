@@ -1475,7 +1475,7 @@
 			"consumer": "src/engine/runtime/viewer/viewer.ts",
 			"provider": "src/engine/runtime/characters/viewer-queries.ts",
 			"functions": [
-				"knows",
+				"effects", "knows",
 				"itemType",
 				"dressed",
 				"glows",
@@ -7921,6 +7921,36 @@
 			"consumer": "src/engine/runtime/runtime-frame.ts",
 			"provider": "src/engine/runtime/audio/fireworks/fireworks.ts",
 			"functions": ["set"]
+		},
+		{
+			"consumer": "src/engine/foundation/assets/json-documents.ts",
+			"provider": "src/engine/runtime/assets/worker/loader.ts",
+			"functions": ["callback:resolve:2"]
+		},
+		{
+			"consumer": "src/engine/foundation/assets/json-documents.ts",
+			"provider": "src/engine/runtime/assets/worker/world-load.ts",
+			"functions": ["readWorldResource"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-rows.ts",
+			"provider": "src/engine/runtime/renderer/characters/pose-reports.ts",
+			"functions": ["gpuRefusal"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"provider": "src/engine/runtime/renderer/characters/pose-reports.ts",
+			"functions": ["take"]
+		},
+		{
+			"consumer": "src/engine/runtime/characters/viewer-queries.ts",
+			"provider": "src/engine/runtime/characters/resources/resources.ts",
+			"functions": ["ready"]
+		},
+		{
+			"consumer": "src/engine/runtime/viewer/viewer.ts",
+			"provider": "src/engine/runtime/renderer/characters/character-emitters.ts",
+			"functions": ["restartRandom"]
 		}
 	],
 	"boundaries": [

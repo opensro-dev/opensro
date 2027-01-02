@@ -25,6 +25,8 @@ func participation(source string) string {
 		return "Caravan"
 	case SourceDuel:
 		return "PvP queue"
+	case SourceAcademy:
+		return "Academy student"
 	}
 	return ""
 }

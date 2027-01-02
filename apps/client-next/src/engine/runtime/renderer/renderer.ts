@@ -22,6 +22,7 @@ import {
 	helmTransform
 } from "@/engine/foundation/rendering/ferry-boat";
 import { createWake } from "@/engine/foundation/rendering/ship-wake";
+import { freeNativeTexture } from "@/engine/foundation/assets/received-file";
 import { pickVolumeDepth } from "@/engine/foundation/rendering/pick-volume";
 import { createFireworksStage } from "./fireworks-stage";
 import { shownWeather } from "@/engine/foundation/rendering/shown-weather";
@@ -318,7 +319,8 @@ export function createRenderer(
 		{ length: PORTRAIT_CAPACITY - 1 },
 		() => createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) )
 	);
-	const doll = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
+	const dollCharacters = createCharacters( undefined, PORTRAIT_OWNER );
+	const doll = createPortrait( dollCharacters );
 	let dollWidth = 0, dollHeight = 0;
 	let dollDepth: import("./internal/gpu-contract").DepthTarget | null = null;
 	// The second doll (the pet window's wolf beside the bag's player).
@@ -823,6 +825,8 @@ export function createRenderer(
 				{ diffuse: [ ...light.diffuse ], ambient: [ ...light.ambient ], direction: [ ...light.direction ] } :
 				null;
 		},
+		// Port-only (character-emitters.ts restartRandom): the 3D viewer draws the doll.
+		restartParticleRandom: dollCharacters.restartParticleRandom,
 		/*
 		================
 		setCharacterPreview
@@ -892,11 +896,15 @@ export function createRenderer(
 		/*
 		================
 		setUiTexture
+
+		A replaced or dropped texture gives back its pixels: a bitmap is
+		closed, a native texture's levels are freed.
 		================
 		*/
 		setUiTexture( id, image ) {
 			const old = uiTextures.get( id );
 			if ( old !== image && old instanceof ImageBitmap ) old.close();
+			else if ( old && old !== image && "kind" in old ) freeNativeTexture( old );
 			if ( image ) uiTextures.set( id, image );
 			else uiTextures.delete( id );
 			dirtyUi.add( id );

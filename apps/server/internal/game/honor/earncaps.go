@@ -27,6 +27,7 @@ package honor
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // EnvCaps names the caps setting.
@@ -65,6 +66,10 @@ const (
 	// set, applies.
 	SourceDailyQuest         = "daily-quest"
 	SourceDailyQuestUncapped = "daily-quest-uncapped"
+	// SourceAcademy pays a Guardian whose student reached the reward level
+	// (port-only, custom; mentor/student_reward.go), under the overall cap
+	// and a weekly limit of its own (Award.WeekLimit).
+	SourceAcademy = "academy-student"
 	// SourceAchievementPrefix opens the achievement keys, one per tier
 	// (achievement-1 to achievement-4).
 	SourceAchievementPrefix = "achievement-"
@@ -84,13 +89,14 @@ UnrankedSource
 
 Whether a source credits the permanent balance only. Fixed in code
 (decision 6): the unique kills (#5860), the fortress holder and every
-achievement tier, contested jobs, duels and So-ok exchanges.
+achievement tier, contested jobs, duels, So-ok exchanges and a
+Guardian's students.
 ================
 */
 func UnrankedSource(source string) bool {
 	source = strings.ToLower(strings.TrimSpace(source))
 	switch source {
-	case SourceDelivery, SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission:
+	case SourceDelivery, SourceNasrunUnique, SourceFortressHolder, SourceCaravan, SourceDuel, SourceServerMission, SourceAcademy:
 		return true
 	}
 	return strings.HasPrefix(source, SourceAchievementPrefix)
@@ -141,6 +147,7 @@ type dayRoom struct {
 	points   int64
 	limit    int64
 	overall  bool
+	weekly   bool
 	today    int64
 	dayLimit int64
 }
@@ -150,6 +157,7 @@ type dayRoom struct {
 const (
 	cappedNotice         = "No Activity Honor: today's limit of %d is reached. It resets at %02d:00 UTC."
 	cappedActivityNotice = "No Activity Honor: this activity's daily limit of %d is reached. It resets at %02d:00 UTC."
+	cappedWeekNotice     = "No Activity Honor: this activity's weekly limit of %d is reached. It resets on Monday, 00:00 UTC."
 	cappedSuffix         = " Daily limit reached."
 	todaySuffix          = " Today: %d of %d."
 )
@@ -181,6 +189,9 @@ The player's line for an award with no room left.
 ================
 */
 func (r dayRoom) notice() string {
+	if r.weekly {
+		return fmt.Sprintf(cappedWeekNotice, r.limit)
+	}
 	if r.overall {
 		return fmt.Sprintf(cappedNotice, r.limit, EarnDayResetHour)
 	}
@@ -198,7 +209,7 @@ a tie: with it reached, no other activity pays either.
 func (r *dayRoom) cut(limit, earned int64, overall bool) {
 	left := max(limit-earned, 0)
 	if left < r.points || overall && left == r.points && r.limit != 0 {
-		r.points, r.limit, r.overall = left, limit, overall
+		r.points, r.limit, r.overall, r.weekly = left, limit, overall, false
 	}
 }
 
@@ -217,7 +228,10 @@ func (e *Engine) earnableLocked(a Award, nowMs int64) (dayRoom, error) {
 	sourceCap, hasSourceCap := e.config.CapFor(a.Source)
 	totalCap, hasTotalCap := e.config.CapFor(CapTotal)
 	hasTotalCap = hasTotalCap && CountsTowardTotal(a.Source)
-	if a.Source == SourceGM || !hasSourceCap && !hasTotalCap {
+	if err := e.cutToWeekLocked(a, nowMs, &room); err != nil {
+		return dayRoom{}, err
+	}
+	if a.Source == SourceGM || room.points == 0 || !hasSourceCap && !hasTotalCap {
 		return room, nil
 	}
 	fromMs, toMs := EarnDayWindow(nowMs)
@@ -233,6 +247,30 @@ func (e *Engine) earnableLocked(a Award, nowMs int64) (dayRoom, error) {
 		room.cut(totalCap, room.today, true)
 	}
 	return room, nil
+}
+
+/*
+================
+cutToWeekLocked
+
+Lowers the room to what the award's own weekly limit leaves of the honor
+week. Nothing for an award without one. Called with e.mu held.
+================
+*/
+func (e *Engine) cutToWeekLocked(a Award, nowMs int64, room *dayRoom) error {
+	if a.WeekLimit <= 0 {
+		return nil
+	}
+	fromMs := e.config.WeekStart(time.UnixMilli(nowMs))
+	toMs := fromMs + int64(e.config.WeekDays)*msPerDay
+	earned, err := e.deps.Store.HonorSourceWindow(e.deps.Division, a.Source, a.CharacterID, fromMs, toMs)
+	if err != nil {
+		return fmt.Errorf("honor: read this week's earnings: %w", err)
+	}
+	if left := max(a.WeekLimit-earned, 0); left < room.points {
+		room.points, room.limit, room.weekly = left, a.WeekLimit, true
+	}
+	return nil
 }
 
 /*

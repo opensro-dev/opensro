@@ -383,6 +383,9 @@ func NewDevDepsWithRoster(paths DevPaths, textdata *TextdataCatalogs, roster *Ro
 			return nil, fmt.Errorf("bootstrap: %w", err)
 		}
 		monsters = simulation.NewMonsterState(template)
+		// Port-only, not native (SRO_STR_INT_UNIQUES=pairs): a field unique's
+		// spawn is sometimes its STR and INT copy (simulation/unique_pairs.go).
+		monsters.SetUniquePairs(monster.FieldUniquePairs(template, monster.StrIntUniquesFromEnv()))
 		if monster.QinShiTombFromEnv() {
 			// Port-only, not native: the tomb trigger chain owns the
 			// Floor 5 unique spawns (simulation/tomb_chain.go, #2372).

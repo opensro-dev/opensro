@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	"opensro.online/server/internal/domain"
 )
@@ -39,9 +40,45 @@ CREATE TABLE IF NOT EXISTS unique_kills (
 );
 `
 
+const (
+	selectNewestKill = `SELECT COALESCE(MAX(seq), 0) FROM unique_kills WHERE division = ?`
+	selectKillsAfter = `SELECT seq, record FROM unique_kills
+WHERE division = ? AND seq > ? ORDER BY seq LIMIT ?`
+)
+
 // UniqueKillPage is the most kills one UniqueKillsAfter read returns; a
 // reader catching up pages until a read returns fewer.
 const UniqueKillPage = 10000
+
+/*
+================
+killMarks
+
+Each division's newest kill sequence, once a read or a kill has shown it.
+The Unique Status feed asks for new kills every second from inside the game
+tick, and almost every answer is "none". A query has to wait until every
+queued commit is on the disk (syncDBLocked) before it may look, so each poll
+held the tick for the commit writer: 288 ms on the live server on
+2027-01-01, while the nightly backup kept the disk busy. The store writes
+every kill itself, so it gives that answer from here, with no query, no wait
+and no store lock.
+================
+*/
+type killMarks struct {
+	newest sync.Map // division string -> sequence int64
+}
+
+/*
+================
+killMarks.none
+
+Whether the division is known to have no kill after afterSeq.
+================
+*/
+func (m *killMarks) none(division string, afterSeq int64) bool {
+	newest, known := m.newest.Load(division)
+	return known && newest.(int64) <= afterSeq
+}
 
 /*
 ================
@@ -145,7 +182,11 @@ func (s *Store) RecordRankedUniqueKill(division string, kill domain.UniqueKill, 
 			return kill, err
 		}
 	}
-	return kill, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return kill, err
+	}
+	s.newestKills.newest.Store(division, kill.Seq)
+	return kill, nil
 }
 
 /*
@@ -155,22 +196,34 @@ UniqueKillsAfter
 The division's kills with a sequence above afterSeq, oldest first, at most
 UniqueKillPage of them. Readers keep the last sequence they saw and ask
 only for what is new, so all-time answers never lose their oldest rows and
-no read grows with the table. Takes the read lock: a reader never holds
-off a game commit.
+no read grows with the table. "Nothing new" costs no query (killMarks); a
+page takes the read lock, so a reader never holds off a game commit, and
+the lock keeps a kill from landing between the page and its mark.
 ================
 */
 func (s *Store) UniqueKillsAfter(division string, afterSeq int64) ([]domain.UniqueKill, error) {
+	if s.newestKills.none(division, afterSeq) {
+		return nil, nil
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.db == nil {
 		return nil, fmt.Errorf("unique kill: store unavailable")
 	}
-	rows, err := s.syncDBLocked().Query(`SELECT seq, record FROM unique_kills
-WHERE division = ? AND seq > ? ORDER BY seq LIMIT ?`, division, afterSeq, UniqueKillPage)
+	db := s.syncDBLocked()
+	var newest int64
+	if err := db.QueryRow(selectNewestKill, division).Scan(&newest); err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(selectKillsAfter, division, afterSeq, UniqueKillPage)
 	if err != nil {
 		return nil, err
 	}
-	return decodeKillRows(rows)
+	kills, err := decodeKillRows(rows)
+	if err == nil {
+		s.newestKills.newest.Store(division, newest)
+	}
+	return kills, err
 }
 
 // --- Read only verified kills in a half-open calendar interval. ---

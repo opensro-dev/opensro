@@ -137,6 +137,7 @@
 		"local-mover.test.mjs",
 		"magic-option-window.test.mjs",
 		"main-popup-drag.test.mjs",
+		"main-popup-menu.test.mjs",
 		"maintenance-notice.test.mjs",
 		"mall-use.test.mjs",
 		"market-window.test.mjs",

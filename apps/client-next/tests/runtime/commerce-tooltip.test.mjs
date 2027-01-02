@@ -73,31 +73,31 @@ function fixture() {
 
 test("package price is exact and occurs once", () => {
 	const game = fixture();
-	const rows = commerceTooltip( "shop-offer:0", game, copy );
+	const rows = commerceTooltip( { id: "shop-offer:0" }, game, copy );
 	assert.deepEqual( rows.filter( row => row.value.trim() ), [
 		{ value: "Price : 9007199254740993 Gold", color: 0xffffffff }
 	] );
 });
 
 test("buyback uses the whole-entry quote without multiplying its stack", () => {
-	assert.equal( commerceTooltip( "shop-buyback:0", fixture(), copy ).at( -1 )?.value, "Price : 250 Gold" );
+	assert.equal( commerceTooltip( { id: "shop-buyback:0" }, fixture(), copy ).at( -1 )?.value, "Price : 250 Gold" );
 });
 
 test("new offer price replaces the previous context, including free offers", () => {
 	const game = fixture();
-	assert.match( commerceTooltip( "shop-offer:0", game, copy ).at( -1 )?.value ?? "", /9007199254740993/ );
+	assert.match( commerceTooltip( { id: "shop-offer:0" }, game, copy ).at( -1 )?.value ?? "", /9007199254740993/ );
 	game.shop = { ...game.shop, offers: [ { ...game.shop.offers[0], price: "0" } ] };
-	assert.equal( commerceTooltip( "shop-offer:0", game, copy ).at( -1 )?.value, "Price : 0 Gold" );
+	assert.equal( commerceTooltip( { id: "shop-offer:0" }, game, copy ).at( -1 )?.value, "Price : 0 Gold" );
 });
 
 test("unrelated, missing and failed contexts do not invent prices", () => {
 	const game = fixture();
 	for ( const id of [ "slot:13", "hotbar:0", "shop-offer:99", "shop-buyback:99" ] ) {
-		assert.deepEqual( commerceTooltip( id, game, copy ), [] );
+		assert.deepEqual( commerceTooltip( { id }, game, copy ), [] );
 	}
-	assert.deepEqual( commerceTooltip( "shop-offer:0", { ...game, shop: undefined }, copy ), [] );
+	assert.deepEqual( commerceTooltip( { id: "shop-offer:0" }, { ...game, shop: undefined }, copy ), [] );
 	assert.deepEqual(
-		commerceTooltip( "shop-offer:0", { ...game, shop: { ...game.shop, error: "Closed" } }, copy ),
+		commerceTooltip( { id: "shop-offer:0" }, { ...game, shop: { ...game.shop, error: "Closed" } }, copy ),
 		[]
 	);
 });
@@ -105,7 +105,10 @@ test("unrelated, missing and failed contexts do not invent prices", () => {
 test("an honor package prints its points in the native honor row", () => {
 	const game = fixture();
 	game.shop = { ...game.shop, offers: [ { ...game.shop.offers[0], price: "1500", currency: 32 } ] };
-	assert.equal( commerceTooltip( "shop-offer:0", game, copy ).at( -1 )?.value, "Honor point : 1500 point(s)" );
+	assert.equal(
+		commerceTooltip( { id: "shop-offer:0" }, game, copy ).at( -1 )?.value,
+		"Honor point : 1500 point(s)"
+	);
 });
 
 /*
@@ -138,14 +141,14 @@ test("a package priced in two currencies prints every price row in payment order
 		]
 	};
 	assert.deepEqual(
-		commerceTooltip( "shop-offer:0", game, copy ).filter( row => row.value.trim() ).map( row => row.value ),
+		commerceTooltip( { id: "shop-offer:0" }, game, copy ).filter( row => row.value.trim() ).map( row => row.value ),
 		[
 			"Price : 2700000 Gold",
 			"Honor point : 1000 point(s)"
 		]
 	);
 	assert.deepEqual(
-		commerceTooltip( "shop-offer:1", game, copy ).filter( row => row.value.trim() ).map( row => row.value ),
+		commerceTooltip( { id: "shop-offer:1" }, game, copy ).filter( row => row.value.trim() ).map( row => row.value ),
 		[
 			"Price : 1000000 Gold",
 			"Guild point (GP) : 20000GP"
@@ -210,7 +213,7 @@ test("a Devil's Spirit offer prints its honor price (the #5860 fold)", () => {
 	const game = fixture();
 	game.shop = { ...game.shop, offers: [ { ...game.shop.offers[0], price: "60", currency: 32 } ] };
 	assert.deepEqual(
-		commerceTooltip( "shop-offer:0", game, copy ).filter( row => row.value.trim() ).map( row => row.value ),
+		commerceTooltip( { id: "shop-offer:0" }, game, copy ).filter( row => row.value.trim() ).map( row => row.value ),
 		[ "Honor point : 60 point(s)" ]
 	);
 });
@@ -225,7 +228,7 @@ test("an honor offer prints the Activity Honor balance only when the shop sent o
 	};
 	game.shop = { ...game.shop, offers: [ offer ] };
 	const lines = () =>
-		commerceTooltip( "shop-offer:0", game, copy ).filter( row => row.value.trim() ).map( row => row.value );
+		commerceTooltip( { id: "shop-offer:0" }, game, copy ).filter( row => row.value.trim() ).map( row => row.value );
 	assert.equal( lines().some( line => line.startsWith( "You hold" ) ), false, "natively no balance line" );
 	game.shop = { ...game.shop, honorPoints: 120 };
 	assert.equal( lines().at( -1 ), "You hold : 120 point(s)" );
@@ -240,4 +243,91 @@ test("a rental's title names the days it lends; a kept good's title is its name"
 	assert.equal( mallTitle( "Arabian dress", { rentDays: 1 } ), "Arabian dress (1 day)" );
 	assert.equal( mallTitle( "Arabian dress", { rentDays: 28 } ), "Arabian dress (28 days)" );
 	assert.equal( mallTitle( "Arabian dress", {} ), "Arabian dress" );
+});
+
+// Type words of the rows below: a Chinese weapon, a ring and a potion.
+const SWORD = (3 << 2) | (1 << 5) | (6 << 7) | (2 << 11), RING = (3 << 2) | (1 << 5) | (5 << 7) | (3 << 11);
+const POTION = (3 << 2) | (3 << 5) | (1 << 7) | (1 << 11);
+// Ten of the sword's 100 points are gone, at 5000 / 100 gold a point.
+const SWORD_MAXIMUM = 100, SWORD_LEFT = 90, SWORD_REPAIR = 5000, SWORD_COST = 500;
+
+/*
+================
+ownItem
+================
+*/
+/**
+ * @param {object} [fields]
+ * @returns {any}
+ */
+function ownItem( fields = {} ) {
+	return { slot: 13, refObjId: 102, typeFlags: POTION, quantity: 4, magic: [], ...fields };
+}
+
+/*
+================
+ownLine
+
+What the tooltip adds under an own item, or null for nothing.
+================
+*/
+/**
+ * @param {object} hover
+ * @param {object[]} [saleQuotes]
+ */
+function ownLine( hover, saleQuotes = [] ) {
+	const game = fixture(), shop = /** @type {any} */ ({ ...game.shop, saleQuotes });
+	const rows = commerceTooltip(
+		/** @type {any} */ ({ id: "slot:13", item: ownItem(), ...hover }),
+		{ shop },
+		{ ...copy, repair: "Repair" }
+	);
+	return rows.at( -1 )?.value ?? null;
+}
+
+test("an own stack shows what the open shop pays for what is left of it", () => {
+	const quote = { slot: 13, refObjId: 102, quantity: 10, price: "9007199254740993" };
+	assert.equal( ownLine( {}, [ quote ] ), "Price 36028797018963972" );
+	assert.equal( ownLine( { id: "cos-player:13" }, [ quote ] ), "Price 36028797018963972" );
+	assert.equal( ownLine( {}, [ { ...quote, price: "0" } ] ), "Price 0" );
+});
+
+test("trade goods read the quote of their whole amount", () => {
+	const quote = { slot: 13, refObjId: 102, quantity: 4, cosGid: 7, price: "10", totals: [ "10", "19", "28", "36" ] };
+	assert.equal( ownLine( { id: "cos-slot:13", cosGid: 7 }, [ quote ] ), "Price 36" );
+	assert.equal( ownLine( { id: "cos-slot:13", cosGid: 7, item: ownItem( { quantity: 5 } ) }, [ quote ] ), null );
+});
+
+test("an own item without its own quote shows no price", () => {
+	const quote = { slot: 13, refObjId: 102, quantity: 4, price: "10" };
+	assert.equal( ownLine( {} ), null );
+	assert.equal( ownLine( {}, [ { ...quote, refObjId: 103 } ] ), null );
+	assert.equal( ownLine( {}, [ { ...quote, slot: 14 } ] ), null );
+	assert.equal( ownLine( {}, [ { ...quote, cosGid: 7 } ] ), null );
+	assert.equal( ownLine( { id: "cos-slot:13", cosGid: 7 }, [ quote ] ), null );
+	assert.equal( ownLine( { id: "storage-slot:13" }, [ quote ] ), null );
+});
+
+test("the hammer shows a repair cost where it may repair, else the sale price", () => {
+	const quote = { slot: 13, refObjId: 102, quantity: 1, price: "10" };
+	const sword = ownItem( {
+		typeFlags: SWORD,
+		quantity: 1,
+		durability: SWORD_LEFT,
+		variance: "0",
+		tooltip: {
+			fields: {
+				repairCostB4: SWORD_REPAIR,
+				varianceIntMin1c0: SWORD_MAXIMUM,
+				varianceIntMax1c4: SWORD_MAXIMUM
+			}
+		}
+	} );
+	assert.equal( ownLine( { item: sword, repairing: true }, [ quote ] ), `Repair ${SWORD_COST}` );
+	const whole = { ...sword, slot: 6, durability: SWORD_MAXIMUM };
+	assert.equal( ownLine( { id: "slot:6", item: whole, repairing: true } ), "Repair 0" );
+	assert.equal( ownLine( { item: sword }, [ quote ] ), "Price 10" );
+	const ring = ownItem( { typeFlags: RING, quantity: 1 } );
+	assert.equal( ownLine( { item: ring, repairing: true }, [ quote ] ), "Price 10" );
+	assert.equal( ownLine( { repairing: true }, [ { ...quote, quantity: 4 } ] ), "Price 40" );
 });

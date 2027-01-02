@@ -87,6 +87,7 @@ func (s *Store) BeginTickBatch() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.batch.open = true
+	s.mu.ticking.Store(true)
 }
 
 /*

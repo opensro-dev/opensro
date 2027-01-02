@@ -34,6 +34,7 @@ const GOODS = {
 	refObjId: 2001,
 	quantity: HELD,
 	typeFlags: TRADE_GOODS_TYPE,
+	magic: [],
 	name: "Trade goods",
 	tooltip: { fields: { price: UNIT_COST, maxStack: 10 } }
 };
@@ -304,4 +305,46 @@ test("a costly order yields the invitation buttons without closing the shop", t 
 	shop.step();
 	assert.ok( !shop.control( "shop-warning-confirm" ) );
 	assert.ok( shop.control( "shop-offer:0" ) );
+});
+
+test("hovering the cargo shows what the whole stack sells for", () => {
+	const t = trader();
+	t.f.ui.event( { kind: "hover", id: "cos-slot:0" } );
+	t.step();
+	assert.ok( t.f.hasText( "Price 1760" ), "the two goods' total after tax" );
+	t.f.ui.event( { kind: "hover", id: null } );
+	t.step();
+	assert.ok( !t.f.hasText( "Price 1760" ) );
+	t.f.dispose();
+});
+
+test("an own item shows its sale price only while the shop is open", () => {
+	const herb = {
+		slot: 13,
+		refObjId: 102,
+		quantity: 4,
+		typeFlags: 0xec,
+		plus: 0,
+		durability: 0,
+		variance: "0",
+		magic: [],
+		name: "Herb"
+	};
+	const t = trader( { cosGid: undefined, saleQuotes: [ { slot: 13, refObjId: 102, quantity: 4, price: "12" } ] } );
+	t.f.state.gameplay.inventory = [ herb ];
+	const hover = () => {
+		t.f.ui.event( { kind: "hover", id: null } );
+		t.step();
+		t.f.ui.event( { kind: "hover", id: "slot:13" } );
+		t.step();
+	};
+	hover();
+	assert.ok( t.f.hasText( "Price 48" ), "open" );
+	t.act( "panel-close:Shop" );
+	t.act( "open-window:Inventory" );
+	assert.ok( t.control( "slot:13" ) && !t.control( "shop-offer:0" ), "the bag is open, the shop closed" );
+	hover();
+	assert.ok( t.f.state.gameplay.shop, "the catalog is retained" );
+	assert.ok( !t.f.hasText( "Price 48" ), "closed" );
+	t.f.dispose();
 });

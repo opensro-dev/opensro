@@ -15,6 +15,7 @@ and owns its slot.
 ===========================================================================
 */
 
+import type { JsonDocuments } from "@/engine/foundation/assets/json-documents";
 import { receivedJson } from "@/engine/foundation/assets/received-file";
 import { freeSceneStreams, prepareWorldScene, worldSceneTransfers } from "@/engine/foundation/rendering/world-scene";
 import type { AssetWorkerMessage } from "@/engine/contracts/assets";
@@ -47,13 +48,15 @@ type ReadWorldResource = ( path: string ) => Promise<Uint8Array<ArrayBuffer>>;
 WorldLoadPorts
 
 What the world loads use of their worker: the character models of
-animated objects, the pack reader, the stall windows a synchronous span
-restarts, and a send that stays quiet once the loader is disposed.
+animated objects, the pack reader, the index files every region shares,
+the stall windows a synchronous span restarts, and a send that stays
+quiet once the loader is disposed.
 ================
 */
 export interface WorldLoadPorts {
 	readonly characterModel: CharacterModels;
 	readonly packs: PackReads;
+	readonly documents: JsonDocuments;
 	readonly downloads: StallWindows;
 	readonly post: ( message: AssetWorkerMessage ) => void;
 }
@@ -173,7 +176,7 @@ transferred.
 */
 export function createWorldLoads( ports: WorldLoadPorts ) {
 	const { characterModel, packs, downloads } = ports;
-	const worlds = createWorldDecoder();
+	const worlds = createWorldDecoder( undefined, ports.documents );
 	const animationCatalogs = new Map<string, { objects: Record<string, AnimatedObject>; }>();
 	/*
 	================

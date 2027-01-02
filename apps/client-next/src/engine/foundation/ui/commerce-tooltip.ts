@@ -5,23 +5,33 @@ commerce-tooltip.ts - authoritative prices at the tooltip context boundary
 
 An item describes its properties; an offer describes the transaction price.
 Keep these separate so identical item instances in different shops, packages,
-and buyback entries do not inherit a cached or guessed price.
+and buyback entries do not inherit a cached or guessed price. An own item
+shows what the open shop pays for it, or what the repair hammer costs.
 
 ===========================================================================
 */
 
-import type { GameplayState } from "@/engine/contracts/gameplay";
+import type { GameplayState, InventoryItem } from "@/engine/contracts/gameplay";
 import type { MallOffer } from "@/engine/contracts/item-mall";
 import {
 	SHOP_CURRENCY_ARENA_COIN,
 	SHOP_CURRENCY_GUILD_POINT,
 	SHOP_CURRENCY_HONOR,
-	type ShopPrice
+	type ShopPrice,
+	type ShopState
 } from "@/engine/foundation/gameplay/commerce";
+import { itemRepairCost, repairOptionsAllow, repairPriced } from "@/engine/foundation/gameplay/repair";
 import { accountSupplyOffer, mallHonorOffer, mallHonorTooltipLines } from "./mall-honor";
+import { merchantSaleQuantity } from "./merchant";
 import type { TooltipRow } from "./tooltip-rows";
 
 const PRICE_COLOR = 0xffffffff;
+// The hovered controls that hold the player's own items: the bag and the
+// worn gear, the bag beside an open transport, and the pet's or the
+// transport's own bag.
+const BAG_SLOT = "slot:";
+const TRANSPORT_BAG_SLOT = "cos-player:";
+const COS_SLOT = "cos-slot:";
 // The mall price lines' words (the client's text table): the caption,
 // the charged silk's unit and the received gift silk's.
 const MALL_ROLL_OF_CLOTH_KEY = "UIIT_STT_ROLL_OF_CLOTH";
@@ -37,6 +47,8 @@ The localized words of a price line.
 */
 export interface CommerceLabels {
 	readonly price: string;
+	// PARAM_REPAIRING_CHARGES, the armed hammer's line over an own item.
+	readonly repair?: string;
 	readonly gold: string;
 	readonly honor: string;
 	readonly point: string;
@@ -59,6 +71,51 @@ export interface CommerceLabels {
 
 /*
 ================
+CommerceHover
+
+The hovered control, the item it shows, the open pet window's owner and
+whether the repair hammer is in hand.
+================
+*/
+export interface CommerceHover {
+	readonly id: string;
+	readonly item?: InventoryItem;
+	readonly cosGid?: number;
+	readonly repairing?: boolean;
+}
+
+/*
+================
+ownItemLine
+
+Native 5592B0 over an own item (panes 46, 47 and 7A): the hammer in hand
+shows the repair cost of anything it may repair (5593E3..559440), 0 when
+whole; otherwise an open shop (559395, 69B060) shows what the merchant pays
+for the stack (5595BA, 559969). Both print "%s %d", with no colon and no unit.
+
+The server's own quote is the price, so tax, bound items at 0 gold and the
+party's share of trade goods read as the sale will pay. A slot without a
+quote shows none: goods this merchant refuses, and worn gear, which the
+server never quotes (the original prices that too).
+================
+*/
+function ownItemLine( hover: CommerceHover, shop: ShopState | undefined, labels: CommerceLabels ): string | null {
+	const { id, item } = hover, prefix = id.slice( 0, id.indexOf( ":" ) + 1 );
+	if ( !item || prefix !== BAG_SLOT && prefix !== TRANSPORT_BAG_SLOT && prefix !== COS_SLOT ) return null;
+	if ( hover.repairing && labels.repair && repairPriced( item ) && repairOptionsAllow( item ) ) {
+		return `${labels.repair} ${itemRepairCost( item )}`;
+	}
+	const owner = prefix === COS_SLOT ? hover.cosGid ?? 0 : 0, quantity = merchantSaleQuantity( item );
+	const quote = shop?.saleQuotes?.find( row =>
+		row.slot === item.slot && row.refObjId === item.refObjId && (row.cosGid ?? 0) === owner
+	);
+	if ( !quote || quantity < 1 ) return null;
+	const total = quote.totals ? quote.totals[quantity - 1] : BigInt( quote.price ) * BigInt( quantity );
+	return total === undefined ? null : `${labels.price} ${total}`;
+}
+
+/*
+================
 commerceTooltip
 
 Native 5592B0 appends the active slot's transaction price after item details.
@@ -73,12 +130,14 @@ UIIT_STT_GUILD_POINT_GP), then honor.
 ================
 */
 export function commerceTooltip(
-	id: string,
+	hover: CommerceHover,
 	game: Pick<GameplayState, "shop">,
 	labels: CommerceLabels
 ): readonly TooltipRow[] {
-	const shop = game.shop;
-	if ( !shop || shop.error ) return [];
+	const { id } = hover, shop = game.shop?.error ? undefined : game.shop;
+	const own = ownItemLine( hover, shop, labels );
+	if ( own ) return [ { value: " ", color: 0 }, { value: own, color: PRICE_COLOR } ];
+	if ( !shop ) return [];
 	let rows: readonly ShopPrice[] = [];
 	if ( id.startsWith( "shop-offer:" ) ) {
 		const offer = shop.offers[Number( id.slice( "shop-offer:".length ) )];

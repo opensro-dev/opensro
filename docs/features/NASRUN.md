@@ -133,9 +133,10 @@ With both `SRO_NASRUN` and `SRO_NASRUN_UNIQUE_DROPS` on, each eligible contribut
 Devil's Spirit and Sabakun's jewel into their bag, independently of Activity Honor credit (`internal/game/action/nasrun_drops.go`, odds in `internal/game/nasrun/drops.go`):
 
 - A Spirit at 10 % on an easy unique and 20 % on a hard one; the jewel at 90 % on both (owner, 2026-11-27).
-  Tiger Girl, Uruchi, Cerberus and Captain Ivy pay 1 Honor. Isyutaru, Lord Yarkan, Demon Shaitan, the four Tomb guardians and both snakes pay 2.
+  Tiger Girl, Uruchi, Cerberus and Captain Ivy pay 10 Honor. Isyutaru, Lord Yarkan, Demon Shaitan, the four Tomb guardians and both snakes pay 20.
   Damage contributors must be alive and nearby. All levels qualify. The highest damage contributor per account qualifies.
-  The beta has no daily earning cap. These points have no weekly rank value. An announced Unique drops two guaranteed Gacha Cards on the ground and an unannounced dungeon boss one, shared across the kill.
+  The beta caps these points at 20 a day and all Activity Honor at 40 (`SRO_ACTIVITY_HONOR_CAPS`, [ACTIVITY_HONOR.md](ACTIVITY_HONOR.md));
+  the day starts at 04:00 UTC. These points have no weekly rank value. An announced Unique drops two guaranteed Gacha Cards on the ground and an unannounced dungeon boss one, shared across the kill.
 - The Spirit is the plain A grade row of the winner's sex; the colours stay a shop choice.
 - No cap and nothing saved: the roll is per kill, and a full bag keeps neither prize - the notice travels only
   for an item that landed.

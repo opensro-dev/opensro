@@ -34,6 +34,11 @@ const WORLD_STREAM_PHASES: ReadonlySet<string> = new Set( [ "loading-world", "wo
 // The title music is silent in these phases.
 const SILENT_PHASES: ReadonlySet<string> = new Set( [ "loading-title", "loading-world", "world", "failed" ] );
 
+// The phases a signed-in page can report from. A page that resumes its own
+// session skips character select, and one short of memory may end while it
+// still enters the world: waiting for the world lost that report (#4545).
+const REPORTING_PHASES: readonly string[] = [ "character-select", "connecting", "entering-world", "world" ];
+
 /*
 ================
 dockActive
@@ -77,4 +82,15 @@ titleMusic
 */
 export function titleMusic( phase: string ): boolean {
 	return !SILENT_PHASES.has( phase );
+}
+
+/*
+================
+restartReportable
+
+Whether a session phase is far enough along to file the previous page's end.
+================
+*/
+export function restartReportable( phase: string ): boolean {
+	return REPORTING_PHASES.includes( phase );
 }

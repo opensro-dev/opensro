@@ -23,7 +23,7 @@ const { createGpuAnimationResources } = await import(
 	sourceFileUrl( "src/engine/runtime/renderer/device/animation.ts" ).href
 );
 
-const { gpuTablesFull } = await import(
+const { GPU_STARTING, gpuTablesFull } = await import(
 	sourceFileUrl( "src/engine/foundation/animation/gpu-pose-layers.ts" ).href
 );
 const { createCharacterPoses } = await import(
@@ -222,4 +222,10 @@ test("a refusal is reported once, with its reason ahead of the model", () => {
 	assert.equal( reports.length, 1 );
 	assert.equal( reports[0].code, "gpu-pose-refused" );
 	assert.match( reports[0].message, /^GPU skeleton pass refused a pose \(static budget\) of assembly:x/ );
+});
+
+test("a pass that is still starting is no refusal to report", () => {
+	const poses = createCharacterPoses( new Map(), {}, {} );
+	poses.reportGpuRefusal( "assembly:dock", GPU_STARTING );
+	assert.deepEqual( poses.takeDegradations(), [] );
 });

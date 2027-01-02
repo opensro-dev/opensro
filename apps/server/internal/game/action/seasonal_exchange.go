@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"opensro.online/server/internal/game/enterworld"
 	"opensro.online/server/internal/game/item/gacha"
@@ -32,6 +33,9 @@ import (
 	"opensro.online/server/internal/game/progression"
 	"opensro.online/server/internal/game/social/chat"
 )
+
+// The banner that names the gifts of a click, where they fit one notice.
+const exchangeNamedBanner = "You received: %s"
 
 /*
 ================
@@ -138,8 +142,10 @@ Every token in the bag buys a rolled gift at once, or one gift only
 when the exchange keeps the native click (oneGift). No token answers the
 no-token line; a first gift that cannot fit the bag as it stands answers
 the bag-full line; later gifts stop at the first that does not fit and
-leave their tokens. The top banner says what moved. The click that gives
-the account its last Gacha Card of the day stops there and keeps the
+leave their tokens. The top banner says what moved, by name where it fits:
+the client prints no gain line for a gift that joins a stack (7570DD), so a
+player with both scrolls already could not see what they got. The click that
+gives the account its last Gacha Card of the day stops there and keeps the
 other tokens; the next click spends them on the other gifts. A gift table
 of nothing but cards has none, so it then takes no token.
 ================
@@ -150,6 +156,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 	}
 	answer := ""
 	committed := false
+	var given []inventory.Item
 	gifts := uint32(0)
 	tokens := uint32(0)
 	var frames []wire.Frame
@@ -176,7 +183,8 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 			answer, cardsDone = ex.talk.prompt, true
 			return false
 		}
-		answer, rows, frames, gifts, rollErr = rt.planExchangeGifts(ex, character, wanted, cards)
+		answer, rows, frames, given, rollErr = rt.planExchangeGifts(ex, character, wanted, cards)
+		gifts = uint32(len(given))
 		if rollErr != nil || gifts == 0 {
 			return false
 		}
@@ -208,7 +216,7 @@ func (rt *Runtime) exchangeTokens(ex *seasonalExchange, character *enterworld.Ch
 		if reachedLimit {
 			kept, left = left, 0 // the limit stopped it, not the bag the left line blames
 		}
-		frames = append(frames, exchangeBanner(ex.giftsBanner(gifts, left)))
+		frames = append(frames, exchangeBanner(rt.giftsBanner(ex, given, left)))
 	}
 	if cardsDone {
 		frames = append(frames, exchangeBanner(ex.cardsBanner(cardsOnly, kept, cardsNow)))
@@ -223,7 +231,7 @@ Runtime.planExchangeGifts
 Rolls up to wanted gifts and plans them as one change, run inside the
 caller's door. The first gift keeps the sibling's test against the bag as
 it stands; the change itself removes the tokens. It returns the answer
-line, the planned rows and frames, and how many gifts they hold. cards is
+line, the planned rows and frames, and the gifts they hold. cards is
 how many Gacha Cards the gifts may still give (rollExchangeGifts).
 
 The whole click is planned at once. Planning after every gift copied the
@@ -231,24 +239,24 @@ bag once per gift while the store's write lock was held: a click of 679
 Jewel Boxes stopped the live world for 1,052 ms (2026-12-30).
 ================
 */
-func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32, cards int) (string, []enterworld.InventoryRow, []wire.Frame, uint32, error) {
+func (rt *Runtime) planExchangeGifts(ex *seasonalExchange, character *enterworld.Character, wanted uint32, cards int) (string, []enterworld.InventoryRow, []wire.Frame, []inventory.Item, error) {
 	rolled, err := rt.rollExchangeGifts(ex, character, wanted, cards)
 	if err != nil {
-		return "", nil, nil, 0, err
+		return "", nil, nil, nil, err
 	}
 	if len(rolled) == 0 {
-		return ex.talk.bagFull, nil, nil, 0, nil
+		return ex.talk.bagFull, nil, nil, nil, nil
 	}
 	gifts := rt.fittingGifts(ex, character, rolled)
 	if gifts == 0 {
-		return ex.talk.bagFull, nil, nil, 0, nil
+		return ex.talk.bagFull, nil, nil, nil, nil
 	}
 	rows, frames, err := rt.planQuestInventoryItems(character, ex.spend(gifts), exchangeGrant(rolled[:gifts]))
 	if err != nil {
 		// The bag has the room (fittingGifts), so this is a fault to log and not a full bag.
-		return "", nil, nil, 0, err
+		return "", nil, nil, nil, err
 	}
-	return ex.talk.granted, rows, frames, uint32(gifts), nil
+	return ex.talk.granted, rows, frames, rolled[:gifts], nil
 }
 
 /*
@@ -508,14 +516,37 @@ func exchangeBanner(text string) wire.Frame {
 
 /*
 ================
-seasonalExchange.giftsBanner
+Runtime.giftsBanner
+
+The gifts by name, or their number when the names do not fit one notice or
+when the bag left tokens over and the line has to say so.
 ================
 */
-func (ex *seasonalExchange) giftsBanner(gifts, tokensLeft uint32) string {
+func (rt *Runtime) giftsBanner(ex *seasonalExchange, given []inventory.Item, tokensLeft uint32) string {
 	if tokensLeft >= ex.perGift {
-		return fmt.Sprintf(ex.banners.giftLeft, gifts, tokensLeft)
+		return fmt.Sprintf(ex.banners.giftLeft, len(given), tokensLeft)
 	}
-	return fmt.Sprintf(ex.banners.giftDone, gifts)
+	named := fmt.Sprintf(exchangeNamedBanner, rt.giftNames(given))
+	if len(utf16.Encode([]rune(named))) > noticeMaxUnits {
+		return fmt.Sprintf(ex.banners.giftDone, len(given))
+	}
+	return named
+}
+
+/*
+================
+Runtime.giftNames
+
+The gifts as "2 Trigger Scroll, 1 Speed Scroll", each item once.
+================
+*/
+func (rt *Runtime) giftNames(given []inventory.Item) string {
+	names := make([]string, 0, len(given))
+	for _, item := range exchangeGrant(given) {
+		name, seal := rt.announceItemName(item.Codename)
+		names = append(names, fmt.Sprintf("%d %s%s", item.Quantity, name, seal))
+	}
+	return strings.Join(names, ", ")
 }
 
 /*

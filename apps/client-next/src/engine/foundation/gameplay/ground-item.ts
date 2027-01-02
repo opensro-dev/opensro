@@ -99,8 +99,11 @@ autoPotionItemSlot read), split by TID3: 1 and 2 are the potion bands
 (autoPotionItemSlot's consumables), 10 the elixirs and lucky powder and
 11 the stones and tablets (container-transfer's ELIXIR_TYPE 0x0d6c,
 LUCKY_POWDER_TYPE 0x156c, MAGIC_STONE_TYPE 0x0dec, ATTRIBUTE_STONE_TYPE
-0x15ec and the tablet word 0x1dec). Everything else the native loop may
-take is Other; quest-special drops (group 0x400) stay Other here and are
+0x15ec and the tablet word 0x1dec). Players asked for the stones and the
+event items on their own: the stones are TID4 1, 2 and 7 (magic, attribute
+and the special ones, such as Luck and Immortal), the event items share
+the plain 3/3/9 word and are known by their RefObjID. Everything else the native
+loop may take is Other; quest-special drops (group 0x400) stay Other here and are
 still refused by the native category gate before any filter is asked.
 ================
 */
@@ -110,23 +113,35 @@ export const PICKUP_KIND_ALCHEMY = 4;
 export const PICKUP_KIND_POTIONS = 8;
 export const PICKUP_KIND_OTHER = 16;
 export const PICKUP_KIND_PET_GEAR = 32;
-export const PICKUP_KIND_ALL = 63;
+export const PICKUP_KIND_STONES = 64;
+export const PICKUP_KIND_EVENT = 128;
+export const PICKUP_KIND_ALL = 255;
+
+const TID3_ELIXIRS = 10;
+const TID3_STONES = 11;
+// Magic stones, attribute stones and the special stones of TID3 11.
+const STONE_TID4: readonly number[] = [ 1, 2, 7 ] as const;
+// The Jewel Box and the winter event's snowflake (published-identities.json).
+const EVENT_REFS: readonly number[] = [ 3862, 640028 ] as const;
 
 /*
 ================
 pickupItemKind
 
 The filter kind of one drop's type word (and RefObjID for port-only attack-pet
-gear, which shares the 3/3/9 ETC type word). Exactly one bit per drop.
+gear and the event items, which share the 3/3/9 ETC type word). Exactly one bit
+per drop.
 ================
 */
 export function pickupItemKind( typeFlags: number, refObjId = 0 ): number {
 	if ( isPetGearRef( refObjId ) ) return PICKUP_KIND_PET_GEAR;
+	if ( EVENT_REFS.includes( refObjId ) ) return PICKUP_KIND_EVENT;
 	if ( isGoldHeapType( typeFlags ) ) return PICKUP_KIND_GOLD;
 	if ( (typeFlags & 0x60) === 0x20 ) return PICKUP_KIND_EQUIPMENT;
 	if ( (typeFlags & 0x60) === 0x60 && (typeFlags & 0x1c) === 0xc ) {
 		const tid3 = (typeFlags >>> 7) & 15;
-		if ( tid3 === 10 || tid3 === 11 ) return PICKUP_KIND_ALCHEMY;
+		if ( tid3 === TID3_STONES && STONE_TID4.includes( typeFlags >>> 11 ) ) return PICKUP_KIND_STONES;
+		if ( tid3 === TID3_ELIXIRS || tid3 === TID3_STONES ) return PICKUP_KIND_ALCHEMY;
 		if ( tid3 === 1 || tid3 === 2 ) return PICKUP_KIND_POTIONS;
 	}
 	return PICKUP_KIND_OTHER;
