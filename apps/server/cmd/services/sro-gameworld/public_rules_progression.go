@@ -545,6 +545,8 @@ strIntUniquesPublicRule
 
 The STR and INT copies of the field uniques (SRO_STR_INT_UNIQUES): only for
 events, in place of some of the normal field spawns, or beside all of them.
+With pairs the page names the copies and keeps how they spawn to itself:
+players are never told whether one unique or a pair is out there.
 ================
 */
 func strIntUniquesPublicRule() publicstats.Rule {
@@ -554,8 +556,8 @@ func strIntUniquesPublicRule() publicstats.Rule {
 		Now:    "Events can spawn Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan, Demon Shaitan and many other bosses, such as Selket, Seth and Baal, in three kinds: the normal one, a STR copy and an INT copy, with the same strength and loot. " + strIntBuildRule + " In the field only the normal ones appear, on their usual timers.",
 		Why:    "Port-only: the original has no such split, so an event can give physical and magical characters a boss each."}
 	if where == monster.StrIntPairs {
-		rule.Now = "When Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan or Demon Shaitan is due, every second time on average an STR copy and an INT copy spawn instead of the normal one, far from each other and with the same strength and loot. " + strIntBuildRule + " The notices and the Unique Status window never tell which of the two it was. Events can spawn these copies and those of many other bosses, too."
-		rule.Why = "Port-only: the original has no such split, so here a physical and a magical group more often have a unique each; the single spawn returns with one setting."
+		rule.Now = "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan can also appear as an STR or an INT copy, with the same strength and loot. " + strIntBuildRule + " Events can spawn these copies and those of many other bosses, too."
+		rule.Why = "Port-only: the original has no such split, so here physical and magical characters get a unique of their own more often; the single spawn returns with one setting."
 	}
 	if where == monster.StrIntField {
 		rule.Now = "Tiger Girl, Cerberus, Captain Ivy, Uruchi, Isyutaru, Lord Yarkan and Demon Shaitan also have an STR copy and an INT copy on the species' own spawn points, so all three can be up at once on their usual timers and loot, though never two of them on the same spot. " + strIntBuildRule
