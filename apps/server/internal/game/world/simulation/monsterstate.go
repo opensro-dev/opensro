@@ -107,6 +107,9 @@ type divisionMonsterState struct {
 	// uniqueAnchors maps a shared spawn point to the gid of the live unique
 	// holding it (uniqueshare.go, port-only).
 	uniqueAnchors map[uniqueAnchor]uint32
+	// uniquePairs holds the living copies that spawned as a pair, by gid
+	// (unique_pairs.go, port-only).
+	uniquePairs map[uint32]uniquePairMember
 	// sleepCensus counts dormancy verdicts since the leg last drained
 	// them (monster_dormancy_census.go).
 	sleepCensus [dormancyRefusalCount]uint64
@@ -233,6 +236,9 @@ type MonsterState struct {
 	// indexes it by reference. Built once (announcedUniquesLocked).
 	announced   []UniqueState
 	announcedAt map[uint32]int
+	// pairCopies is each field unique's STR and INT copy, by the base's
+	// reference id (SetUniquePairs); empty is native.
+	pairCopies map[uint32][2]uint32
 	// tombChain owns the Qin-Shi tomb trigger chain (#2362); installed
 	// by bootstrap only while SRO_QINSHI_TOMB is on, nil otherwise.
 	tombChain *TombChain

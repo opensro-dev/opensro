@@ -104,9 +104,25 @@ markUniqueDeath
 
 Forgets the copy gid names. A gid the timeline never marked (a quest
 unique spawned without its announcement) leaves every other copy alone.
+The death of one of a pair (unique_pairs.go) is the death of the one unique
+the shard was told of, whichever of the two fell.
 ================
 */
 func (state *divisionMonsterState) markUniqueDeath(ref, gid uint32) {
+	if member, paired := state.uniquePairs[gid]; paired {
+		delete(state.uniquePairs, gid)
+		state.forgetUniqueCopy(member.baseRef, member.partner)
+		ref = member.baseRef
+	}
+	state.forgetUniqueCopy(ref, gid)
+}
+
+/*
+================
+forgetUniqueCopy
+================
+*/
+func (state *divisionMonsterState) forgetUniqueCopy(ref, gid uint32) {
 	if line := state.uniqueTimes[ref]; line != nil {
 		delete(line.copies, gid)
 	}

@@ -3,8 +3,8 @@
 
 public_rules_strint_test.go - where the rules page says the STR and INT uniques are
 
-The setting has two live values: copies for events only, or in the field as
-well. The page must not send players to look for a copy in the field while
+The setting has three live values: copies for events only, in place of some
+field spawns, or beside all of them. The page must not send players to look for a copy in the field while
 only events spawn one.
 
 ===========================================================================
@@ -27,18 +27,19 @@ TestStrIntUniquesRuleNamesWhereTheyAppear
 ================
 */
 func TestStrIntUniquesRuleNamesWhereTheyAppear(t *testing.T) {
-	const field = "on the species' own spawn points"
+	const field, pairs = "on the species' own spawn points", "far from each other"
 	for _, tc := range []struct {
-		value         string
-		on, inTheWild bool
+		value                 string
+		on, inTheWild, paired bool
 	}{
-		{"off", false, false},
-		{"events", true, false},
-		{"on", true, true},
+		{"off", false, false, false},
+		{"events", true, false, false},
+		{"pairs", true, false, true},
+		{"on", true, true, false},
 	} {
 		t.Setenv(monster.EnvStrIntUniques, tc.value)
 		rule := strIntUniquesPublicRule()
-		if rule.On != tc.on || strings.Contains(rule.Now, field) != tc.inTheWild {
+		if rule.On != tc.on || strings.Contains(rule.Now, field) != tc.inTheWild || strings.Contains(rule.Now, pairs) != tc.paired {
 			t.Errorf("%s=%q: on %v, text %q", monster.EnvStrIntUniques, tc.value, rule.On, rule.Now)
 		}
 	}

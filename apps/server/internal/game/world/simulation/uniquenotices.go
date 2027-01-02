@@ -94,7 +94,8 @@ RecordUniqueKiller
 
 Stores the private owner once. Only the display name reaches the notice.
 Repeated hits and visibility changes cannot announce the same death twice.
-Returns the unique's reference id on the first announcement.
+Returns the announced reference id on the first announcement: the unique's
+own, or its base's for one of a pair (unique_pairs.go).
 ================
 */
 func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, owner, display string) (uint32, bool) {
@@ -121,9 +122,10 @@ func (s *MonsterState) RecordUniqueKiller(division string, gid uint32, owner, di
 	if state.uniqueKillers == nil {
 		state.uniqueKillers = map[uint32]UniqueKillerNames{}
 	}
+	told := state.toldUniqueRef(&instance)
 	state.uniqueKillers[gid] = UniqueKillerNames{Owner: owner, Display: display}
-	state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, instance.Ref.RefObjID, display))
-	return instance.Ref.RefObjID, true
+	state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, told, display))
+	return told, true
 }
 
 /*
