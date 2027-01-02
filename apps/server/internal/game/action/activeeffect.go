@@ -189,6 +189,11 @@ commitCharacterEffectWithCheckpoint
 
 Restoring a batch commits its durable records once, after every installation.
 An individual installation must not overwrite the jobs still being restored.
+
+Every frame is about the wearer, so each names the wearer as its audience: a
+result published around the caster still reaches the wearer and the sessions
+that see them. A wearer who did not see the caster yet missed the end of the
+effect this one replaced, and kept its icon for good.
 ================
 */
 func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, character *enterworld.Character, row enterworld.SkillRow, instanceToken uint32, state statuseffect.State, canStop bool, presentation EffectPresentation, nowMs int64, checkpoint bool) ([]wire.Frame, bool) {
@@ -405,7 +410,8 @@ func (rt *Runtime) commitCharacterEffectWithCheckpoint(divisionID string, charac
 	if !apply() {
 		return nil, false
 	}
-	return append(statusFrames, wire.Frame{Opcode: wire.OpAttachedEffect, Payload: payload}), true
+	statusFrames = append(statusFrames, wire.Frame{Opcode: wire.OpAttachedEffect, Payload: payload})
+	return framesObservedBy(enterworld.ObjectIDForCharacter(character), character.Name, statusFrames), true
 }
 
 /*
