@@ -217,3 +217,74 @@ func TestPremiumTicketRestsToItsEnd(t *testing.T) {
 		t.Fatalf("the ended premium's owner is still swept: %v", left)
 	}
 }
+
+/*
+================
+TestParamJobStartedBehindTheLastRowsDoorIsSwept
+
+The same item use, right behind the door that ended the owner's last row: the
+sweep lets the owner go before the use hands it in again, never after.
+================
+*/
+func TestParamJobStartedBehindTheLastRowsDoorIsSwept(t *testing.T) {
+	s := plainParamJobSweep()
+	s.start(restLongJob, restTick)
+	s.inDoor = func() { s.start(restShortJob, 2*restTick) }
+	s.tick()
+	s.tick()
+	if s.tick(); len(s.ended) != 2 || s.ended[1] != restShortJob || len(s.c.ParamJobs) != 0 {
+		t.Fatalf("ended %v with jobs %+v left, want the new job to end as well", s.ended, s.c.ParamJobs)
+	}
+}
+
+/*
+================
+TestPetSkillWindowStartedBehindTheLastOnesDoorIsSwept
+================
+*/
+func TestPetSkillWindowStartedBehindTheLastOnesDoorIsSwept(t *testing.T) {
+	c := testCharacter()
+	rt, clock := newTestRuntime(c, testItems())
+	open := func(item uint32) {
+		c.PetSkillWindows = upsertPetSkillWindow(c.PetSkillWindows, item, "", clock.NowMs()+restTick.Milliseconds())
+		rt.TrackPetSkillWindows(testDivision, c.Name)
+	}
+	behind := func() { open(restShortJob) }
+	rt.deps.(*enterworld.Deps).UpdateCharacter = func(_ *enterworld.Character, _ string, update func() bool) bool {
+		changed := update()
+		if next := behind; next != nil {
+			behind = nil
+			next()
+		}
+		return changed
+	}
+	open(restLongJob)
+	for range 2 {
+		clock.Advance(restTick)
+		rt.advancePetSkillWindows(clock.NowMs())
+	}
+	if len(c.PetSkillWindows) != 0 {
+		t.Fatalf("windows %+v left, want the new one to end as well", c.PetSkillWindows)
+	}
+}
+
+/*
+================
+TestPKRecordStartedBehindTheReadIsSwept
+================
+*/
+func TestPKRecordStartedBehindTheReadIsSwept(t *testing.T) {
+	c := testCharacter()
+	rt, _ := newTestRuntime(c, testItems())
+	c.PK = &domain.PKRecord{}
+	rt.pkOwners.track(testDivision, c.Name)
+	rt.deps.(*enterworld.Deps).ReadCharacter = func(_ string, read func()) {
+		read()
+		c.PK.DailyCount = 1
+		rt.notePKRecord(testDivision, c)
+	}
+	rt.advancePKRecords()
+	if left := rt.pkOwners.keys(); len(left) != 1 {
+		t.Fatalf("owners %v, want the new record still swept", left)
+	}
+}
