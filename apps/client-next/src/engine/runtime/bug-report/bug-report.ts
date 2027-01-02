@@ -60,6 +60,7 @@ export {
 	diagnosticActors,
 	diagnosticCompanions,
 	diagnosticMovers,
+	diagnosticTargetEffects,
 	type DiagnosticActor,
 	type DiagnosticCompanion,
 	type DiagnosticState
@@ -662,6 +663,7 @@ export function createBugReport( options: BugReportOptions ): BugReportOwner {
 			entities: current.entities,
 			actors: current.actors(),
 			movers: current.movers(),
+			targetEffects: current.targetEffects(),
 			companions,
 			gameplay
 		};
