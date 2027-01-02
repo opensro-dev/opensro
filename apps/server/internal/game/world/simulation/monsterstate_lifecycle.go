@@ -543,9 +543,9 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	if s.counter >= domain.MaxMonsterGIDCounter {
 		return false
 	}
-	hatched := nestHatch{index: index, nest: nest, ref: ref, roll: roll, spawn: spawn, toldRef: ref.RefObjID}
+	hatched := nestHatch{index: index, nest: nest, ref: ref, roll: roll, spawn: spawn, baseRef: ref.RefObjID}
 	if paired {
-		hatched.toldRef = pair.baseRef
+		hatched.baseRef = pair.baseRef
 	}
 	gid := s.hatchNest(state, hatched, nowMs)
 	if rolled&0xf0 == 0x10 {
@@ -557,19 +557,18 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	return true
 }
 
-// toldNobody is nestHatch.toldRef of a unique the shard is not told of.
-const toldNobody uint32 = 0
-
-// nestHatch is one monster a nest is about to place. toldRef is the
-// reference a unique's notice and the tracker name: its own, except for a
-// unique pair (unique_pairs.go).
+// nestHatch is one monster a nest is about to place. baseRef is the
+// reference its appearance is told as and the tracker files it under: its
+// own, except for a unique pair, whose second copy (partner) has no
+// appearance notice of its own (unique_pairs.go).
 type nestHatch struct {
 	index   int
 	nest    monster.NestRow
 	ref     monster.MonsterRef
 	roll    monster.NativeSpawnRoll
 	spawn   monster.SpawnPoint
-	toldRef uint32
+	baseRef uint32
+	partner bool
 }
 
 /*
@@ -610,9 +609,11 @@ func (s *MonsterState) hatchNest(state *divisionMonsterState, hatch nestHatch, n
 	state.indexStructureZone(instance.Ref, nest.EventStructID, gid)
 	state.spawns++
 	armLifetimeLocked(state, instance, nowMs)
-	if instance.Announces() && hatch.toldRef != toldNobody {
-		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeAppear, hatch.toldRef, ""))
-		state.markUniqueSpawn(hatch.toldRef, gid, spawn.RegionID, nowMs)
+	if instance.Announces() {
+		if !hatch.partner {
+			state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeAppear, hatch.baseRef, ""))
+		}
+		state.markUniqueSpawn(hatch.baseRef, uniqueSpawn{refObjID: ref.RefObjID, gid: gid, regionID: spawn.RegionID, atMs: nowMs})
 	}
 	if state.movers == nil {
 		state.movers = newMoverStorage(nil)
@@ -727,7 +728,7 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 		return false
 	}
 	if !instance.Arena && instance.Announces() && !state.uniqueDeaths[gid] {
-		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, state.toldUniqueRef(&instance), "???"))
+		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, instance.Ref.RefObjID, "???"))
 	}
 	if instance.Announces() {
 		state.freePairPartnerNest(gid)

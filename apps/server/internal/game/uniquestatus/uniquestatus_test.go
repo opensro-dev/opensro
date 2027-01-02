@@ -68,9 +68,7 @@ func readRow(t *testing.T, body []byte, at int) (wire.UniqueStatusRow, int) {
 	at += nameLen
 	row.Level = body[at]
 	at++
-	if place := binary.LittleEndian.Uint16(body[at:]); place != 0 {
-		t.Fatalf("row %d says where the unique is: %d", row.RefObjID, place)
-	}
+	row.BaseRefObjID = uint32(binary.LittleEndian.Uint16(body[at:]))
 	at += 2
 	row.Alive = body[at] == 1
 	at++
@@ -284,4 +282,74 @@ func TestTickKillReadError(t *testing.T) {
 	if len(updates) != 1 {
 		t.Fatalf("the recovered read sent %d updates", len(updates))
 	}
+}
+
+/*
+================
+TestPairHasARowPerVersion
+
+A normal spawn is one row. When the next spawn is a pair, everybody gets a
+new list with the STR and the INT row in its place, each names its unique,
+a kill updates the copy that fell, and the next normal spawn brings the one
+row back. An old kill of a copy is no word on the new pair.
+================
+*/
+func TestPairHasARowPerVersion(t *testing.T) {
+	const base, str, intel = 1954, 5001000, 5001001
+	world := &feedWorld{
+		states: []simulation.UniqueState{{RefObjID: base, Codename: "MOB", Alive: true, SpawnedAtMs: 100, CopyRefs: []uint32{str, intel}}},
+		kills:  []domain.UniqueKill{{Seq: 1, AtMs: 50, RefObjID: intel, KillerName: "Old"}},
+	}
+	feed := New(world.sources())
+	rows := readSnapshot(t, feed.only(t, 0))
+	if len(rows) != 1 || rows[0].RefObjID != base || rows[0].BaseRefObjID != 0 {
+		t.Fatalf("normal rows = %+v", rows)
+	}
+
+	pair := func(strAlive, intAlive bool) []simulation.UniqueVersion {
+		return []simulation.UniqueVersion{{RefObjID: str, Alive: strAlive, SpawnedAtMs: 1500}, {RefObjID: intel, Alive: intAlive, SpawnedAtMs: 1500}}
+	}
+	world.states[0].Versions = pair(true, true)
+	rows = readSnapshot(t, feed.only(t, 2000))
+	if len(rows) != 2 || rows[0].RefObjID != str || rows[1].RefObjID != intel || rows[0].BaseRefObjID != base || rows[1].BaseRefObjID != base ||
+		!rows[0].Alive || !rows[1].Alive || rows[1].DiedAtMs != 0 {
+		t.Fatalf("pair rows = %+v", rows)
+	}
+
+	world.kills = append(world.kills, domain.UniqueKill{Seq: 2, AtMs: 2500, RefObjID: str, KillerName: "Lune"})
+	world.states[0].Versions = pair(false, true)
+	snapshots, updates := feed.Tick(3000, []string{"s1"})
+	if len(snapshots) != 0 || len(updates) != 1 {
+		t.Fatalf("the kill sent %d snapshots and %d updates", len(snapshots), len(updates))
+	}
+	if row := readUpdate(t, updates[0]); row.RefObjID != str || row.Alive || row.DiedAtMs != 2500 || row.Killer != "Lune" {
+		t.Fatalf("kill update = %+v", row)
+	}
+
+	// The next pair is the same two rows, told at once all the same.
+	world.states[0].Versions = []simulation.UniqueVersion{{RefObjID: str, Alive: true, SpawnedAtMs: 3500}, {RefObjID: intel, Alive: true, SpawnedAtMs: 3500}}
+	if rows = readSnapshot(t, feed.only(t, 4000)); len(rows) != 2 || !rows[0].Alive || !rows[1].Alive {
+		t.Fatalf("rows of the next pair = %+v", rows)
+	}
+
+	world.states[0].Versions, world.states[0].SpawnedAtMs = nil, 4500
+	if rows = readSnapshot(t, feed.only(t, 5000)); len(rows) != 1 || rows[0].RefObjID != base || !rows[0].Alive {
+		t.Fatalf("rows after a normal spawn = %+v", rows)
+	}
+}
+
+/*
+================
+only
+
+One pass that must answer the one session with a snapshot and nothing else.
+================
+*/
+func (s *Service) only(t *testing.T, nowMs int64) []byte {
+	t.Helper()
+	snapshots, updates := s.Tick(nowMs, []string{"s1"})
+	if len(snapshots) != 1 || len(updates) != 0 {
+		t.Fatalf("at %d: %d snapshots and %d updates, want one snapshot", nowMs, len(snapshots), len(updates))
+	}
+	return snapshots["s1"]
 }

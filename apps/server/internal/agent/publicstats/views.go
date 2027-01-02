@@ -245,13 +245,57 @@ func (s *Service) uniques(*http.Request) (any, error) {
 		for _, c := range state.Copies {
 			u.Copies = append(u.Copies, UniqueCopy{RegionID: c.RegionID, SpawnedAt: rfc3339(c.SpawnedAtMs)})
 		}
-		if kill, ok := last[state.RefObjID]; ok {
-			name, guild := s.killerOf(r, kill)
-			u.LastKill = &LastKill{At: rfc3339(kill.AtMs), Killer: name, Guild: guild}
+		u.LastKill = s.lastKill(r, state.LastKill, last)
+		for _, version := range state.Versions {
+			u.Versions = append(u.Versions, UniqueVersion{Build: s.uniqueBuild(version.RefObjID), Alive: version.Alive,
+				LastKill: s.lastKill(r, version.LastKill, last)})
 		}
 		out.Uniques = append(out.Uniques, u)
 	}
 	return out, nil
+}
+
+/*
+================
+lastKill
+
+The kill a unique or one of its versions picks out of the newest ones, as
+the API shows it.
+================
+*/
+func (s *Service) lastKill(r roster, pick func(map[uint32]domain.UniqueKill) (domain.UniqueKill, bool), newest map[uint32]domain.UniqueKill) *LastKill {
+	kill, ok := pick(newest)
+	if !ok {
+		return nil
+	}
+	name, guild := s.killerOf(r, kill)
+	return &LastKill{At: rfc3339(kill.AtMs), Killer: name, Guild: guild, Build: s.uniqueBuild(kill.RefObjID)}
+}
+
+/*
+================
+uniqueBase
+
+The unique a kill counts for: a copy's is its normal unique's.
+================
+*/
+func (s *Service) uniqueBase(ref uint32) uint32 {
+	if s.src.UniqueBase == nil {
+		return ref
+	}
+	return s.src.UniqueBase(ref)
+}
+
+/*
+================
+uniqueBuild
+================
+*/
+func (s *Service) uniqueBuild(ref uint32) string {
+	if s.src.UniqueBuild == nil {
+		return ""
+	}
+	return s.src.UniqueBuild(ref)
 }
 
 /*
@@ -292,8 +336,8 @@ func (s *Service) kills(req *http.Request) (any, error) {
 	out := KillsResponse{Kills: []Kill{}}
 	for _, kill := range slices.Backward(newest) {
 		name, guild := s.killerOf(r, kill)
-		out.Kills = append(out.Kills, Kill{At: rfc3339(kill.AtMs), RefObjID: kill.RefObjID,
-			Name: s.uniqueName(kill.RefObjID, names[kill.RefObjID]), Killer: name, Guild: guild})
+		out.Kills = append(out.Kills, Kill{At: rfc3339(kill.AtMs), RefObjID: s.uniqueBase(kill.RefObjID),
+			Name: s.uniqueName(kill.RefObjID, names[s.uniqueBase(kill.RefObjID)]), Killer: name, Guild: guild})
 	}
 	return out, nil
 }
@@ -365,7 +409,7 @@ func (s *Service) rankUniqueKills(period string, kills []domain.UniqueKill, limi
 			tallies[c.ID] = t
 		}
 		t.kills++
-		t.byUnique[strconv.FormatUint(uint64(kill.RefObjID), 10)]++
+		t.byUnique[strconv.FormatUint(uint64(s.uniqueBase(kill.RefObjID)), 10)]++
 	}
 	ranked := make([]*tally, 0, len(tallies))
 	for _, t := range tallies {
@@ -431,12 +475,13 @@ func (s *Service) firsts(*http.Request) (any, error) {
 	}
 	names, seen := s.uniqueCodenames(), map[uint32]bool{}
 	for _, kill := range kills {
-		if seen[kill.RefObjID] {
+		base := s.uniqueBase(kill.RefObjID)
+		if seen[base] {
 			continue
 		}
-		seen[kill.RefObjID] = true
+		seen[base] = true
 		killer, _ := s.killerOf(r, kill)
-		out.Uniques = append(out.Uniques, UniqueFirst{RefObjID: kill.RefObjID, Name: s.uniqueName(kill.RefObjID, names[kill.RefObjID]),
+		out.Uniques = append(out.Uniques, UniqueFirst{RefObjID: base, Name: s.uniqueName(base, names[base]),
 			Killer: killer, At: rfc3339(kill.AtMs)})
 	}
 	return out, nil

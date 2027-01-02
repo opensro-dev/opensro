@@ -8,6 +8,12 @@ every unique's state for the in-game Unique Status window: a snapshot
 (wire.OpUniqueStatusSnapshot) when the session is first seen, then one
 update (wire.OpUniqueStatusUpdate) per unique whose state changed.
 
+A field unique that last spawned as a pair (SRO_STR_INT_UNIQUES=pairs) has
+two rows in place of its own, its STR and its INT copy, each alive or dead
+for itself. An update can only replace one row, so a new pair, and a normal
+unique after one, goes out as a new snapshot for everybody: the client then
+sees one appearance, not two.
+
 The feed composes from the same two owners the public API's uniques
 page reads - the monster state's live timeline (UniqueStates) and the
 unique kill record (UniqueKillsAfter) - so the window and the site can
@@ -26,6 +32,7 @@ say where a unique is: the window does not show it, so no client gets it.
 package uniquestatus
 
 import (
+	"maps"
 	"strings"
 
 	"opensro.online/server/internal/domain"
@@ -75,9 +82,9 @@ type Sources struct {
 ================
 Service
 
-The feed's memory: the last kill per unique, the rows last composed,
-and the sessions already holding a snapshot. Not safe for concurrent
-use: the mission tick is its only caller.
+The feed's memory: the last kill per reference, the rows last composed and
+the pairs among them (pairSpawns), and the sessions already holding a
+snapshot. Not safe for concurrent use: the mission tick is its only caller.
 ================
 */
 type Service struct {
@@ -87,6 +94,7 @@ type Service struct {
 	lastSeq    int64
 	lastKill   map[uint32]domain.UniqueKill
 	rows       map[uint32]wire.UniqueStatusRow
+	pairs      map[uint32]int64
 	seen       map[string]bool
 }
 
@@ -134,32 +142,72 @@ func (s *Service) catchUpKills() error {
 ================
 compose
 
-One row per unique the division's nests can spawn, in reference order:
-the live state joined with the last recorded kill.
+One row per unique the division's nests can spawn, in reference order, or
+two for one that last spawned as a pair: the live state joined with the last
+recorded kill.
 ================
 */
-func (s *Service) compose() []wire.UniqueStatusRow {
-	states := s.src.States()
+func (s *Service) compose(states []simulation.UniqueState) []wire.UniqueStatusRow {
 	out := make([]wire.UniqueStatusRow, 0, len(states))
 	for _, state := range states {
-		name := ""
-		if s.src.UniqueName != nil {
-			name = s.src.UniqueName(state.RefObjID)
+		for _, version := range state.Versions {
+			row := wire.UniqueStatusRow{RefObjID: version.RefObjID, BaseRefObjID: state.RefObjID,
+				Name: s.name(version.RefObjID, state.Codename), Level: state.Level, Alive: version.Alive}
+			out = append(out, withKill(row, version.LastKill, s.lastKill))
 		}
-		if name == "" {
-			name = state.Codename
+		if len(state.Versions) == 0 {
+			row := wire.UniqueStatusRow{RefObjID: state.RefObjID, Name: s.name(state.RefObjID, state.Codename),
+				Level: state.Level, Alive: state.Alive}
+			out = append(out, withKill(row, state.LastKill, s.lastKill))
 		}
-		row := wire.UniqueStatusRow{
-			RefObjID: state.RefObjID,
-			Name:     name,
-			Level:    state.Level,
-			Alive:    state.Alive,
+	}
+	return out
+}
+
+/*
+================
+name
+
+A reference's display name, or the codename without one.
+================
+*/
+func (s *Service) name(refObjID uint32, codename string) string {
+	if s.src.UniqueName != nil {
+		if name := s.src.UniqueName(refObjID); name != "" {
+			return name
 		}
-		if kill, ok := s.lastKill[state.RefObjID]; ok {
-			row.DiedAtMs = kill.AtMs
-			row.Killer = kill.KillerName
+	}
+	return codename
+}
+
+/*
+================
+withKill
+
+The row with the kill its unique or version picks out of the newest ones.
+================
+*/
+func withKill(row wire.UniqueStatusRow, pick func(map[uint32]domain.UniqueKill) (domain.UniqueKill, bool), newest map[uint32]domain.UniqueKill) wire.UniqueStatusRow {
+	if kill, ok := pick(newest); ok {
+		row.DiedAtMs = kill.AtMs
+		row.Killer = kill.KillerName
+	}
+	return row
+}
+
+/*
+================
+pairSpawns
+
+When each unique that last spawned as a pair did so, by its reference.
+================
+*/
+func pairSpawns(states []simulation.UniqueState) map[uint32]int64 {
+	out := map[uint32]int64{}
+	for _, state := range states {
+		if len(state.Versions) > 0 {
+			out[state.RefObjID] = state.Versions[0].SpawnedAtMs
 		}
-		out = append(out, row)
 	}
 	return out
 }
@@ -170,7 +218,8 @@ Tick
 
 One paced pass. It returns a snapshot payload for each session seen
 for the first time and one update payload per unique whose row changed
-since the last pass; both are nil between polls. The first pass only
+since the last pass, or a snapshot for every session when a pair spawned
+or made way for a normal unique; both are nil between polls. The first pass only
 learns the world as it is, so nobody is told of changes that predate
 the feed. Sessions that vanish are forgotten: a session that returns
 is new again and owed a snapshot.
@@ -185,33 +234,64 @@ func (s *Service) Tick(nowMs int64, sessionIDs []string) (map[string][]byte, [][
 	// still compose and snapshots still go out, but the diff waits for a
 	// clean read rather than absorbing a change it may have missed.
 	killsErr := s.catchUpKills()
-	rows := s.compose()
+	states := s.src.States()
+	rows, pairs := s.compose(states), pairSpawns(states)
 	var updates [][]byte
 	if killsErr == nil {
-		if s.started {
-			for _, row := range rows {
-				if prev, ok := s.rows[row.RefObjID]; !ok || prev != row {
-					updates = append(updates, wire.EncodeUniqueStatusUpdate(row, nowMs))
-				}
-			}
+		if s.started && !maps.Equal(pairs, s.pairs) {
+			clear(s.seen)
+		} else if s.started {
+			updates = s.changed(rows, nowMs)
 		}
 		s.started = true
+		s.pairs = pairs
 		s.rows = make(map[uint32]wire.UniqueStatusRow, len(rows))
 		for _, row := range rows {
 			s.rows[row.RefObjID] = row
 		}
 	}
-	present := make(map[string]bool, len(sessionIDs))
-	var snapshots map[string][]byte
-	for _, id := range sessionIDs {
-		present[id] = true
-		if !s.seen[id] {
-			if snapshots == nil {
-				snapshots = map[string][]byte{}
-			}
-			snapshots[id] = wire.EncodeUniqueStatusSnapshot(rows, nowMs)
+	return s.owedSnapshots(rows, nowMs, sessionIDs), updates
+}
+
+/*
+================
+changed
+
+One update payload per row that differs from the last composition.
+================
+*/
+func (s *Service) changed(rows []wire.UniqueStatusRow, nowMs int64) [][]byte {
+	var updates [][]byte
+	for _, row := range rows {
+		if s.rows[row.RefObjID] != row {
+			updates = append(updates, wire.EncodeUniqueStatusUpdate(row, nowMs))
 		}
 	}
+	return updates
+}
+
+/*
+================
+owedSnapshots
+
+The snapshot for each session without one, and the sessions remembered.
+================
+*/
+func (s *Service) owedSnapshots(rows []wire.UniqueStatusRow, nowMs int64, sessionIDs []string) map[string][]byte {
+	present := make(map[string]bool, len(sessionIDs))
+	var snapshots map[string][]byte
+	var payload []byte
+	for _, id := range sessionIDs {
+		present[id] = true
+		if s.seen[id] {
+			continue
+		}
+		if snapshots == nil {
+			snapshots = map[string][]byte{}
+			payload = wire.EncodeUniqueStatusSnapshot(rows, nowMs)
+		}
+		snapshots[id] = payload
+	}
 	s.seen = present
-	return snapshots, updates
+	return snapshots
 }

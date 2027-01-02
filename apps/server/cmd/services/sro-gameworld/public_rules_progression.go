@@ -545,8 +545,8 @@ strIntUniquesPublicRule
 
 The STR and INT copies of the field uniques (SRO_STR_INT_UNIQUES): only for
 events, in place of some of the normal field spawns, or beside all of them.
-With pairs the page names the copies and keeps how they spawn to itself:
-players are never told whether one unique or a pair is out there.
+With pairs the page names the copies and keeps how they spawn to itself; the
+Unique Status window and the site's tracker show which copies live.
 ================
 */
 func strIntUniquesPublicRule() publicstats.Rule {

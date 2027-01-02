@@ -53,6 +53,7 @@ const ISYUTARU = 2002;
 
 const ALIVE_A = {
 	refObjId: TIGER_GIRL,
+	baseRefObjId: 0,
 	name: "Tiger Girl",
 	level: 20,
 	alive: true,
@@ -60,13 +61,13 @@ const ALIVE_A = {
 	killer: ""
 };
 const DEAD_A = { ...ALIVE_A, alive: false, diedAtMs: 1_700_000_000_000, killer: "Ann" };
-const ALIVE_B = { refObjId: URUCHI, name: "Uruchi", level: 24, alive: true, diedAtMs: 0, killer: "" };
+const ALIVE_B = { refObjId: URUCHI, baseRefObjId: 0, name: "Uruchi", level: 24, alive: true, diedAtMs: 0, killer: "" };
 const DEAD_B = { ...ALIVE_B, alive: false, diedAtMs: 1_700_000_100_000, killer: "" };
 const DEAD_C = {
+	...DEAD_A,
 	refObjId: ISYUTARU,
 	name: "Isyutaru",
 	level: 45,
-	alive: false,
 	diedAtMs: 1_700_000_200_000,
 	killer: "Bo"
 };
@@ -76,7 +77,7 @@ const DEAD_C = {
 rowBytes
 
 One row in the server's wire layout (wire uniquestatus.go): u32 ref,
-u8 name length + name, u8 level, two unused bytes, u8 alive, u64 diedAtMs,
+u8 name length + name, u8 level, u16 base ref, u8 alive, u64 diedAtMs,
 u8 killer length + killer.
 ================
 */
@@ -90,8 +91,7 @@ function rowBytes( row ) {
 	name.copy( body, at );
 	at += name.length;
 	body[at++] = row.level;
-	// A server from before the row lost its region still fills them.
-	body.writeUInt16LE( 25000, at );
+	body.writeUInt16LE( row.baseRefObjId, at );
 	at += 2;
 	body[at++] = row.alive ? 1 : 0;
 	body.writeBigUInt64LE( BigInt( row.diedAtMs ), at );
@@ -153,8 +153,9 @@ test("the worker decodes a snapshot whole and applies updates", () => {
 		owner.current()?.rows.map( ( row ) => row.refObjId ),
 		[ TIGER_GIRL, URUCHI, ISYUTARU ]
 	);
-	assert.equal( owner.receive( snapshotFrame( 1_700_000_600_000, [ ALIVE_B ] ) ), true );
-	assert.deepEqual( owner.current()?.rows, [ ALIVE_B ] );
+	const copy = { ...ALIVE_B, baseRefObjId: TIGER_GIRL };
+	assert.equal( owner.receive( snapshotFrame( 1_700_000_600_000, [ copy ] ) ), true );
+	assert.deepEqual( owner.current()?.rows, [ copy ] );
 
 	// Clearing drops the feed but never restarts the revision.
 	owner.clear();
@@ -692,8 +693,8 @@ test("the view shapes the four tabs and both row states", () => {
 	assert.deepEqual(
 		marked.ops.flatMap( ( op ) => (op.kind === "button" ? [ op ] : []) ).map( ( op ) => [ op.id, op.selected ] ),
 		[
-			[ "unique-status-mark:1954", false ],
-			[ "unique-status-mark:2002", true ],
+			[ "unique-status-mark:1954:1954", false ],
+			[ "unique-status-mark:2002:2002", true ],
 			[ "unique-status-spawns", true ],
 			[ "unique-status-deaths", true ],
 			[ "unique-status-sound", false ],
@@ -806,7 +807,7 @@ test("the production UI draws the window, edits and saves the notify list", t =>
 	assert.ok( !f.hasText( "Tiger Girl" ) );
 	assert.ok( f.hasText( "Isyutaru" ) );
 	f.ui.event( { kind: "activate", id: "unique-status-tab:all" } );
-	f.ui.event( { kind: "activate", id: "unique-status-mark:2002" } );
+	f.ui.event( { kind: "activate", id: "unique-status-mark:2002:2002" } );
 	settle( 2 );
 	assert.deepEqual( saved, [] );
 	f.ui.event( { kind: "activate", id: "unique-status-save" } );

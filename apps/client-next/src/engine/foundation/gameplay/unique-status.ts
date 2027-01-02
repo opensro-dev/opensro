@@ -124,6 +124,20 @@ export function uniqueNotifySavedBook(
 	return book;
 }
 
+// How the server marks a copy's name: "Tiger Girl (STR)".
+const BUILD_SUFFIXES = [ " (STR)", " (INT)" ] as const;
+
+/*
+================
+uniqueStatusSpecies
+
+The reference a player marks: one mark covers a unique and both its copies.
+================
+*/
+export function uniqueStatusSpecies( row: UniqueStatusRow ): number {
+	return row.baseRefObjId || row.refObjId;
+}
+
 /*
 ================
 uniqueStatusState
@@ -145,8 +159,9 @@ The rows one tab shows: the marked ones on the Notify tab, the living
 or the dead on theirs. Dead means a recorded death: the feed lists every
 unique the nests can spawn, and one not alive with no kill on record has
 not appeared since the shard started (uniqueStatusState), so the Dead tab
-leaves it out (owner, #5856). Alive first (a hunter's question), then the
-highest level, then the name.
+leaves it out (#5856). Alive first (a hunter's question), then the highest
+level, then the name. A pair's two rows stay together, among the living
+while either of them lives.
 ================
 */
 export function uniqueStatusRows(
@@ -158,11 +173,11 @@ export function uniqueStatusRows(
 		tab === "all" ||
 		(tab === "alive" && row.alive) ||
 		(tab === "dead" && uniqueStatusState( row ) === "dead") ||
-		(tab === "notify" && marked.includes( row.refObjId ))
+		(tab === "notify" && marked.includes( uniqueStatusSpecies( row ) ))
 	);
-	return [ ...shown ].sort( ( a, b ) =>
-		Number( b.alive ) - Number( a.alive ) || b.level - a.level || a.name.localeCompare( b.name )
-	);
+	const living = new Set( shown.filter( row => row.alive ).map( uniqueStatusSpecies ) );
+	const up = ( row: UniqueStatusRow ) => Number( living.has( uniqueStatusSpecies( row ) ) );
+	return [ ...shown ].sort( ( a, b ) => up( b ) - up( a ) || b.level - a.level || a.name.localeCompare( b.name ) );
 }
 
 /*
@@ -223,9 +238,11 @@ export interface UniqueStatusFlip {
 ================
 uniqueStatusFlips
 
-The rows that spawned (dead to alive) or died (alive to dead) between
-the previous feed and this one. A row first learned already alive is
-not a spawn: it may have been up for hours.
+The uniques that spawned and the rows that died between the previous feed
+and this one. A unique first learned already alive is not a spawn: it may
+have been up for hours. A pair is one appearance under the unique's own
+name, as the game's notice says it, and each copy's death is its own. A row
+that is gone is no death: the next spawn took its place.
 ================
 */
 export function uniqueStatusFlips(
@@ -233,14 +250,28 @@ export function uniqueStatusFlips(
 	next: readonly UniqueStatusRow[]
 ): readonly UniqueStatusFlip[] {
 	const before = new Map( previous.map( ( row ) => [ row.refObjId, row.alive ] ) );
+	const known = new Set( previous.map( uniqueStatusSpecies ) );
+	const spawned = new Set<number>();
 	const flips: UniqueStatusFlip[] = [];
 	for ( const row of next ) {
-		const was = before.get( row.refObjId );
-		if ( was !== undefined && was !== row.alive ) {
-			flips.push( { row, spawned: row.alive } );
-		}
+		const species = uniqueStatusSpecies( row ), was = before.get( row.refObjId ) ?? false;
+		if ( was === row.alive || !known.has( species ) || spawned.has( species ) ) continue;
+		if ( row.alive ) spawned.add( species );
+		flips.push( { row: row.alive ? asSpecies( row ) : row, spawned: row.alive } );
 	}
 	return flips;
+}
+
+/*
+================
+asSpecies
+
+A copy's row under the name its appearance is told by.
+================
+*/
+function asSpecies( row: UniqueStatusRow ): UniqueStatusRow {
+	const suffix = BUILD_SUFFIXES.find( end => row.name.endsWith( end ) );
+	return row.baseRefObjId && suffix ? { ...row, name: row.name.slice( 0, -suffix.length ) } : row;
 }
 
 /*

@@ -693,3 +693,53 @@ func TestMaskedUniqueKillCannotBeRelinked(t *testing.T) {
 		t.Fatalf("masked kill lost credit: %+v", board.Rows)
 	}
 }
+
+/*
+================
+TestUniqueVersionsAndTheirKills
+
+A pair's row says which copy lives and who ended the other. A copy's kill
+is named in the feed and counts for its unique in the hunters' board and the
+firsts.
+================
+*/
+func TestUniqueVersionsAndTheirKills(t *testing.T) {
+	const tigerSTR, tigerINT = 5001000, 5001001
+	f := newFixture()
+	f.kills = []domain.UniqueKill{
+		{Seq: 1, AtMs: 1000, RefObjID: tigerSTR, KillerCharID: 1, KillerName: "Kekw"},
+		{Seq: 2, AtMs: 2000, RefObjID: tigerRef, KillerCharID: 1, KillerName: "Kekw"},
+	}
+	s := f.service()
+	s.src.Uniques = func() []simulation.UniqueState {
+		return []simulation.UniqueState{{RefObjID: tigerRef, Alive: true, SpawnedAtMs: 500, CopyRefs: []uint32{tigerSTR, tigerINT},
+			Versions: []simulation.UniqueVersion{{RefObjID: tigerSTR, SpawnedAtMs: 500}, {RefObjID: tigerINT, Alive: true, SpawnedAtMs: 500}}}}
+	}
+	s.src.UniqueBase = func(uint32) uint32 { return tigerRef }
+	s.src.UniqueBuild = func(ref uint32) string { return map[uint32]string{tigerSTR: "STR", tigerINT: "INT"}[ref] }
+	s.src.UniqueName = func(ref uint32) string {
+		return map[uint32]string{tigerRef: "Tiger Girl", tigerSTR: "Tiger Girl (STR)"}[ref]
+	}
+	var uniques UniquesResponse
+	get(t, s, "/public/v1/uniques", &uniques)
+	versions := uniques.Uniques[0].Versions
+	if len(versions) != 2 || versions[0].Build != "STR" || versions[0].Alive || versions[0].LastKill == nil || versions[0].LastKill.Killer != "Kekw" ||
+		versions[1].Build != "INT" || !versions[1].Alive || versions[1].LastKill != nil {
+		t.Fatalf("versions %+v", versions)
+	}
+	var kills KillsResponse
+	get(t, s, "/public/v1/uniques/kills?limit=10", &kills)
+	if got := kills.Kills[1]; got.RefObjID != tigerRef || got.Name != "Tiger Girl (STR)" {
+		t.Fatalf("the copy's kill reads %+v", got)
+	}
+	var board LeaderboardResponse
+	get(t, s, "/public/v1/leaderboards/uniques", &board)
+	if len(board.Rows) != 1 || board.Rows[0].ByUnique["1954"] != 2 {
+		t.Fatalf("board %+v", board.Rows)
+	}
+	var firsts FirstsResponse
+	get(t, s, "/public/v1/firsts", &firsts)
+	if len(firsts.Uniques) != 1 || firsts.Uniques[0].RefObjID != tigerRef || firsts.Uniques[0].Name != "Tiger Girl" {
+		t.Fatalf("firsts %+v", firsts.Uniques)
+	}
+}
