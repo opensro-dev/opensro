@@ -39,6 +39,7 @@ import (
 	worldgeom "opensro.online/server/internal/game/world"
 	"opensro.online/server/internal/game/world/guidearea"
 	"opensro.online/server/internal/game/world/monster"
+	"opensro.online/server/internal/game/world/movement"
 	"opensro.online/server/internal/game/world/optionalteleport"
 	"opensro.online/server/internal/game/world/simulation"
 	"opensro.online/server/internal/game/world/townarea"
@@ -55,7 +56,9 @@ type enragedWorld struct {
 	zones    map[uint16]string
 	towns    *townarea.Areas
 	fields   map[string]*townarea.Field
-	mu       sync.Mutex
+	// reachable says whether players can walk to a point (nil: not asked).
+	reachable func(simulation.Spawn) bool
+	mu        sync.Mutex
 	// grounds keeps each field set's hunting grounds (groundsKey).
 	grounds map[string][]simulation.EnragedGround
 	// placed maps division and key to the gid; zero records a refused
@@ -87,11 +90,14 @@ A missing town table only narrows the forbidden ground to the safe-zone
 regions, and says so.
 ================
 */
-func newEnragedWorld(monsters *simulation.MonsterState, items *action.Runtime, textdataDir string) *enragedWorld {
+func newEnragedWorld(monsters *simulation.MonsterState, items *action.Runtime, water *movement.WaterValidator, textdataDir string) *enragedWorld {
 	if monsters == nil || items == nil {
 		return nil
 	}
 	world := &enragedWorld{monsters: monsters, items: items, placed: map[enragedKey]uint32{}}
+	if water != nil {
+		world.reachable = water.OpenGround
+	}
 	items.EnragedUniqueKilled = world.killed
 	items.EnragedUniqueRanked = world.ranked
 	if textdataDir == "" {
@@ -153,7 +159,7 @@ enragedWorld.Search
 */
 func (w *enragedWorld) Search(division string, request enragedhunt.SearchRequest) (enragedhunt.Placement, bool) {
 	search := simulation.EnragedSearch{Division: division, LeashUnits: request.LeashUnits,
-		Attempts: request.Attempts, Forbidden: w.forbidden, SpawnPoints: request.SpawnPoints}
+		Attempts: request.Attempts, Forbidden: w.forbidden, Reachable: w.reachable, SpawnPoints: request.SpawnPoints}
 	if len(request.Fields) > 0 {
 		// A field set without a ground draws nothing, never every nest.
 		if search.Grounds = w.groundsOf(request.Fields); len(search.Grounds) == 0 {
