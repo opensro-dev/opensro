@@ -54,18 +54,18 @@ func (rt *Runtime) HandleGiveUp(character *enterworld.Character, payload []byte)
 		}
 		at := activeQuestIndex(character, refID)
 		if at < 0 {
-			refusal = fmt.Errorf("quest give-up: %s (id %d) is not active", def.Codename, refID)
+			refusal = refused("quest give-up: %s (id %d) is not active", def.Codename, refID)
 			return false
 		}
 		// An open NPC conversation holds the quest window's owner: the
 		// quest stays until the conversation ends (the talk closes, the
 		// target is released, or another object is selected).
 		if rt.inNpcConversation(character) {
-			refusal = fmt.Errorf("quest give-up: %s (id %d) cannot be given up while an NPC conversation is open", def.Codename, refID)
+			refusal = refused("quest give-up: %s (id %d) cannot be given up while an NPC conversation is open", def.Codename, refID)
 			return false
 		}
 		if len(def.Stages) > 0 && character.ActiveQuests[at].Stage > 0 {
-			refusal = fmt.Errorf("quest tutorial already advanced; abandonment would reset paid stages")
+			refusal = refused("quest tutorial already advanced; abandonment would reset paid stages")
 			return false
 		}
 		frames, err := rt.abandonActiveLocked(character, def, at)

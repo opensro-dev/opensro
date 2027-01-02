@@ -684,7 +684,8 @@ const slowHandshakeLogThreshold = time.Second
 // handshake (fresh or resume) runs long: waiting for the HELLO frame,
 // admission-ticket verification, or session allocation plus attach. The
 // attach phase includes the zombie path's old-connection close, the one
-// phase that used to wait out a parked write's whole deadline.
+// phase that used to wait out a parked write's whole deadline. A wait for the
+// HELLO is the player's own line or browser, so only the time after it warns.
 /*
 ================
 logSlowHandshake
@@ -695,6 +696,10 @@ func (h *Hub) logSlowHandshake(conn Conn, resumed bool, startedAt, helloAt, veri
 	if total < slowHandshakeLogThreshold {
 		return
 	}
+	level := log.InfoLevel
+	if time.Since(helloAt) >= slowHandshakeLogThreshold {
+		level = log.WarnLevel
+	}
 	log.WithFields(log.Fields{
 		"kind":      conn.Kind(),
 		"remote":    conn.RemoteAddr(),
@@ -703,7 +708,7 @@ func (h *Hub) logSlowHandshake(conn Conn, resumed bool, startedAt, helloAt, veri
 		"hello_ms":  helloAt.Sub(startedAt).Milliseconds(),
 		"verify_ms": verifiedAt.Sub(helloAt).Milliseconds(),
 		"attach_ms": time.Since(verifiedAt).Milliseconds(),
-	}).Warn("transport: slow HELLO handshake (phase durations in ms)")
+	}).Log(level, "transport: slow HELLO handshake (phase durations in ms)")
 }
 
 // lookupByToken resolves a presented resume token by EXACT map lookup —

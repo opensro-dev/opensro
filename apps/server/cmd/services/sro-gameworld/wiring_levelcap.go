@@ -103,12 +103,13 @@ func unreachableContentWarnings(limit int64, defs []*quest.Definition, arabiaEna
 ================
 warnUnreachableContent
 
-unreachableContentWarnings, logged once each at boot.
+unreachableContentWarnings, logged once each at boot. The shard's own
+settings chose the cap and the content, so the lines are information.
 ================
 */
 func warnUnreachableContent(limit int64, defs []*quest.Definition, arabiaEnabled bool) {
 	for _, line := range unreachableContentWarnings(limit, defs, arabiaEnabled) {
-		log.Warn(line)
+		log.Info(line)
 	}
 }
 

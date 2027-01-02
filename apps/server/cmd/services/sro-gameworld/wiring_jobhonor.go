@@ -85,12 +85,7 @@ account joins (the public board joins its own roster the same way).
 ================
 */
 func honorCharacter(game *gameplayPlane, characterID int64) *enterworld.Character {
-	for _, c := range game.deps.CharactersForDivision(game.divisionID) {
-		if c != nil && c.ID == characterID {
-			return c
-		}
-	}
-	return nil
+	return game.deps.CharacterByID(game.divisionID, characterID)
 }
 
 /*

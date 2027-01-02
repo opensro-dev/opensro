@@ -51,7 +51,7 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
-			a.parkUnservedLocked(row.FortressID)
+			a.parkUnservedLocked(row.FortressID, row.GuildID != 0 || row.TaxGold != 0)
 			continue
 		}
 		record.GuildID, record.TempGuildID = row.GuildID, row.TempGuildID
@@ -84,7 +84,7 @@ func (a *Authority) Restore(divisionID string, store domain.FortressStore) error
 		}
 		record, ok := state.records[row.FortressID]
 		if !ok {
-			a.parkUnservedLocked(row.FortressID)
+			a.parkUnservedLocked(row.FortressID, true)
 			continue
 		}
 		if record.Applicants == nil {

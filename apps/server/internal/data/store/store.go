@@ -242,6 +242,8 @@ type Store struct {
 	// commits their phases (lock_timing.go).
 	mu      timedRWMutex
 	commits commitTiming
+	// newestKills is each division's newest unique kill (unique_kills.go).
+	newestKills killMarks
 	// checkpoints is the WAL's background checkpointer
 	// (wal_checkpoint.go): started by adoptDB, stopped by Close, nil
 	// whenever no database was adopted.

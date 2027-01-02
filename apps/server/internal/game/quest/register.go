@@ -49,7 +49,11 @@ func questHubHandler(hub *transport.Hub, rt *Runtime, label string, op func(*ent
 		}
 		result, err := op(character, payload)
 		if err != nil {
-			log.Warnf("quest: %s refused for %s: %v", label, character.Name, err)
+			level := log.WarnLevel
+			if byRule(err) {
+				level = log.InfoLevel
+			}
+			log.StandardLogger().Logf(level, "quest: %s refused for %s: %v", label, character.Name, err)
 			// CPSMission_OnQuestAcceptResponse0xB29A and
 			// CPSMission_OnQuestAbortResponse0xB1EB consume [result=2,
 			// error:u8]. Zero is our unspecified refusal policy, NOT a

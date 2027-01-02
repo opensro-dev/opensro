@@ -18,13 +18,18 @@ keeps them and ranks them.
     the tiers written as one snapshot: King is the job's #1, Gold the top
     tenth, Silver the top three tenths.
 
-Locking follows platform/sealboard: Award runs inside a trade settlement,
-inside an authority store door, so it touches only memory. The account
-day totals it caps against are loaded once at Open for the current day; a
-new day starts empty, so no award ever reads the database. Flush swaps the
-pending map out under the short lock and writes it with the lock released,
-merging the batch back if the write fails. flushMu single-flights the
-flushes and every read, so a read never misses points a flush holds.
+Memory holds the whole ledger, the database only keeps it. This service is
+the file's one writer, so Open loads the retained days and the newest
+snapshot and every read after that is answered from memory. Award runs
+inside a trade settlement, inside an authority store door, and the ranking
+feed reads for every player online from inside the game tick: on the live
+server (2027-01-02) those reads were two queries a player every ten
+seconds, and each could first write the pending points to the disk.
+
+mu guards the memory and is never held across IO. Flush swaps the pending
+map out under it and writes with the lock released, merging the batch back
+if the write fails. flushMu single-flights the writers, which all run on
+the service's own goroutine (Run) or at shutdown.
 
 ===========================================================================
 */
@@ -33,9 +38,12 @@ package jobhonor
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -81,6 +89,21 @@ const (
 	flushInterval = time.Minute
 	// lastPeriodKey keys the newest snapshot's period in the meta table.
 	lastPeriodKey = "last_period"
+
+	// The statements after Open's schema.
+	selectPoints = `SELECT day_s, character_id, job, account_id, points FROM job_honor_points`
+	selectMeta   = `SELECT value FROM job_honor_meta WHERE key = ?`
+	selectTiers  = `SELECT character_id, job, points, rank, tier FROM job_honor_tiers
+WHERE period_s = ? ORDER BY job, rank`
+	upsertPoints = `INSERT INTO job_honor_points (day_s, character_id, job, account_id, points)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (day_s, character_id, job) DO UPDATE SET points = points + excluded.points`
+	insertTier = `INSERT OR REPLACE INTO job_honor_tiers (period_s, character_id, job, points, rank, tier)
+VALUES (?, ?, ?, ?, ?, ?)`
+	upsertMeta  = `INSERT OR REPLACE INTO job_honor_meta (key, value) VALUES (?, ?)`
+	prunePoints = `DELETE FROM job_honor_points WHERE day_s < ?`
+	pruneTiers  = `DELETE FROM job_honor_tiers WHERE period_s < ?`
+
 	// The tier cuts, as fractions of the ranked characters, rounded up.
 	goldShare   = 0.10
 	silverShare = 0.30
@@ -120,7 +143,7 @@ type Standing struct {
 	Held        int
 }
 
-// pointKey is the pending rollup's key.
+// pointKey is the pending rollup's key, a row of job_honor_points.
 type pointKey struct {
 	day       int64
 	character int64
@@ -128,12 +151,25 @@ type pointKey struct {
 	account   string
 }
 
+// dayJob is one of a character's point totals: the honor day's opening in
+// unix seconds and the job.
+type dayJob struct {
+	day int64
+	job int
+}
+
+// holder is one character in one job, as a tier is held.
+type holder struct {
+	character int64
+	job       int
+}
+
 /*
 ================
 Service
 
 The ledger and its store. mu guards the in-memory state and is never held
-across IO; flushMu single-flights the flush and the reads.
+across IO; flushMu single-flights the writers.
 ================
 */
 type Service struct {
@@ -142,6 +178,14 @@ type Service struct {
 	flushMu sync.Mutex
 	mu      sync.Mutex
 	pending map[pointKey]int64
+	// points is every retained total by character, the pending ones
+	// included.
+	points map[int64]map[dayJob]int64
+	// The newest snapshot: its rows by job and rank, its boundary (zero
+	// before the first one) and each holder's tier.
+	snapshot []Standing
+	period   time.Time
+	tiers    map[holder]int
 	// day and used are the current honor day's account totals, flushed
 	// and pending together.
 	day    int64
@@ -225,28 +269,116 @@ CREATE TABLE IF NOT EXISTS job_honor_meta (
 		_ = db.Close()
 		return nil, fmt.Errorf("jobhonor: %w", err)
 	}
-	service := &Service{db: db, now: now, pending: map[pointKey]int64{}, used: map[string]int{}}
+	service := &Service{db: db, now: now, pending: map[pointKey]int64{}, used: map[string]int{},
+		points: map[int64]map[dayJob]int64{}, tiers: map[holder]int{}}
 	service.day = DayStart(now()).Unix()
-	rows, err := db.Query(`SELECT account_id, SUM(points) FROM job_honor_points WHERE day_s = ? GROUP BY account_id`, service.day)
-	if err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("jobhonor: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var account string
-		var points int
-		if err := rows.Scan(&account, &points); err != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("jobhonor: %w", err)
-		}
-		service.used[account] = points
-	}
-	if err := rows.Err(); err != nil {
+	if err := errors.Join(service.loadPoints(), service.loadSnapshot()); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("jobhonor: %w", err)
 	}
 	return service, nil
+}
+
+/*
+================
+Service::loadPoints
+
+Open's read of the kept points, and of the current day's account totals.
+================
+*/
+func (s *Service) loadPoints() error {
+	rows, err := s.db.Query(selectPoints)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key pointKey
+		var points int64
+		if err := rows.Scan(&key.day, &key.character, &key.job, &key.account, &points); err != nil {
+			return err
+		}
+		s.addPoints(key, points)
+		if key.day == s.day {
+			s.used[key.account] += int(points)
+		}
+	}
+	return rows.Err()
+}
+
+/*
+================
+Service::loadSnapshot
+
+Open's read of the newest snapshot; none has run on a new ledger.
+================
+*/
+func (s *Service) loadSnapshot() error {
+	var value string
+	err := s.db.QueryRow(selectMeta, lastPeriodKey).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	period, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.Query(selectTiers, period)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var out []Standing
+	for rows.Next() {
+		var row Standing
+		if err := rows.Scan(&row.CharacterID, &row.Job, &row.Points, &row.Rank, &row.Tier); err != nil {
+			return err
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	s.publishSnapshot(out, time.Unix(period, 0).UTC())
+	return nil
+}
+
+/*
+================
+Service::publishSnapshot
+
+Makes standings the newest snapshot. A snapshot's tier is the one held.
+Called under mu, or by Open before anyone else has the service.
+================
+*/
+func (s *Service) publishSnapshot(standings []Standing, period time.Time) {
+	s.snapshot, s.period = standings, period
+	s.tiers = make(map[holder]int, len(standings))
+	for i := range standings {
+		row := &standings[i]
+		row.Held = row.Tier
+		s.tiers[holder{row.CharacterID, row.Job}] = row.Tier
+	}
+}
+
+/*
+================
+Service::addPoints
+
+Adds to a character's total for one day and job. Called like
+publishSnapshot.
+================
+*/
+func (s *Service) addPoints(key pointKey, points int64) {
+	days := s.points[key.character]
+	if days == nil {
+		days = map[dayJob]int64{}
+		s.points[key.character] = days
+	}
+	days[dayJob{key.day, key.job}] += points
 }
 
 /*
@@ -280,7 +412,9 @@ func (s *Service) Award(a Award) int {
 		return 0
 	}
 	s.used[a.Account] += kept
-	s.pending[pointKey{day: day, character: a.CharacterID, job: a.Job, account: a.Account}] += int64(kept)
+	key := pointKey{day: day, character: a.CharacterID, job: a.Job, account: a.Account}
+	s.pending[key] += int64(kept)
+	s.addPoints(key, int64(kept))
 	return kept
 }
 
@@ -349,9 +483,7 @@ func (s *Service) write(batch map[pointKey]int64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for key, points := range batch {
-		if _, err := tx.Exec(`INSERT INTO job_honor_points (day_s, character_id, job, account_id, points)
-VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (day_s, character_id, job) DO UPDATE SET points = points + excluded.points`,
+		if _, err := tx.Exec(upsertPoints,
 			key.day, key.character, key.job, key.account, points); err != nil {
 			return err
 		}
@@ -372,94 +504,110 @@ func (s *Service) Recompute() (bool, error) {
 	s.flushMu.Lock()
 	defer s.flushMu.Unlock()
 	period := DayStart(s.now())
-	last, err := s.lastPeriodLocked()
-	if err != nil {
-		return false, err
-	}
-	if last >= period.Unix() {
+	s.mu.Lock()
+	done := !s.period.Before(period)
+	s.mu.Unlock()
+	if done {
 		return false, nil
 	}
+	// The snapshot ranks only points the file holds.
 	if err := s.flushLocked(); err != nil {
 		return false, err
 	}
-	standings, err := s.rankLocked(period.AddDate(0, 0, -WindowDays), period)
-	if err != nil {
+	s.mu.Lock()
+	standings := s.rank(period.AddDate(0, 0, -WindowDays), period)
+	s.mu.Unlock()
+	horizon := period.AddDate(0, 0, -retainedDays).Unix()
+	if err := s.writeSnapshot(standings, period, horizon); err != nil {
 		return false, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.publishSnapshot(standings, period)
+	s.prune(horizon)
+	return true, nil
+}
+
+/*
+================
+Service::writeSnapshot
+================
+*/
+func (s *Service) writeSnapshot(standings []Standing, period time.Time, horizon int64) error {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, row := range standings {
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO job_honor_tiers (period_s, character_id, job, points, rank, tier)
-VALUES (?, ?, ?, ?, ?, ?)`, period.Unix(), row.CharacterID, row.Job, row.Points, row.Rank, row.Tier); err != nil {
-			return false, err
+		if _, err := tx.Exec(insertTier, period.Unix(), row.CharacterID, row.Job, row.Points, row.Rank, row.Tier); err != nil {
+			return err
 		}
 	}
-	horizon := period.AddDate(0, 0, -retainedDays).Unix()
-	if _, err := tx.Exec(`DELETE FROM job_honor_points WHERE day_s < ?`, horizon); err != nil {
-		return false, err
+	if _, err := tx.Exec(prunePoints, horizon); err != nil {
+		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM job_honor_tiers WHERE period_s < ?`, horizon); err != nil {
-		return false, err
+	if _, err := tx.Exec(pruneTiers, horizon); err != nil {
+		return err
 	}
-	if _, err := tx.Exec(`INSERT OR REPLACE INTO job_honor_meta (key, value) VALUES (?, ?)`, lastPeriodKey,
-		strconv.FormatInt(period.Unix(), 10)); err != nil {
-		return false, err
+	if _, err := tx.Exec(upsertMeta, lastPeriodKey, strconv.FormatInt(period.Unix(), 10)); err != nil {
+		return err
 	}
-	return true, tx.Commit()
+	return tx.Commit()
 }
 
 /*
 ================
-lastPeriodLocked
+Service::prune
 
-The newest snapshot's period in unix seconds, 0 when none.
+Drops the days before horizon from memory, as writeSnapshot did from the
+file. Called under mu.
 ================
 */
-func (s *Service) lastPeriodLocked() (int64, error) {
-	var value string
-	err := s.db.QueryRow(`SELECT value FROM job_honor_meta WHERE key = ?`, lastPeriodKey).Scan(&value)
-	if err == sql.ErrNoRows {
-		return 0, nil
+func (s *Service) prune(horizon int64) {
+	for character, days := range s.points {
+		maps.DeleteFunc(days, func(key dayJob, _ int64) bool { return key.day < horizon })
+		if len(days) == 0 {
+			delete(s.points, character)
+		}
 	}
-	if err != nil {
-		return 0, err
-	}
-	return strconv.ParseInt(value, 10, 64)
 }
 
 /*
 ================
-rankLocked
+sumPerJob
+
+The points per job over the honor days [from, to).
+================
+*/
+func sumPerJob(days map[dayJob]int64, from, to time.Time) map[int]int64 {
+	first, end := from.Unix(), to.Unix()
+	sums := map[int]int64{}
+	for key, points := range days {
+		if key.day >= first && key.day < end {
+			sums[key.job] += points
+		}
+	}
+	return sums
+}
+
+/*
+================
+Service::rank
 
 Every character's points per job over [from, to) of honor days, ranked
-per job with their tiers. Pending points are flushed by the caller.
+per job with their tiers. Called under mu.
 ================
 */
-func (s *Service) rankLocked(from, to time.Time) ([]Standing, error) {
-	rows, err := s.db.Query(`SELECT character_id, job, SUM(points) FROM job_honor_points
-WHERE day_s >= ? AND day_s < ? GROUP BY character_id, job`, from.Unix(), to.Unix())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+func (s *Service) rank(from, to time.Time) []Standing {
 	var out []Standing
-	for rows.Next() {
-		var row Standing
-		if err := rows.Scan(&row.CharacterID, &row.Job, &row.Points); err != nil {
-			return nil, err
+	for character, days := range s.points {
+		for job, points := range sumPerJob(days, from, to) {
+			out = append(out, Standing{CharacterID: character, Job: job, Points: points})
 		}
-		if row.Points > 0 {
-			out = append(out, row)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	AssignTiers(out)
-	return out, nil
+	return out
 }
 
 /*
@@ -538,26 +686,12 @@ change") and the tiers each character holds now.
 ================
 */
 func (s *Service) Current() ([]Standing, error) {
-	s.flushMu.Lock()
-	defer s.flushMu.Unlock()
-	if err := s.flushLocked(); err != nil {
-		return nil, err
-	}
 	next := NextChange(s.now())
-	standings, err := s.rankLocked(next.AddDate(0, 0, -WindowDays), next)
-	if err != nil {
-		return nil, err
-	}
-	held, _, err := s.snapshotLocked()
-	if err != nil {
-		return nil, err
-	}
-	tiers := map[[2]int64]int{}
-	for _, row := range held {
-		tiers[[2]int64{row.CharacterID, int64(row.Job)}] = row.Tier
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	standings := s.rank(next.AddDate(0, 0, -WindowDays), next)
 	for i := range standings {
-		standings[i].Held = tiers[[2]int64{standings[i].CharacterID, int64(standings[i].Job)}]
+		standings[i].Held = s.tiers[holder{standings[i].CharacterID, standings[i].Job}]
 	}
 	return standings, nil
 }
@@ -567,13 +701,13 @@ func (s *Service) Current() ([]Standing, error) {
 Service::Previous
 
 The newest snapshot (the ranking that set today's tiers) and its period;
-the zero time when no change has run yet.
+the zero time when no change has run yet. The rows are the caller's own.
 ================
 */
 func (s *Service) Previous() ([]Standing, time.Time, error) {
-	s.flushMu.Lock()
-	defer s.flushMu.Unlock()
-	return s.snapshotLocked()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.snapshot), s.period, nil
 }
 
 /*
@@ -587,18 +721,9 @@ The tier's honor buff reads it - it is the grant "for the day" the
 ================
 */
 func (s *Service) HeldTier(characterID int64, job int) int {
-	s.flushMu.Lock()
-	defer s.flushMu.Unlock()
-	held, _, err := s.snapshotLocked()
-	if err != nil {
-		return TierNone
-	}
-	for _, row := range held {
-		if row.CharacterID == characterID && row.Job == job {
-			return row.Tier
-		}
-	}
-	return TierNone
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tiers[holder{characterID, job}]
 }
 
 /*
@@ -611,27 +736,9 @@ a job-kill victim had points at stake today.
 ================
 */
 func (s *Service) CharacterPoints(characterID int64, from, to time.Time) (map[int]int64, error) {
-	s.flushMu.Lock()
-	defer s.flushMu.Unlock()
-	if err := s.flushLocked(); err != nil {
-		return nil, err
-	}
-	rows, err := s.db.Query(`SELECT job, SUM(points) FROM job_honor_points
-WHERE character_id = ? AND day_s >= ? AND day_s < ? GROUP BY job`, characterID, from.Unix(), to.Unix())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[int]int64{}
-	for rows.Next() {
-		var job int
-		var points int64
-		if err := rows.Scan(&job, &points); err != nil {
-			return nil, err
-		}
-		out[job] = points
-	}
-	return out, rows.Err()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return sumPerJob(s.points[characterID], from, to), nil
 }
 
 /*
@@ -692,34 +799,6 @@ func BoardRows(standings []Standing, wanted int, limit int, alias func(character
 		visible[i].Rank = i + 1
 	}
 	return visible
-}
-
-/*
-================
-snapshotLocked
-================
-*/
-func (s *Service) snapshotLocked() ([]Standing, time.Time, error) {
-	period, err := s.lastPeriodLocked()
-	if err != nil || period == 0 {
-		return nil, time.Time{}, err
-	}
-	rows, err := s.db.Query(`SELECT character_id, job, points, rank, tier FROM job_honor_tiers
-WHERE period_s = ? ORDER BY job, rank`, period)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	defer rows.Close()
-	var out []Standing
-	for rows.Next() {
-		var row Standing
-		if err := rows.Scan(&row.CharacterID, &row.Job, &row.Points, &row.Rank, &row.Tier); err != nil {
-			return nil, time.Time{}, err
-		}
-		row.Held = row.Tier
-		out = append(out, row)
-	}
-	return out, time.Unix(period, 0).UTC(), rows.Err()
 }
 
 /*
