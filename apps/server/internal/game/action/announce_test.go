@@ -419,7 +419,7 @@ func TestPlusNoticeNamesTheSeal(t *testing.T) {
 ================
 TestPlusNoticeFollowsTheFlag
 
-Only a success into +8 or above is announced, and only with the flag.
+Only a success into +9 or above is announced, and only with the flag.
 ================
 */
 func TestPlusNoticeFollowsTheFlag(t *testing.T) {
@@ -437,8 +437,8 @@ func TestPlusNoticeFollowsTheFlag(t *testing.T) {
 		{false, item(9), ""},
 		{true, item(6), ""},
 		{true, failed, ""},
-		{true, item(7), ""},
-		{true, item(8), "+8"},
+		{true, item(8), ""},
+		{true, item(9), "+9"},
 		{true, item(11), "+11"},
 		{true, item(12), "+12"},
 	} {
@@ -457,7 +457,7 @@ func TestPlusNoticeFollowsTheFlag(t *testing.T) {
 ================
 TestHighPlusIgnoresTheFullBucket
 
-A full minute of +8s and +9s must not swallow a +10 or above, and the high
+A full minute of +9s must not swallow a +10 or above, and the high
 ones must not use up the minute's room for the others.
 ================
 */
@@ -471,7 +471,7 @@ func TestHighPlusIgnoresTheFullBucket(t *testing.T) {
 	}
 	succeed(10)
 	for range announcementsPerMinute + 1 {
-		succeed(8)
+		succeed(9)
 	}
 	for _, plus := range []uint8{9, 10, 14} {
 		succeed(plus)
@@ -480,7 +480,7 @@ func TestHighPlusIgnoresTheFullBucket(t *testing.T) {
 	if len(got) != announcementsPerMinute+3 {
 		t.Fatalf("%d notices, want %d low ones and three high ones: %q", len(got), announcementsPerMinute, got)
 	}
-	for i, want := range map[int]string{0: "[+10].", announcementsPerMinute: "[+8].", len(got) - 2: "[+10].", len(got) - 1: "[+14]."} {
+	for i, want := range map[int]string{0: "[+10].", announcementsPerMinute: "[+9].", len(got) - 2: "[+10].", len(got) - 1: "[+14]."} {
 		if !strings.HasSuffix(got[i], want) {
 			t.Fatalf("notice %d = %q, want %s", i, got[i], want)
 		}
@@ -688,23 +688,23 @@ func TestMurderNoticeFollowsTheJobKillControls(t *testing.T) {
 
 /*
 ================
-TestReinforceIntoPlusEightAnnounces
+TestReinforceIntoPlusNineAnnounces
 
-Through HandleAlchemyReinforce: a success from +7 into +8 posts one notice
+Through HandleAlchemyReinforce: a success from +8 into +9 posts one notice
 with the flag on, and none with it off.
 ================
 */
-func TestReinforceIntoPlusEightAnnounces(t *testing.T) {
+func TestReinforceIntoPlusNineAnnounces(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		rt, c := alchemyRuntime()
-		c.MissionInventory[0].Plus = 7
+		c.MissionInventory[0].Plus = 8
 		rt.Announce.Plus = on
 		frames := rt.HandleAlchemyReinforce(testDivision, c, []byte{2, 20, 21})
 		if last := frames[len(frames)-1]; last.Payload[0] != 1 || last.Payload[1] != 1 {
 			t.Fatalf("on=%v: the reinforcement did not succeed: %+v", on, frames)
 		}
 		got := drainedNotices(t, rt)
-		if !on && len(got) != 0 || on && (len(got) != 1 || !strings.HasSuffix(got[0], "to [+8].")) {
+		if !on && len(got) != 0 || on && (len(got) != 1 || !strings.HasSuffix(got[0], "to [+9].")) {
 			t.Fatalf("on=%v: %q", on, got)
 		}
 	}

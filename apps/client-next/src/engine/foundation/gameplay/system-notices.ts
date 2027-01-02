@@ -133,7 +133,7 @@ export const JOB_KILL_NOTICE_CHANNEL = 0x80;
 
 // Port-only, not native: the shard's seal-drop and plus announcement
 // channel (server wire.DropPlusNoticeChannel), shown as channel 7 unless
-// its Experimental row is off. Reinforcement notices start at +8 (server
+// its Experimental row is off. Reinforcement notices start at +9 (server
 // announcePlusMin, #3493), so the channel carries no +7 bucket and the
 // "Plus +7 notices" row is retired (#3681).
 export const DROP_PLUS_NOTICE_CHANNEL = 0x81;

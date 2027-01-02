@@ -660,7 +660,7 @@ export const EXPERIMENTAL_TABS = [
 						key: "dropPlusNotices",
 						id: "experimental-drop-plus-notices",
 						label: "Drop & plus notices",
-						description: "Show the shard's seal drop and +8-or-higher notices."
+						description: "Show the shard's seal drop and +9-or-higher notices."
 					},
 					{
 						key: "breakNotices",

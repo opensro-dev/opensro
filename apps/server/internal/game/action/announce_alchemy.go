@@ -32,24 +32,22 @@ Runtime.breakNoticeQuiet
 
 Whether this character's last break-channel notice is at least
 breakNoticePerCharacterMs old (#1738: the per-character cap under the
-break kind's per-minute shard cap). A caller that goes on to post
-records the line with breakNoticeRecord.
+break kind's per-minute shard cap) or was for a lower plus than this
+attempt. A caller that goes on to post records the line with
+breakNoticeRecord.
 ================
 */
-func (rt *Runtime) breakNoticeQuiet(division, name string, nowMs int64) bool {
+func (rt *Runtime) breakNoticeQuiet(division, name string, attempted int, nowMs int64) bool {
 	a := &rt.announcer
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.breaks == nil {
-		a.breaks = map[string]int64{}
-	}
 	key := division + "\x00" + name
-	if at, seen := a.breaks[key]; seen && nowMs-at < breakNoticePerCharacterMs {
+	if last, seen := a.breaks[key]; seen && nowMs-last.atMs < breakNoticePerCharacterMs && attempted <= last.attempted {
 		return false
 	}
 	if len(a.breaks) >= jobKillPairPrune {
-		for key, at := range a.breaks {
-			if nowMs-at >= breakNoticePerCharacterMs {
+		for key, last := range a.breaks {
+			if nowMs-last.atMs >= breakNoticePerCharacterMs {
 				delete(a.breaks, key)
 			}
 		}
@@ -61,20 +59,21 @@ func (rt *Runtime) breakNoticeQuiet(division, name string, nowMs int64) bool {
 ================
 Runtime.breakNoticeRecord
 
-Starts the character's breakNoticePerCharacterMs window, called by a
-line that is posting (the break line records at its gate, the failure
-line only once its post is confirmed, so a bucket-dropped failure
-never consumes the window its folded break line would need).
+Starts the character's breakNoticePerCharacterMs window at the attempted
+plus, called by a line that is posting (the break line records at its
+gate, the failure line only once its post is confirmed, so a
+bucket-dropped failure never consumes the window its folded break line
+would need).
 ================
 */
-func (rt *Runtime) breakNoticeRecord(division, name string, nowMs int64) {
+func (rt *Runtime) breakNoticeRecord(division, name string, attempted int, nowMs int64) {
 	a := &rt.announcer
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.breaks == nil {
-		a.breaks = map[string]int64{}
+		a.breaks = map[string]failNotice{}
 	}
-	a.breaks[division+"\x00"+name] = nowMs
+	a.breaks[division+"\x00"+name] = failNotice{atMs: nowMs, attempted: attempted}
 }
 
 /*
@@ -102,10 +101,11 @@ func (rt *Runtime) announceBreak(division string, character *enterworld.Characte
 	if outcome.Success || !outcome.Destroyed {
 		return
 	}
-	if !rt.breakNoticeQuiet(division, character.Name, nowMs) {
+	attempted := int(outcome.From) + 1
+	if !rt.breakNoticeQuiet(division, character.Name, attempted, nowMs) {
 		return
 	}
-	rt.breakNoticeRecord(division, character.Name, nowMs)
+	rt.breakNoticeRecord(division, character.Name, attempted, nowMs)
 	name, seal := rt.announceItemName(codename)
 	who := rt.failNoticeName(character)
 	text := fmt.Sprintf("%s broke %s%s", who, name, seal)
@@ -222,8 +222,8 @@ to a character. Returns true only when the line actually posted (the
 kind's shard bucket can still drop it), so the caller folds a destroyed
 item's break line into this one instead of posting both, and only then.
 The line also keeps the break channel's per-character window, shared
-with the break line, and spends it only on a post. A notice only: the
-reinforcement's outcome stands either way.
+with the break line, and spends it only on a post; a higher attempt
+passes it. A notice only: the reinforcement's outcome stands either way.
 ================
 */
 func (rt *Runtime) announcePlusFail(division string, character *enterworld.Character, target inventory.Item, outcome alchemy.Outcome, nowMs int64) bool {
@@ -234,7 +234,7 @@ func (rt *Runtime) announcePlusFail(division string, character *enterworld.Chara
 	if attempted < rt.Announce.PlusFailMin {
 		return false
 	}
-	if !rt.breakNoticeQuiet(division, character.Name, nowMs) {
+	if !rt.breakNoticeQuiet(division, character.Name, attempted, nowMs) {
 		return false
 	}
 	name, seal := rt.announceItemName(target.Codename)
@@ -270,7 +270,7 @@ func (rt *Runtime) announcePlusFail(division string, character *enterworld.Chara
 	}
 	posted := rt.announce(division, announcePlusFail, text, wire.NoticeLink{Body: body}, refObjID, nowMs)
 	if posted {
-		rt.breakNoticeRecord(division, character.Name, nowMs)
+		rt.breakNoticeRecord(division, character.Name, attempted, nowMs)
 	}
 	return posted
 }
