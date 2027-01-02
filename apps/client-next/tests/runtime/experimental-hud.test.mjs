@@ -205,7 +205,9 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 		"petFilterGold",
 		"petFilterEquipment",
 		"petFilterAlchemy",
+		"petFilterStones",
 		"petFilterPotions",
+		"petFilterEvent",
 		"petFilterOther",
 		"petFilterPetGear",
 		"petGearFilter"
@@ -279,7 +281,8 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 	// 111: Movement speed joined Map > Map and minimap.
 	// 112: Hide junk drops joined Map > Ground.
 	// 113: Firework shows joined the world's effects.
-	assert.equal( keys.length, 113 );
+	// 115: stones and event items joined the pet's item filter.
+	assert.equal( keys.length, 115 );
 	assert.equal(
 		experimentalRows( EXPERIMENTAL_TABS[6] ).find( row => row.key === "macroPartyRevive" )?.origin,
 		"custom"
@@ -317,7 +320,9 @@ test("nine tabs group every preference once, in the spec's sections", () => {
 				"petFilterGold",
 				"petFilterEquipment",
 				"petFilterAlchemy",
+				"petFilterStones",
 				"petFilterPotions",
+				"petFilterEvent",
 				"petFilterOther",
 				"petFilterPetGear",
 				"petGearFilter"

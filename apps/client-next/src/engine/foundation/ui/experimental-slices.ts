@@ -14,9 +14,11 @@ import {
 	PICKUP_KIND_ALCHEMY,
 	PICKUP_KIND_EQUIPMENT,
 	PICKUP_KIND_GOLD,
+	PICKUP_KIND_EVENT,
 	PICKUP_KIND_OTHER,
 	PICKUP_KIND_PET_GEAR,
-	PICKUP_KIND_POTIONS
+	PICKUP_KIND_POTIONS,
+	PICKUP_KIND_STONES
 } from "@/engine/foundation/gameplay/ground-item";
 import type { PetGearFilter } from "@/engine/foundation/gameplay/pet-gear-filter";
 import type { HuntBerserkMode, HuntMonsterPriority } from "@/engine/foundation/gameplay/sro-macro-hunt";
@@ -144,7 +146,9 @@ function petPickupKinds( options: ExperimentalOptions ): number {
 		(options.petFilterAlchemy ? PICKUP_KIND_ALCHEMY : 0) |
 		(options.petFilterPotions ? PICKUP_KIND_POTIONS : 0) |
 		(options.petFilterOther ? PICKUP_KIND_OTHER : 0) |
-		(options.petFilterPetGear ? PICKUP_KIND_PET_GEAR : 0);
+		(options.petFilterPetGear ? PICKUP_KIND_PET_GEAR : 0) |
+		(options.petFilterStones ? PICKUP_KIND_STONES : 0) |
+		(options.petFilterEvent ? PICKUP_KIND_EVENT : 0);
 }
 
 /*

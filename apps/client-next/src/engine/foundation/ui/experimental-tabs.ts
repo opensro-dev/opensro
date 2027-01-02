@@ -744,7 +744,15 @@ export const EXPERIMENTAL_TABS = [
 						key: "petFilterAlchemy",
 						id: "experimental-pet-filter-alchemy",
 						label: "Alchemy",
-						description: "Elixirs, stones and tablets; only with the filter.",
+						description: "Elixirs, powders, tablets and materials.",
+						parent: "petPickupFilter"
+					},
+					{
+						key: "petFilterStones",
+						id: "experimental-pet-filter-stones",
+						label: "Stones",
+						description: "Magic and attribute stones, Luck and Immortal.",
+						origin: "custom",
 						parent: "petPickupFilter"
 					},
 					{
@@ -752,6 +760,14 @@ export const EXPERIMENTAL_TABS = [
 						id: "experimental-pet-filter-potions",
 						label: "Potions",
 						description: "Collect potions; only while the filter is on.",
+						parent: "petPickupFilter"
+					},
+					{
+						key: "petFilterEvent",
+						id: "experimental-pet-filter-event",
+						label: "Event items",
+						description: "Jewel Boxes and snowflakes; only with the filter.",
+						origin: "custom",
 						parent: "petPickupFilter"
 					},
 					{
