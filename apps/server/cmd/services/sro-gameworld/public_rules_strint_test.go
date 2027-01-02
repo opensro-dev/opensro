@@ -24,10 +24,12 @@ import (
 /*
 ================
 TestStrIntUniquesRuleNamesWhereTheyAppear
+
+With pairs the page must not tell how the copies spawn.
 ================
 */
 func TestStrIntUniquesRuleNamesWhereTheyAppear(t *testing.T) {
-	const field, pairs = "on the species' own spawn points", "far from each other"
+	const field, pairs = "on the species' own spawn points", "can also appear as an STR or an INT copy"
 	for _, tc := range []struct {
 		value                 string
 		on, inTheWild, paired bool
@@ -41,6 +43,9 @@ func TestStrIntUniquesRuleNamesWhereTheyAppear(t *testing.T) {
 		rule := strIntUniquesPublicRule()
 		if rule.On != tc.on || strings.Contains(rule.Now, field) != tc.inTheWild || strings.Contains(rule.Now, pairs) != tc.paired {
 			t.Errorf("%s=%q: on %v, text %q", monster.EnvStrIntUniques, tc.value, rule.On, rule.Now)
+		}
+		if text := rule.Now + rule.Why; tc.paired && (strings.Contains(text, "pair") || strings.Contains(text, "instead")) {
+			t.Errorf("%s=%q tells how the copies spawn: %q", monster.EnvStrIntUniques, tc.value, text)
 		}
 	}
 }
