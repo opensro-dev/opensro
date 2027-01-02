@@ -210,11 +210,23 @@ func (s *MonsterState) RemoveEnraged(division string, gid uint32) bool {
 	if row.CurrentHP == 0 {
 		return false
 	}
+	s.removeSilentlyLocked(state, gid, row)
+	record.removed, record.removedAtMs, record.returning = true, s.nowMillis(), false
+	return true
+}
+
+/*
+================
+MonsterState.removeSilentlyLocked
+
+One unique, its living summons and its pending summon wave, out of the
+population with no death. The caller holds s.mu.
+================
+*/
+func (s *MonsterState) removeSilentlyLocked(state *divisionMonsterState, gid uint32, row monster.Instance) {
 	s.removeEnragedSummonsLocked(state, gid)
 	delete(state.pendingSummons, gid)
 	s.removeEnragedActorLocked(state, gid, row)
-	record.removed, record.removedAtMs, record.returning = true, s.nowMillis(), false
-	return true
 }
 
 /*

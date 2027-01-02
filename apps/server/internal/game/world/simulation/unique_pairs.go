@@ -16,8 +16,15 @@ first kill shows the unique as dead, and the other copy is nowhere to be
 seen until someone finds it or its own kill is announced. Only a player who
 stands before a copy reads STR or INT in its name.
 
-The pair fills the species' hive past its limit of one, so the respawn
-timer starts when the last of the two is gone, as it does for one unique.
+On the species' hive the pair counts as the one unique it is told as: the
+first kill starts the respawn timer, as a kill of the normal unique does. A
+copy still standing when the next spawn is due leaves without a word, or a
+pair would hold the species back for as long as nobody who can hurt that
+copy finds it. Only a copy in a fight stays, and the spawn waits for the
+fight's end.
+
+"pairs" expects SRO_UNIQUE_HOLDS_NEST=on. Without it a stuck copy gives its
+place back early, the original's own weakness, and a third one can spawn.
 
 ===========================================================================
 */
@@ -158,12 +165,11 @@ func gridOf(point monster.SpawnPoint) worldgeom.GridXZ {
 hatchPairPartner
 
 The second copy enters the world, unannounced, and the two know each other.
-It counts on the hive beside the first, which the caller counts.
+The hive counts the first alone: the pair is one unique there.
 ================
 */
 func (s *MonsterState) hatchPairPartner(state *divisionMonsterState, pair uniquePairPlan, first uint32, nowMs int64) {
 	second := s.hatchNest(state, pair.partner, nowMs)
-	state.hives[pair.partner.nest.HiveKey].live++
 	if state.uniquePairs == nil {
 		state.uniquePairs = map[uint32]uniquePairMember{}
 	}
@@ -184,4 +190,84 @@ func (state *divisionMonsterState) toldUniqueRef(instance *monster.Instance) uin
 		return member.baseRef
 	}
 	return instance.Ref.RefObjID
+}
+
+/*
+================
+freePairPartnerNest
+
+One of a pair falls: the other copy stops counting on its nest, so the
+species' next spawn may take any of its points, that one too. Its own death
+then finds nothing left to book. Runs before the fallen copy's own nest
+death, which schedules that spawn.
+================
+*/
+func (state *divisionMonsterState) freePairPartnerNest(gid uint32) {
+	member, paired := state.uniquePairs[gid]
+	if !paired || !state.pairWhole(member) {
+		return
+	}
+	index, attached := state.gidNests[member.partner]
+	if !attached {
+		index, attached = state.heldNestOf(member.partner)
+	}
+	if attached && state.nests[index].live > 0 {
+		state.nests[index].live--
+	}
+}
+
+/*
+================
+pairWhole
+
+Whether the other copy of this one still lives.
+================
+*/
+func (state *divisionMonsterState) pairWhole(member uniquePairMember) bool {
+	_, living := state.uniquePairs[member.partner]
+	return living
+}
+
+/*
+================
+clearLeftoverCopy
+
+The unique at this nest is due while a copy of its last pair may still
+stand. Reports whether the spawn may go on: the copy leaves, with its
+minions, unless it is being fought.
+================
+*/
+func (s *MonsterState) clearLeftoverCopy(state *divisionMonsterState, nest monster.NestRow) bool {
+	gid, ok := state.leftoverCopy(nest.RefObjID)
+	if !ok {
+		return true
+	}
+	row, ok := state.instances.lookup(gid)
+	if !ok {
+		delete(state.uniquePairs, gid)
+		return true
+	}
+	// A monster keeps its opponents while it has a target; one without
+	// health waits for its kill to be settled.
+	if row.CurrentHP == 0 || row.Opponents != ([2]monster.Opponent{}) {
+		return false
+	}
+	s.removeSilentlyLocked(state, gid, row)
+	return true
+}
+
+/*
+================
+leftoverCopy
+
+The living copy of this base whose other half is gone.
+================
+*/
+func (state *divisionMonsterState) leftoverCopy(baseRef uint32) (uint32, bool) {
+	for gid, member := range state.uniquePairs {
+		if member.baseRef == baseRef && !state.pairWhole(member) {
+			return gid, true
+		}
+	}
+	return 0, false
 }

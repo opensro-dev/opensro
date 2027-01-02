@@ -506,8 +506,11 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	if s.anchorHeld(state, nest) {
 		return false
 	}
-	// Port-only (SRO_STR_INT_UNIQUES=pairs): this spawn may be a unique's two
-	// copies instead (unique_pairs.go).
+	// Port-only (SRO_STR_INT_UNIQUES=pairs): the last pair's other copy makes
+	// way, and this spawn may be a unique's two copies again (unique_pairs.go).
+	if !s.clearLeftoverCopy(state, nest) {
+		return false
+	}
 	pair, paired := s.planUniquePair(state, index, nest)
 	if paired {
 		nest.RefObjID = pair.hereRef
@@ -727,6 +730,7 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, state.toldUniqueRef(&instance), "???"))
 	}
 	if instance.Announces() {
+		state.freePairPartnerNest(gid)
 		state.markUniqueDeath(instance.Ref.RefObjID, gid)
 	}
 	delete(state.uniqueDeaths, gid)

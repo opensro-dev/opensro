@@ -4,8 +4,9 @@
 unique_pairs_test.go - a due field unique is the normal one or a silent pair
 
 Pins SRO_STR_INT_UNIQUES=pairs: the draw, the two copies far apart on the
-species' own points, one respawn timer for both, and that no notice and no
-tracker row ever tells a pair from the normal unique.
+species' own points, a respawn timer the first kill starts, the other copy
+making way for the next spawn, and that no notice and no tracker row ever
+tells a pair from the normal unique.
 
 ===========================================================================
 */
@@ -30,7 +31,11 @@ const (
 	// pairTestStride is the distance between two spawn points, in regions:
 	// 1920 units each, so two points in a row are 5760 apart.
 	pairTestStride = 3
-	// pairTestQuietMs is far past the respawn delay (ten seconds).
+	// pairTestDelayMs is strIntConcurrentNest's respawn delay, and
+	// pairTestKillMs when a test kills the first copy.
+	pairTestDelayMs = 10_000
+	pairTestKillMs  = 1000
+	// pairTestQuietMs is far past the respawn delay.
 	pairTestQuietMs = 60_000
 )
 
@@ -151,44 +156,137 @@ func TestUniquePairSpawnsFarApartAndSilent(t *testing.T) {
 
 /*
 ================
-TestUniquePairDeathsReadAsTheBase
+pairTestFirstKill
 
-Whichever copy falls first, the unique reads dead from then on; the other
-keeps the respawn timer waiting, and its own kill is told and recorded as
-the base's too. Only then the species comes back.
+A pair whose given copy was killed one second in, with its notices read.
+Returns the copy that is left.
 ================
 */
-func TestUniquePairDeathsReadAsTheBase(t *testing.T) {
+func pairTestFirstKill(t *testing.T, first int) (*lifecycleWorld, monster.Instance) {
+	t.Helper()
+	w := pairTestWorld(t, 3, pairTestStride, pairTestPairWord)
+	live := pairTestLive(w, 0)
+	pairTestNotices(w)
+	w.kill(pairTestKillMs, live[first].Gid)
+	if kinds := pairTestNotices(w); len(kinds) != 1 || kinds[0] != uniqueNoticeDeath {
+		t.Fatalf("first kill of %d: notices %v, want one death", first, kinds)
+	}
+	if status := pairTestStatus(w); status.Alive {
+		t.Fatalf("after the first kill of %d: status %+v, want it dead", first, status)
+	}
+	return w, live[1-first]
+}
+
+/*
+================
+pairTestNewPair
+
+The one pair alive now, none of it the old copy, told as one appearance.
+================
+*/
+func pairTestNewPair(w *lifecycleWorld, live []monster.Instance, old uint32) {
+	w.t.Helper()
+	if len(live) != 2 || live[0].Gid == old || live[1].Gid == old || len(w.s.divs["division"].uniquePairs) != 2 {
+		w.t.Fatalf("live = %+v, want a new pair alone", live)
+	}
+	if kinds := pairTestNotices(w); len(kinds) != 1 || kinds[0] != uniqueNoticeAppear {
+		w.t.Fatalf("notices %v, want the one appearance", kinds)
+	}
+}
+
+/*
+================
+TestUniquePairFirstKillStartsTheTimer
+
+The species comes back one respawn delay after the first kill, whichever
+copy fell, and the copy still standing then leaves untold.
+================
+*/
+func TestUniquePairFirstKillStartsTheTimer(t *testing.T) {
 	for first := range 2 {
-		w := pairTestWorld(t, 3, pairTestStride, pairTestPairWord)
-		live := pairTestLive(w, 0)
-		spawned := pairTestStatus(w).SpawnedAtMs
-		pairTestNotices(w)
-		w.kill(1000, live[first].Gid)
-		if kinds := pairTestNotices(w); len(kinds) != 1 || kinds[0] != uniqueNoticeDeath {
-			t.Fatalf("first kill of %d: notices %v, want one death", first, kinds)
+		w, left := pairTestFirstKill(t, first)
+		live := pairTestLive(w, pairTestKillMs+pairTestDelayMs-2000)
+		if len(live) != 1 || live[0].Gid != left.Gid || len(pairTestNotices(w)) != 0 {
+			t.Fatalf("before the delay: %+v, want the other copy alone", live)
 		}
-		if status := pairTestStatus(w); status.Alive || status.SpawnedAtMs != spawned {
-			t.Fatalf("after the first kill of %d: status %+v, want it dead since its one spawn", first, status)
-		}
-		left := pairTestLive(w, pairTestQuietMs)
-		if len(left) != 1 || left[0].Gid != live[1-first].Gid || len(pairTestNotices(w)) != 0 {
-			t.Fatalf("the unique came back beside the living copy: %+v", left)
-		}
-		pairTestEmptyHP(w, left[0])
-		if ref, told := w.s.RecordUniqueKiller("division", left[0].Gid, "Hunter", "Hunter"); !told || ref != pairTestBase {
+		pairTestNewPair(w, pairTestLive(w, pairTestKillMs+pairTestDelayMs+2000), left.Gid)
+	}
+}
+
+/*
+================
+TestUniquePairSecondKillLeavesTheTimerAlone
+
+The other copy's own kill is told and recorded as the base's, and the
+species still comes back one delay after the first kill.
+================
+*/
+func TestUniquePairSecondKillLeavesTheTimerAlone(t *testing.T) {
+	for first := range 2 {
+		w, left := pairTestFirstKill(t, first)
+		second := int64(pairTestKillMs + pairTestDelayMs - 2000)
+		pairTestLive(w, second)
+		pairTestEmptyHP(w, left)
+		if ref, told := w.s.RecordUniqueKiller("division", left.Gid, "Hunter", "Hunter"); !told || ref != pairTestBase {
 			t.Fatalf("the second kill is recorded as %d (%v), want the base", ref, told)
 		}
-		w.kill(pairTestQuietMs+1000, left[0].Gid)
+		w.kill(second, left.Gid)
 		if kinds := pairTestNotices(w); len(kinds) != 1 || kinds[0] != uniqueNoticeDeath {
 			t.Fatalf("second kill: notices %v, want one death", kinds)
 		}
-		if live := pairTestLive(w, pairTestQuietMs+2000); len(live) != 0 {
-			t.Fatalf("respawned at once: %+v", live)
+		pairTestNewPair(w, pairTestLive(w, pairTestKillMs+pairTestDelayMs+2000), left.Gid)
+	}
+}
+
+/*
+================
+TestUniquePairFoughtCopyHoldsTheSpawn
+
+A copy in a fight, or killed and not yet settled, keeps the due spawn
+waiting. It leaves once its opponent is gone.
+================
+*/
+func TestUniquePairFoughtCopyHoldsTheSpawn(t *testing.T) {
+	const hunter = 4242
+	w, left := pairTestFirstKill(t, 0)
+	fought := left
+	fought.Opponents[0].GID = hunter
+	for _, held := range []monster.Instance{fought, left} {
+		w.s.divs["division"].instances.set(left.Gid, held)
+		if held == left {
+			pairTestEmptyHP(w, left)
 		}
-		if live := pairTestLive(w, 2*pairTestQuietMs); len(live) != 2 || len(w.s.divs["division"].uniquePairs) != 2 {
-			t.Fatalf("no new pair after both fell: %+v", live)
+		if live := pairTestLive(w, w.now.Sub(lifecycleBase).Milliseconds()+pairTestQuietMs); len(live) != 1 || live[0].Gid != left.Gid {
+			t.Fatalf("a held copy made way: %+v", live)
 		}
+	}
+	w.s.divs["division"].instances.set(left.Gid, left)
+	pairTestNewPair(w, pairTestLive(w, w.now.Sub(lifecycleBase).Milliseconds()+pairTestQuietMs), left.Gid)
+}
+
+/*
+================
+TestUniquePairStuckCopyKeepsOneTimer
+
+With the nest hold on, a stuck copy changes nothing, whichever copy is
+stuck and whichever falls first.
+================
+*/
+func TestUniquePairStuckCopyKeepsOneTimer(t *testing.T) {
+	t.Setenv(EnvUniqueHoldsNest, "on")
+	for order := range 4 {
+		stuck, first := order/2, order%2
+		w := pairTestWorld(t, 3, pairTestStride, pairTestPairWord)
+		live := pairTestLive(w, 0)
+		pairTestNotices(w)
+		w.s.detachNestLocked(w.s.divs["division"], live[stuck].Gid, 0)
+		if now := pairTestLive(w, pairTestQuietMs); len(now) != 2 {
+			t.Fatalf("stuck %d: %+v, want the pair alone", stuck, now)
+		}
+		w.kill(pairTestQuietMs, live[first].Gid)
+		w.kill(pairTestQuietMs, live[1-first].Gid)
+		pairTestNotices(w)
+		pairTestNewPair(w, pairTestLive(w, pairTestQuietMs+pairTestDelayMs+2000), live[1-first].Gid)
 	}
 }
 
