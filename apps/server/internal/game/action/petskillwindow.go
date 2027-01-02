@@ -164,6 +164,9 @@ func (index *petSkillWindowIndex) keys() []petOwnerKey {
 /*
 ================
 forget
+
+Drops an owner with no rows left. Call it inside the door that found them
+gone, for the reason rest gives.
 ================
 */
 func (index *petSkillWindowIndex) forget(key petOwnerKey) {
@@ -248,11 +251,7 @@ func (rt *Runtime) advancePetSkillWindows(nowMs int64) {
 	}
 	var due []retirement
 	for _, key := range rt.petSkillWindows.keys() {
-		frames, empty := rt.advancePetSkillWindowsInDivision(key, nowMs)
-		if empty {
-			rt.petSkillWindows.forget(key)
-		}
-		if len(frames) > 0 {
+		if frames := rt.advancePetSkillWindowsInDivision(key, nowMs); len(frames) > 0 {
 			due = append(due, retirement{key: key, frames: frames})
 		}
 	}
@@ -274,15 +273,14 @@ door nor marks the record dirty. The door commits only when a window
 actually expired.
 ================
 */
-func (rt *Runtime) advancePetSkillWindowsInDivision(key petOwnerKey, nowMs int64) ([]wire.Frame, bool) {
+func (rt *Runtime) advancePetSkillWindowsInDivision(key petOwnerKey, nowMs int64) []wire.Frame {
 	unlock := rt.lockDivision(key.division)
 	defer unlock()
 	character := rt.findCharacter(key.division, key.name)
 	if character == nil {
-		return nil, false
+		return nil
 	}
 	var frames []wire.Frame
-	empty := false
 	rt.deps.UpdateDeferred(character, "pet-skill-windows", func() bool {
 		kept := character.PetSkillWindows[:0]
 		for _, window := range character.PetSkillWindows {
@@ -297,8 +295,10 @@ func (rt *Runtime) advancePetSkillWindowsInDivision(key petOwnerKey, nowMs int64
 		}
 		retired := len(kept) != len(character.PetSkillWindows)
 		character.PetSkillWindows = kept
-		empty = len(kept) == 0
+		if len(kept) == 0 {
+			rt.petSkillWindows.forget(key)
+		}
 		return retired
 	})
-	return frames, empty
+	return frames
 }

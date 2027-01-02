@@ -234,7 +234,6 @@ func (rt *Runtime) retireParamJobs(key petOwnerKey, character *enterworld.Charac
 		return nil
 	}
 	var frames []wire.Frame
-	held := true
 	rt.deps.UpdateDeferred(character, "param-job-expiry", func() bool {
 		kept := make([]domain.ParamJob, 0, len(character.ParamJobs))
 		owner := enterworld.ObjectIDForCharacter(character)
@@ -253,14 +252,13 @@ func (rt *Runtime) retireParamJobs(key petOwnerKey, character *enterworld.Charac
 		if len(frames) > 0 {
 			character.ParamJobs = kept
 		}
-		var next int64
-		next, held = timedRowsNextEnd(character)
-		rt.paramJobOwners.rest(key, next)
+		if next, held := timedRowsNextEnd(character); held {
+			rt.paramJobOwners.rest(key, next)
+		} else {
+			rt.paramJobOwners.forget(key)
+		}
 		return len(frames) > 0
 	})
-	if !held {
-		rt.paramJobOwners.forget(key)
-	}
 	return frames
 }
 
