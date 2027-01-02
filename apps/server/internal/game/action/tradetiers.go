@@ -40,14 +40,15 @@ factor going from 21 to 95: 22 times the profit a run. The live ledger of
 paying about 360M gold an hour over one town and 600M over two, against
 57M for the best tenth of hunters and 126M for the best hundredth, so
 #6804 (2026-12-24) went back to the first percents. That was too little
-beside Jangan's 20% fortress tax and the dearer mall transports: the 95
-full runs of 2026-12-26 to 2027-01-02, with stolen loads, hired hunters
-and 20M a run for the transport counted, paid the guild that holds Jangan
-30M an hour and cost everyone else 19M an hour, against 35M for the average
-hunting hour at level 90 and 107M for the best tenth. Replayed at these
-percents the same runs pay 93M and 29M, or 93M and 66M with the tax on the
-profit alone (SRO_TRADE_TAX_PROFIT_ONLY). The price factor stays, so goods
-already bought keep their value.
+beside Jangan's 20% fortress tax and the dearer mall transports. The 95
+full runs of 2026-12-26 to 2027-01-02, with stolen loads, hired hunters and
+20M a run for the transport counted, paid a trader without hunters -27M an
+hour (7M in the guild that holds Jangan) and a whole party with hunters 23M
+(79M), against 35M for the average hunting hour at level 90 and 107M for
+the best tenth. Replayed at these percents, with the tax on the profit
+alone (SRO_TRADE_TAX_PROFIT_ONLY), they pay 39M (51M) and 155M (190M) for
+the whole party, about three to four people. The price factor stays, so
+goods already bought keep their value.
 
 Stakes (#2958). The fifth star is danger, not only money. A thief party
 selling a 5-star caravan's worth of goods splits a larger gold share, and
