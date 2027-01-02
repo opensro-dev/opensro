@@ -38,6 +38,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { importClosure, sourceImports, ts, tsConfig } from "../project.mjs";
+import { withRebuildLock } from "../../../../scripts/lib/rebuildLock.mjs";
 import { sharedWarmCacheRoot } from "../warm-cache.mjs";
 import { pruneStore, readStored, sha256, TEMP_SUFFIX, writeStored } from "./facts-store.mjs";
 
@@ -71,6 +72,9 @@ const WORKER_THRESHOLD = 48;
 const MAX_WORKERS = 6;
 // The argument that makes this module the extraction child (extractInChild).
 const CHILD_FLAG = "--execution-facts-child";
+// One extraction at a time per checkout, and how often a waiting one looks.
+const EXTRACTION_LOCK = "execution-facts";
+const EXTRACTION_LOCK_POLL_MS = 1000;
 // A module that augments a global or another module (factKeys).
 const AUGMENTATION = /^\s*declare\s+(global\b|module\s+["'])/m;
 // A quoted property name's quotes ({ "a": 1 }).
@@ -623,18 +627,19 @@ function factsStore() {
 extractInChild
 
 The missing files' facts from a child process that runs a pool of worker
-threads. executionFlow() is synchronous, and its callers (the gate, the map,
-the architecture tests) use it so; a worker cannot start while its parent
-thread is blocked, so the blocking wait is a spawnSync on a process whose
-own event loop is free. Any worker failure fails the child, and the child's
-exit code fails this call: a failed extraction never hangs or half-answers.
+threads, which also stores them. executionFlow() is synchronous, and its
+callers (the gate, the map, the architecture tests) use it so; a worker
+cannot start while its parent thread is blocked, so the blocking wait is a
+spawnSync on a process whose own event loop is free. Any worker failure
+fails the child, and the child's exit code fails this call: a failed
+extraction never hangs or half-answers.
 ================
 */
-function extractInChild( base, files, store ) {
+function extractInChild( base, rows, store ) {
 	fs.mkdirSync( store, { recursive: true } );
 	const request = path.join( store, `request-${process.pid}${TEMP_SUFFIX}` ),
 		reply = path.join( store, `reply-${process.pid}${TEMP_SUFFIX}` );
-	fs.writeFileSync( request, JSON.stringify( { base, files } ) );
+	fs.writeFileSync( request, JSON.stringify( { base, store, rows } ) );
 	try {
 		const child = spawnSync( process.execPath, [ THIS_FILE, CHILD_FLAG, request, reply ], {
 			stdio: [ "ignore", "inherit", "inherit" ],
@@ -652,15 +657,51 @@ function extractInChild( base, files, store ) {
 
 /*
 ================
-runPool
+answerRequest
 
-The child's job: split the files into contiguous runs of the sorted list
-(neighbouring files share most of their closures), one worker thread each,
-and write their facts in order. Rejects on any worker error or bad exit.
+The child's job: the requested rows' facts, written as one reply. Two checks
+that start on a cold store would each build every program at once (about
+3 GB each, 2027-01-02), so one extracts and the other waits for its facts.
 ================
 */
-async function runPool( request, reply ) {
-	const { base, files } = JSON.parse( fs.readFileSync( request, "utf8" ) );
+async function answerRequest( request, reply ) {
+	const { base, store, rows } = JSON.parse( fs.readFileSync( request, "utf8" ) );
+	const answer = await withRebuildLock(
+		{ name: EXTRACTION_LOCK, label: "execution facts", pollMs: EXTRACTION_LOCK_POLL_MS },
+		() => extractRows( base, store, rows )
+	);
+	fs.writeFileSync( reply, JSON.stringify( answer ) );
+}
+
+/*
+================
+extractRows
+
+Under the extraction lock: what an earlier holder stored is read back, and
+only the rest is extracted and stored.
+================
+*/
+async function extractRows( base, store, rows ) {
+	const facts = rows.map( row => readStored( store, row.key, row.name ) );
+	const missing = [ ...rows.keys() ].filter( i => !facts[i] );
+	const extracted = await runPool( base, missing.map( i => rows[i].source ) );
+	missing.forEach( ( row, i ) => {
+		facts[row] = extracted[i];
+		writeStored( store, rows[row].key, extracted[i] );
+	} );
+	return { facts, extracted: missing.length };
+}
+
+/*
+================
+runPool
+
+Splits the files into contiguous runs of the sorted list (neighbouring files
+share most of their closures), one worker thread each; their facts in order.
+Rejects on any worker error or bad exit.
+================
+*/
+async function runPool( base, files ) {
 	const count = Math.max(
 		1,
 		Math.min( MAX_WORKERS, os.availableParallelism() - 1, Math.ceil( files.length / WORKER_THRESHOLD ) )
@@ -669,7 +710,20 @@ async function runPool( request, reply ) {
 	const parts = [];
 	for ( let i = 0; i < files.length; i += size ) parts.push( files.slice( i, i + size ) );
 	const results = await Promise.all( parts.map( part => runWorker( base, part ) ) );
-	fs.writeFileSync( reply, JSON.stringify( results.flat() ) );
+	return results.flat();
+}
+
+/*
+================
+extractHere
+
+A few files' facts, extracted in this process and stored.
+================
+*/
+function extractHere( base, rows, store ) {
+	const facts = extractFacts( base, rows.map( row => row.source ) );
+	rows.forEach( ( row, i ) => writeStored( store, row.key, facts[i] ) );
+	return { facts, extracted: rows.length };
 }
 
 /*
@@ -713,21 +767,16 @@ export function loadFacts( base, useStore = true ) {
 	const relative = file => path.relative( base, file ).replaceAll( "\\", "/" );
 	const found = new Map(), missing = [];
 	for ( const source of project.sources ) {
-		const facts = readStored( store, keys.get( source ), relative( source ) );
+		const row = { source, key: keys.get( source ), name: relative( source ) };
+		const facts = readStored( store, row.key, row.name );
 		if ( facts ) found.set( source, facts );
-		else missing.push( source );
+		else missing.push( row );
 	}
 	if ( missing.length > 0 ) {
-		const extracted = missing.length < WORKER_THRESHOLD ?
-			extractFacts( base, missing ) :
-			extractInChild( base, missing, store );
-		missing.forEach( ( source, i ) => {
-			found.set( source, extracted[i] );
-			writeStored( store, keys.get( source ), extracted[i] );
-		} );
-		console.error(
-			`execution facts: ${project.sources.length - missing.length} stored, ${missing.length} extracted`
-		);
+		const extract = missing.length < WORKER_THRESHOLD ? extractHere : extractInChild;
+		const { facts, extracted } = extract( base, missing, store );
+		missing.forEach( ( row, i ) => found.set( row.source, facts[i] ) );
+		console.error( `execution facts: ${project.sources.length - extracted} stored, ${extracted} extracted` );
 	}
 	pruneStore( store, new Set( keys.values() ) );
 	return project.sources.map( source => found.get( source ) );
@@ -736,5 +785,5 @@ export function loadFacts( base, useStore = true ) {
 if ( !isMainThread && workerData?.executionFacts ) {
 	parentPort.postMessage( extractFacts( workerData.base, workerData.files ) );
 } else if ( isMainThread && process.argv[2] === CHILD_FLAG ) {
-	await runPool( process.argv[3], process.argv[4] );
+	await answerRequest( process.argv[3], process.argv[4] );
 }
