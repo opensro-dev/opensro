@@ -143,9 +143,9 @@ when the exchange keeps the native click (oneGift). No token answers the
 no-token line; a first gift that cannot fit the bag as it stands answers
 the bag-full line; later gifts stop at the first that does not fit and
 leave their tokens. The top banner says what moved, by name where it fits:
-the client prints no gain line for a gift that joins a stack (757199), so a
-player with both scrolls already could not see what they got. The click that gives
-the account its last Gacha Card of the day stops there and keeps the
+the client prints no gain line for a gift that joins a stack (7570DD), so a
+player with both scrolls already could not see what they got. The click that
+gives the account its last Gacha Card of the day stops there and keeps the
 other tokens; the next click spends them on the other gifts. A gift table
 of nothing but cards has none, so it then takes no token.
 ================
