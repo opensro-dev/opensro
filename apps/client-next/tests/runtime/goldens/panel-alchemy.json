@@ -186,8 +186,8 @@
   "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"alchemy-empty:0\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[878,646,32,32],\"rightActivate\":false,\"selected\":false}",
   "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"alchemy-empty:1\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[984,646,32,32],\"rightActivate\":false,\"selected\":false}",
   "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"alchemy-empty:2\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[1032,646,32,32],\"rightActivate\":false,\"selected\":false}",
-  "{\"carry\":false,\"disabled\":true,\"draggable\":false,\"id\":\"alchemy-empty:3\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[1080,646,32,32],\"rightActivate\":false,\"selected\":false}",
-  "{\"carry\":false,\"disabled\":true,\"draggable\":false,\"id\":\"alchemy-empty:4\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[1128,646,32,32],\"rightActivate\":false,\"selected\":false}",
+  "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"alchemy-empty:3\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[1080,646,32,32],\"rightActivate\":false,\"selected\":false}",
+  "{\"carry\":false,\"disabled\":false,\"draggable\":false,\"id\":\"alchemy-empty:4\",\"inspect\":false,\"kind\":\"button\",\"label\":\"\",\"rect\":[1128,646,32,32],\"rightActivate\":false,\"selected\":false}",
   "{\"disabled\":true,\"id\":\"alchemy-start\",\"kind\":\"button\",\"label\":\"Fuse\",\"rect\":[956,750,104,28]}",
   "{\"disabled\":false,\"id\":\"mall-notice-enter\",\"kind\":\"button\",\"label\":\"Shortcut To Item Mall\",\"rect\":[1380,773,136,24]}",
   "{\"disabled\":false,\"id\":\"mall-notice-close\",\"kind\":\"button\",\"label\":\"Close\",\"rect\":[1530,773,52,24]}"

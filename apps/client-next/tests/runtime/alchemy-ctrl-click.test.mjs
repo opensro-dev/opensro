@@ -92,3 +92,20 @@ test("the classic window takes the Alchemy catalyst behind a stone and sends it 
 	f.ui.event( { kind: "activate", id: "alchemy-start" } );
 	assert.deepEqual( started(), { kind: "alchemy-start", mode: "attribute", slots: [ 13, 14 ] } );
 });
+
+test("the Alchemy catalyst goes in when it is dropped on a closed slot", t => {
+	// The classic page with a sword and a stone: three places are left, all closed.
+	for ( const target of [ "alchemy-empty:2", "alchemy-empty:3", "alchemy-empty:4" ] ) {
+		const { f, step } = alchemyFixture( t, [ SWORD, STONE, CATALYST ] );
+		for ( const item of [ SWORD, STONE ] ) {
+			f.ui.event( { kind: "double-activate", id: "slot:" + item.slot } );
+			step();
+		}
+		const [x, y, w, h] = defined( step().controls.find( c => c.id === target ) ).rect;
+		f.ui.event( { kind: "drag", id: "slot:" + CATALYST.slot, dx: 36, dy: 0 } );
+		step();
+		f.ui.event( { kind: "drag-end", id: "slot:" + CATALYST.slot, x: x + w / 2, y: y + h / 2 } );
+		const slots = step().controls.filter( c => c.id.startsWith( "alchemy-slot:" ) ).map( c => c.id );
+		assert.deepEqual( slots, [ SWORD, STONE, CATALYST ].map( item => "alchemy-slot:" + item.slot ), target );
+	}
+});
