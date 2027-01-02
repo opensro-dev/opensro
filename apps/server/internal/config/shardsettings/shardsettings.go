@@ -704,6 +704,10 @@ var Settings = []Setting{
 	// caps per source and "total" over the 04:00 UTC honor day. Empty
 	// caps nothing, the engine as it was.
 	{Env: "SRO_ACTIVITY_HONOR_CAPS", NomadVar: "activity_honor_caps", Default: "", Origin: OriginCustom},
+	// 2027-01-02: a student keeps the Academy's buff until level 90, and the
+	// Guardian earns Activity Honor for a student who gets there
+	// (mentor/student_reward.go). Port-only; off is native.
+	{Env: "SRO_ACADEMY_REWARD", NomadVar: "academy_reward", Default: "off", Origin: OriginCustom},
 	// Owner, 2026-11-12 (#3255): a monthly attendance calendar with
 	// continuity and accumulation tiers. Port-only; off is native:
 	// nothing opens and no snapshot is sent.

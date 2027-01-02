@@ -13,6 +13,7 @@ package honor
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -142,6 +143,12 @@ func (f *fakeStore) HonorSourceWindow(_ string, source string, charID, fromMs, t
 		}
 	}
 	return total, nil
+}
+
+func (f *fakeStore) HonorRewardWritten(_, source, ref string, charID int64) (bool, error) {
+	return slices.ContainsFunc(f.ledger, func(row domain.HonorLedgerRow) bool {
+		return row.Source == source && row.Ref == ref && row.CharID == charID
+	}), nil
 }
 
 func (f *fakeStore) HonorAccountSourceWindow(_ string, source, accountID string, fromMs, toMs int64) (int64, error) {
