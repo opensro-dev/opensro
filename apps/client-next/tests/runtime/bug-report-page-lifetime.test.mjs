@@ -28,6 +28,7 @@ const {
 	takePreviousPage,
 	mobileRestartSummary
 } = await import( sourceFileUrl( "src/engine/runtime/bug-report/page-lifetime.ts" ).href );
+const { restartReportable } = await import( sourceFileUrl( "src/engine/runtime/runtime-phases.ts" ).href );
 const { createDiagnosticUpload } = await import( sourceFileUrl( "src/engine/runtime/bug-report/archive.ts" ).href );
 
 const KEY = "sro:page-lifetime:1";
@@ -434,4 +435,12 @@ test("restart telemetry separates a world hunt from loading and a later backgrou
 	last.elapsedS = 1;
 	assert.doesNotMatch( mobileRestartSummary( page, "iPhone" ), /hunt=/ );
 	endPageLifetime();
+});
+test("a page that resumes its session reports the previous one before the world opens", () => {
+	for ( const phase of [ "connecting", "entering-world", "character-select", "world" ] ) {
+		assert.equal( restartReportable( phase ), true, phase );
+	}
+	for ( const phase of [ "signed-out", "authenticating", "failed" ] ) {
+		assert.equal( restartReportable( phase ), false, phase );
+	}
 });

@@ -52,6 +52,7 @@ import { createTelemetry } from "./runtime-telemetry";
 import { createReportContext } from "./runtime-report-context";
 import { createPresentationRandom } from "./random/random";
 import { createNativeCadence } from "@/engine/foundation/rendering/native-cadence";
+import { browserDisplayClass, phoneDisplay } from "@/engine/foundation/ui/experimental-display";
 import type { UniqueNotifySettings } from "@/engine/foundation/gameplay/unique-status";
 import { createNavigationStream } from "./navigation/navigation";
 import { createFrontend, type FrontendReadiness } from "./frontend/frontend";
@@ -572,7 +573,11 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		frontendReady: () => frontend.worldReady(),
 		gameReady: () =>
 			simulation.session( { kind: "world-ready", travelRevision: presentation.travel()?.revision ?? 0 } ),
-		install: () => assets.install( new URL( BACKGROUND_INSTALL_LIST, location.origin ).href )
+		install: () =>
+			assets.install(
+				new URL( BACKGROUND_INSTALL_LIST, location.origin ).href,
+				phoneDisplay( browserDisplayClass() )
+			)
 	} );
 	const telemetry = createTelemetry( {
 		overload: () => frameWork.stats(),

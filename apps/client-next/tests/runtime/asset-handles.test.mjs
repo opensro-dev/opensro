@@ -304,3 +304,22 @@ test("a warm-up flood on the interface lane never holds the world's stream loads
 	assert.notEqual( model, null, "the model load was admitted while the warm-up ran" );
 	assert.equal( frames, 1, "the model waited no frame behind the warm-up" );
 });
+test("a phone's background install waits for the whole-game row", t => {
+	const { assets, worker } = fixture( t ), list = "https://assets.test/list.json";
+	const installs = () => defined( worker ).messages.filter( m => m.kind === "install" );
+	assets.install( list, true );
+	assets.wholeGameInstall( false );
+	assert.deepEqual( installs(), [] );
+	assets.wholeGameInstall( true );
+	assets.wholeGameInstall( true );
+	assert.deepEqual( installs(), [ { kind: "install", url: list, wholeGame: true } ] );
+	assets.install( list, true );
+	assert.equal( installs().length, 2 );
+});
+test("a desktop's background install starts at once", t => {
+	const { assets, worker } = fixture( t ), list = "https://assets.test/list.json";
+	assets.install( list );
+	assert.deepEqual( defined( worker ).messages.filter( m => m.kind === "install" ), [
+		{ kind: "install", url: list, wholeGame: false }
+	] );
+});

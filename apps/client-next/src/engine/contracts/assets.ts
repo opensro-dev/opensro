@@ -456,7 +456,8 @@ export interface AssetOwner {
 	hdAvailable?(): boolean;
 	cancel( id: number ): void;
 	// Starts the worker's background install once; uses no request slot.
-	install( listUrl: string ): void;
+	// onRequest waits for the whole-game row, as a phone does (#4545).
+	install( listUrl: string, onRequest?: boolean ): void;
 	// Port-only (#3926): the "Download the whole game" row's live state;
 	// the saved state is also read when the worker starts and rides the
 	// install message.
