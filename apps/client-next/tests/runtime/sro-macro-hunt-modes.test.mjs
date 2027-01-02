@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { goldDrop } from "../helpers/ground-loot.mjs";
 import { FIXTURE_SKILL, huntWorld, RANGED_BASICS } from "../helpers/hunt-world.mjs";
-import { attachCoating, castAt, monsterHit, releaseHit } from "../helpers/sro-macro-combat-frames.mjs";
+import { attachCoating, castAt, endCoating, monsterHit, releaseHit } from "../helpers/sro-macro-combat-frames.mjs";
 import { macroAnswer } from "../helpers/sro-macro-frames.mjs";
 
 const MOVE = 9, MOVE_RECEIPT = 10, SELECT = 0x745a, ACTION = 0x72cd, BERSERK = 0x7341;
@@ -207,6 +207,37 @@ for ( const coating of COATINGS ) {
 		g.dispose();
 	});
 }
+
+test("an imbue that ends during the basic attack on one monster is cast again", () => {
+	const basic = RANGED_BASICS[0];
+	const { g, local, mob, other, sent } = huntWorld( 1, false, false, {
+		basic,
+		coating: FIRE_COATING,
+		stacks: [ [ 7, ARROWS, 25 ] ]
+	} );
+	other.appearanceState = [ 2, 0, 0 ];
+	g.step( 10, local );
+	g.step( 110, local );
+	g.receive( castAt( local.gid, local.gid, 61, FIRE_COATING.id ), 200 );
+	attachCoating( g, local.gid, FIRE_COATING.id, 61, 200 );
+	g.step( 201, local );
+	g.receive( { opcode: 0xb2cd, payload: Uint8Array.of( 1, 1 ) }, 210 );
+	g.receive( monsterHit( local.gid, mob.gid, 70, 5 ), 220 );
+	g.step( 3000, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id ], "a running imbue is not pressed again" );
+	g.receive( endCoating( 61 ), 10300 );
+	g.step( 10310, local );
+	g.step( 10320, local );
+	assert.deepEqual( macroSkillPresses( sent ), [ FIRE_COATING.id, FIRE_COATING.id ] );
+	const swings = sent.filter( row => row.opcode === ACTION && row.payload[1] === 1 );
+	assert.equal( swings.length, 1, "the running attack goes on" );
+	// A refused renewal is not repeated on this monster.
+	g.receive( { opcode: 0xb245, payload: Uint8Array.of( 2, 4 ) }, 10330 );
+	g.step( 10340, local );
+	g.step( 25000, local );
+	assert.equal( macroSkillPresses( sent ).length, 2 );
+	g.dispose();
+});
 
 test("a Macro action skill starts after its imbue, not before the first hit", () => {
 	const { g, local, mob, sent } = huntWorld( 1, false, false, {

@@ -94,3 +94,17 @@ export function publishCoatingEffect( g, gid, skill, castToken, now ) {
 	effect.setUint32( 8, effectToken, true );
 	g.receive( { opcode: 0xb419, payload: attach }, now );
 }
+
+/*
+================
+endCoating
+
+The server retires the effect attachCoating opened for castToken.
+================
+*/
+export function endCoating( castToken ) {
+	const payload = new Uint8Array( 5 );
+	payload[0] = 1;
+	new DataView( payload.buffer ).setUint32( 1, castToken + 1, true );
+	return { opcode: 0xb6a0, payload };
+}

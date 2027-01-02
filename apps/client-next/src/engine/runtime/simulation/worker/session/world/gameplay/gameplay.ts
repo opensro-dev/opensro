@@ -10454,6 +10454,21 @@ the held-skill and skill lanes; a return stays latched until the center.
 
 	/*
 ================
+renewSwingCoating
+
+Port-only, custom. The server repeats a basic attack by itself, so the hunt
+requests it once a monster and its initiation coats only the first hits. The
+instant press runs beside the swing and leaves it going. A refused renewal
+stays tried until the next initiation.
+================
+	*/
+	function renewSwingCoating( now: number, local: EntityState, target: EntityState ) {
+		if ( skillPress.queued() ) return;
+		if ( combat.state().vitals.find( row => row.gid === target.gid )?.hp === 0 ) return;
+		checkMacroCoating( now, local, target );
+	}
+	/*
+================
 macroHuntBasicAttack
 
 Run only after Auto-Skills has found no usable attack. The fallback must
@@ -10467,7 +10482,11 @@ not replace an open or held action, or swing on the buff loadout.
 			local.mountedOn ||
 			local.movementMode === MOVEMENT_SEATED
 		) return;
-		if ( !actionSession.released() || localCastHolds( now ) || skillPress.queued() ) return;
+		if ( !actionSession.released() ) {
+			renewSwingCoating( now, local, target );
+			return;
+		}
+		if ( localCastHolds( now ) || skillPress.queued() ) return;
 		const { inventory: bag, inventoryPending } = inventory.state();
 		if ( inventoryPending || (settings.skillOn && macroSkillLoadout( settings, "attack", bag )?.length) ) return;
 		const state = combat.state();
