@@ -54,7 +54,7 @@ import {
 import { destroyNow, type Retire } from "./retirement";
 import { createStagedSlabs, type BufferSlice } from "./buffer-slabs";
 import { isCharacterAnimationExtension } from "@/engine/foundation/animation/character-render-plan";
-import { GPU_FULL, MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
+import { GPU_FULL, GPU_STARTING, MAX_GPU_LAYERS } from "@/engine/foundation/animation/gpu-pose-layers";
 
 // One palette row's words (animation-shader.ts paletteShader): bone base,
 // palette slot, body volume, female.
@@ -783,7 +783,7 @@ export function createGpuAnimationResources( device: GPUDevice, retire: Retire =
 			if ( disposed ) throw Error( "Disposed GPU animation owner" );
 			const { source, model, primitive } = request;
 			const sampled = request.samples;
-			if ( !pipeline || !palettePipeline ) return decline( request, "pipeline unavailable" );
+			if ( !pipeline || !palettePipeline ) return decline( request, failure ? "pipeline failed" : GPU_STARTING );
 			if ( unsupported.has( model ) ) return decline( request, "unsupported model" );
 			if ( !sampled.some( s => s !== null ) ) return decline( request, "no samples" );
 			if ( !primitive.joints.length ) return decline( request, "no joints" );

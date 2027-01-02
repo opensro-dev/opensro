@@ -97,6 +97,9 @@ const { MAX_GPU_LAYERS } = await load( "src/engine/foundation/animation/gpu-pose
 const SAMPLE_WORDS = SAMPLE_HEADER_WORDS + MAX_GPU_LAYERS * LAYER_WORDS;
 globalThis.GPUBufferUsage = { UNIFORM: 1, COPY_DST: 2, STORAGE: 4 };
 // WebGPU's default minStorageBufferOffsetAlignment.
+const { GPU_STARTING } = await import(
+	"../../src/engine/foundation/animation/gpu-pose-layers.ts"
+);
 const ALIGNMENT = 256;
 /*
 ================
@@ -370,11 +373,19 @@ test("STEP phase cannot round forward across a key; cancellation drops the strea
 	f.owner.dispose();
 	assert.ok( f.buffers.every( b => b.destroyed === 1 ) );
 });
+test("a pass still compiling its pipelines says so, and takes the same request once they are there", async () => {
+	const f = fixture(), samples = [ single( f.clip, 0 ) ];
+	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, samples ), false );
+	assert.equal( f.decisions.at( -1 ), GPU_STARTING );
+	await f.owner.ready;
+	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, samples ), true );
+	f.owner.dispose();
+});
 test("failed pipeline permits CPU fallback; a failed binding still retires every owned buffer", async () => {
 	const f = fixture( { reject: true } );
 	await f.owner.ready;
 	assert.equal( f.prepare( f.source, f.output, f.model, f.primitive, [ single( f.clip, 0 ) ] ), false );
-	assert.equal( f.decisions.at( -1 ), "pipeline unavailable" );
+	assert.equal( f.decisions.at( -1 ), "pipeline failed" );
 	assert.match( f.owner.stats().failure, /pipeline failed/ );
 	f.owner.dispose();
 	const g = fixture( { failBinding: true } );

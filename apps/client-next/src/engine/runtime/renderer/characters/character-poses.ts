@@ -15,7 +15,7 @@ so a measurement window subtracts two readings.
 */
 import type { CharacterActor, CharacterLayer, CharacterModel } from "@/engine/contracts/character";
 import type { Degradation } from "@/engine/contracts/network";
-import { gpuTablesFull } from "@/engine/foundation/animation/gpu-pose-layers";
+import { GPU_STARTING, gpuTablesFull } from "@/engine/foundation/animation/gpu-pose-layers";
 import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
 import { NATIVE_FRAME_MS } from "@/engine/foundation/rendering/native-cadence";
 import {
@@ -878,10 +878,12 @@ export function createCharacterPoses(
 		A declined batch uses CPU palettes. Each model and reason is reported
 		once, the reason first: an outfit's model name outgrows a log line. A
 		development build throws for a model or pose the pass cannot run, but
-		not for full tables (gpuTablesFull): there a crowd is only slower.
+		not for full tables (gpuTablesFull): there a crowd is only slower. A
+		pass still compiling its pipelines refuses nothing (GPU_STARTING).
 		================
 		*/
 		reportGpuRefusal( model: string, reason: string ) {
+			if ( reason === GPU_STARTING ) return;
 			const key = model + ": " + reason;
 			if ( reportedRefusals.has( key ) ) return;
 			reportedRefusals.add( key );
