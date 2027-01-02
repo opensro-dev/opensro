@@ -20,10 +20,11 @@ import (
 	"opensro.online/server/internal/game/world/simulation"
 )
 
-// openGroundTiles is how many joined walkable tiles make open country: 4096
-// tiles of 20 units are four ninths of a region. The closed hilltops the
-// live Treasure Rush of 2 January 2027 placed chests on hold 91 and 891.
-const openGroundTiles = 4096
+// openGroundTiles is how many joined walkable tiles make open country. The
+// closed hilltops the live Treasure Rush of 2 January 2027 placed chests on
+// hold 91 and 891. The smallest ground where the original's field uniques
+// live, Lord Yarkan's in the Niya Remains, holds 3299 and must pass.
+const openGroundTiles = 2048
 
 /*
 ================
