@@ -49,9 +49,13 @@ export function createJsonDocuments(): JsonDocuments {
 	/*
 	================
 	admit
+
+	Starts a step late: reading holds this promise by then, so even a
+	reader that throws at the call is forgotten and the next caller reads.
 	================
 	*/
 	async function admit( path: string, read: DocumentRead ) {
+		await null;
 		try {
 			parsed.set( path, receivedJson( await read( path ) ) );
 		} finally {

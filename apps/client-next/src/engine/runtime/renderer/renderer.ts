@@ -5,6 +5,7 @@ renderer.ts - GPU resource lifetime and ordered scene, character and UI passes
 
 ===========================================================================
 */
+import { freeNativeTexture } from "@/engine/foundation/assets/received-file";
 import { pickVolumeDepth } from "@/engine/foundation/rendering/pick-volume";
 import { createFireworksStage } from "./fireworks-stage";
 import { shownWeather } from "@/engine/foundation/rendering/shown-weather";
@@ -846,11 +847,15 @@ export function createRenderer(
 		/*
 		================
 		setUiTexture
+
+		A replaced or dropped texture gives back its pixels: a bitmap is
+		closed, a native texture's levels are freed.
 		================
 		*/
 		setUiTexture( id, image ) {
 			const old = uiTextures.get( id );
 			if ( old !== image && old instanceof ImageBitmap ) old.close();
+			else if ( old && old !== image && "kind" in old ) freeNativeTexture( old );
 			if ( image ) uiTextures.set( id, image );
 			else uiTextures.delete( id );
 			dirtyUi.add( id );
