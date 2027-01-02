@@ -1,12 +1,13 @@
 /*
 ===========================================================================
 
-navigation-order.test.mjs - a region's walking data in the server's order
+navigation-order.test.mjs - a region's own walking data comes first
 
-Bordering sectors list the same border object with slightly different
-rounding, and a walk keeps the first of two equal candidates. The decoder
-(runtime/assets/worker/navigation/navigation.ts) therefore lists the nine
-sectors by dz, then dx, as the server does, wherever each one came from.
+Bordering sectors list the same border object, but only its own sector holds
+the links to the object it leads to, and a walk keeps the first of two equal
+candidates. The decoder (runtime/assets/worker/navigation/navigation.ts)
+therefore lists the requested sector before its eight neighbours.
+temple-bridge.test.mjs walks such a bridge on the built data.
 
 ===========================================================================
 */
@@ -44,7 +45,7 @@ function sector( sectorX, sectorY ) {
 	};
 }
 
-test("the nine sectors come in dz, dx order, not the bundle's own sector first", async () => {
+test("the requested sector comes before its neighbours", async () => {
 	const regionsById = {}, files = new Map();
 	for ( const offset of ORDER ) {
 		const [dx, dz] = offset.split( "," ).map( Number ), x = CENTER_X + dx, z = CENTER_Z + dz;
@@ -59,5 +60,7 @@ test("the nine sectors come in dz, dx order, not the bundle's own sector first",
 		CENTER_X | CENTER_Z << 8,
 		async path => files.get( path )
 	);
-	assert.deepEqual( product.navmesh.regions.map( row => `${row.dx},${row.dz}` ), ORDER );
+	const listed = product.navmesh.regions.map( row => `${row.dx},${row.dz}` );
+	assert.equal( listed[0], "0,0" );
+	assert.deepEqual( new Set( listed ), new Set( ORDER ) );
 });
