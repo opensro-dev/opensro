@@ -175,6 +175,8 @@ presentUpdate
 		presentUpdate() {}
 	} );
 	owners.release.newerAvailable = () => false;
+	// No earlier page of this tab ended without a report.
+	owners["bug-report"].takeRestart = () => undefined;
 	Object.assign( owners.input, {
 		drain: () => null,
 		error: () => null,

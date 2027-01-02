@@ -754,7 +754,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	}
 
 	const frameLoop = startFrameLoop( {
-		restart: bugReport.restart,
+		takeRestart: bugReport.takeRestart,
 		lifetime,
 		dispose,
 		state,
