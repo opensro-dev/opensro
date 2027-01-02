@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Iterator
 
 
+from core.lock_owner_process import owner_process_gone
 from core.sro_paths import GENERATED_ROOT, checkout_state_path, resolve_build_state_root
 from core.state_layout import state_path
 
@@ -365,11 +366,9 @@ def is_stale_record(record: dict | None, mtime_ms: int | None, stale_ms: int) ->
 		pid = int(pid_value) if pid_value is not None else 0
 	except (TypeError, ValueError):
 		pid = 0
-	if pid > 0 and not process_alive(pid):
-		return True
 	heartbeat_at = str(record.get("heartbeatAt") or record.get("startedAt") or "")
 	heartbeat_age_ms = int(time.time() * 1000) - parse_iso_ms(heartbeat_at)
-	return heartbeat_age_ms > stale_ms
+	return heartbeat_age_ms > stale_ms or owner_process_gone(pid, parse_iso_ms(str(record.get("startedAt") or "")), heartbeat_age_ms)
 
 
 # ================
@@ -602,48 +601,6 @@ def read_state_file(file_path: Path) -> tuple[int | None, dict | None]:
 def read_owner(owner_path: Path) -> dict[str, object] | None:
 	_, record = read_state_file(owner_path)
 	return record
-
-
-# ================
-# process_alive
-# ================
-def process_alive(pid: int) -> bool:
-	if sys.platform == "win32":
-		return windows_process_alive(pid)
-	try:
-		os.kill(pid, 0)
-		return True
-	except PermissionError:
-		return True
-	except OSError:
-		return False
-
-
-# ================
-# windows_process_alive
-# ================
-def windows_process_alive(pid: int) -> bool:
-	# os.kill(pid, 0) is NOT a liveness probe on Windows: any signal other than
-	# CTRL_C_EVENT/CTRL_BREAK_EVENT goes through TerminateProcess, so probing a
-	# live lock holder would kill it (with exit code 0, no less). Query instead.
-	import ctypes
-
-	PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-	ERROR_ACCESS_DENIED = 5
-	STILL_ACTIVE = 259
-
-	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-	handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-	if not handle:
-		# Access denied means the pid exists but belongs to another user.
-		return ctypes.get_last_error() == ERROR_ACCESS_DENIED
-	try:
-		exit_code = ctypes.c_ulong()
-		if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-			return True
-		return exit_code.value == STILL_ACTIVE
-	finally:
-		kernel32.CloseHandle(handle)
 
 
 # ================

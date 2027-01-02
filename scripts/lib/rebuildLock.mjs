@@ -21,7 +21,8 @@ Both this file and rebuild_lock.py speak the same on-disk protocol:
 
 All state transitions happen under the mutex; the holds themselves are the
 files above, heartbeated by their owners and reaped by contenders when the
-owner's pid is gone or its heartbeat goes stale. An owner.json with no
+owner's process is gone (lockOwnerProcess.mjs: its pid may already belong to
+another one) or its heartbeat goes stale. An owner.json with no
 "mode" field is a pre-reader/writer holder and is treated as a writer, so
 an older checkout's exclusive hold still excludes a newer reader or writer
 (and a newer writer still publishes an owner.json an older contender waits
@@ -40,6 +41,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkoutStatePath, GENERATED_ROOT, resolveBuildStateRoot, statePath } from "./generatedRoot.mjs";
+import { ownerProcessGone } from "./lockOwnerProcess.mjs";
 import { openRunTemp } from "./runTemp.mjs";
 import { runCommandUnderLock } from "./rebuildLockCli.mjs";
 
@@ -519,13 +521,9 @@ function isStaleRecord( file, staleMs ) {
 	if ( !record ) {
 		return Date.now() - file.mtimeMs > OWNER_PUBLICATION_GRACE_MS;
 	}
-	const pid = Number( record.pid );
-	if ( Number.isInteger( pid ) && pid > 0 && !isProcessAlive( pid ) ) {
-		return true;
-	}
 	const heartbeatMs = Date.parse( record.heartbeatAt ?? record.startedAt ?? "" );
 	const heartbeatAgeMs = Number.isFinite( heartbeatMs ) ? Date.now() - heartbeatMs : Number.POSITIVE_INFINITY;
-	return heartbeatAgeMs > staleMs;
+	return heartbeatAgeMs > staleMs || ownerProcessGone( record, heartbeatAgeMs );
 }
 
 /*
@@ -771,21 +769,6 @@ async function readOwner( lockDir ) {
 		return JSON.parse( text );
 	} catch {
 		return undefined;
-	}
-}
-
-/*
-================
-isProcessAlive
-================
-*/
-function isProcessAlive( pid ) {
-	if ( pid === process.pid ) return true;
-	try {
-		process.kill( pid, 0 );
-		return true;
-	} catch ( error ) {
-		return error?.code === "EPERM";
 	}
 }
 
