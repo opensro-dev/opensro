@@ -34,7 +34,7 @@ type TradeQuote struct {
 	SellPrice uint32 `json:"sellPrice" doc:"What this trader pays for one, before the fortress tax."`
 	Profit    int64  `json:"profit" doc:"sellPrice minus basePrice."`
 	// RouteBonus is the shard's route profit percent (action/tradetiers.go).
-	RouteBonus int64 `json:"routeBonus,omitempty" doc:"Port-only (SRO_TRADE_TIERS): the percent this route adds to the profit, Jangan to or from Donwhang 50, Hotan 100, Samarkand 200, Constantinople 300. sellPrice and profit already include it."`
+	RouteBonus int64 `json:"routeBonus,omitempty" doc:"Port-only (SRO_TRADE_TIERS): the percent this route adds to the profit, Jangan to or from Donwhang 150, Hotan 300, Samarkand 400, Constantinople 500 by default. sellPrice and profit already include it."`
 }
 
 /*
