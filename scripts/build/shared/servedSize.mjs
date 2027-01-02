@@ -5,8 +5,8 @@ servedSize.mjs - the bytes a player downloads, from the pack manifest
 
 Packs are what the host serves for game data: the published size is every
 pack. The member compression lives inside the packs (SROPACK2), so a pack's
-manifest bytes are its wire bytes. The ceiling is 80% of the original PK2
-payload.
+manifest bytes are its wire bytes. The ceiling is a fixed size for every
+pack together, the alternative texture formats included.
 
 No one device needs every pack: a texture may be published in several
 formats, and a device is served one of them. deviceReach adds up the files
@@ -26,8 +26,10 @@ import {
 // ORIGINAL_PK2_BYTES is the retail v1.150 client's PK2 payload.
 export const ORIGINAL_PK2_BYTES = 2_356_998_144;
 
-// SERVED_CEILING_BYTES bounds the published packs at 80% of the original.
-export const SERVED_CEILING_BYTES = Math.floor( ORIGINAL_PK2_BYTES * 0.8 );
+// SERVED_CEILING_BYTES bounds the published packs at 4 GiB. Until 2027-01-02 it
+// was 80% of the original PK2s, set before each texture shipped in several
+// formats and before content the original never had (#6782).
+export const SERVED_CEILING_BYTES = 4 * 1024 ** 3;
 
 // STARTUP_LOAD is the load label of the groups the title and login draw from.
 // The client does not preload a group because of it (ASSET_DELIVERY.md).
