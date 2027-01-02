@@ -278,11 +278,7 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 		if math.Abs(h-p.Y) >= 2 && c.World.BoatMooring == nil {
 			// Recover a route interrupted by a ground-only action before publishing the crew.
 			p.Y = h
-			rt.Worlds.Update(simulation.WorldKey(division, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
-				w.SettleLive(now)
-				w.Spawn = p
-				w.SpawnSet = true
-			})
+			rt.restoreBoatHeight(division, c, p, now)
 		}
 		slot := simulation.BerthIndex(p)
 		f.observeBerth(gid, c.World.BoatVoyage, slot, now, c.World.BoatMooring == nil && v.World.MovingAt(now))
@@ -375,10 +371,7 @@ func (rt *Runtime) AdvanceBoats(division string, now int64, views []simulation.S
 		if now-c.World.BoatVoyage < voyageHourMs && !(now < f.demandUntil && now-f.emptySince[id] >= 300000) {
 			continue
 		}
-		if rt.deps.Update(c, "boat-travel", func() bool {
-			clearVoyage(c)
-			return true
-		}) {
+		if rt.endVoyage(c) {
 			delete(f.emptySince, id)
 			f.demandUntil = 0
 			delete(f.captains, id)
@@ -628,4 +621,17 @@ func (f *boatFleet) nearbyShips(gid uint32, c *enterworld.Character, pose simula
 		nearby = append(nearby, row)
 	}
 	return nearby
+}
+
+/*
+================
+restoreBoatHeight
+================
+*/
+func (rt *Runtime) restoreBoatHeight(division string, c *enterworld.Character, p simulation.Spawn, now int64) {
+	rt.Worlds.Update(simulation.WorldKey(division, c.Name), func() simulation.WorldState { return simulation.SeedWorldState(c) }, func(w *simulation.WorldState) {
+		w.SettleLive(now)
+		w.Spawn = p
+		w.SpawnSet = true
+	})
 }

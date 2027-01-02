@@ -37,7 +37,7 @@ func (rt *Runtime) resumeVoyage(division string, c *enterworld.Character) {
 	}
 	if rt.BoatSurface == nil {
 		// Entry already selected the land spawn. Only remove the voyage flags.
-		rt.deps.Update(c, "boat-travel", func() bool { clearVoyage(c); return true })
+		rt.endVoyage(c)
 		return
 	}
 	now := rt.Now().UnixMilli()
@@ -52,7 +52,9 @@ func (rt *Runtime) resumeVoyage(division string, c *enterworld.Character) {
 	}
 	slot := simulation.BerthIndex(hull)
 	_, wet := rt.BoatSurface(hull)
-	if wet && (!moored || (slot >= 0 && now-c.World.BoatVoyage < voyageHourMs)) {
+	// AdvanceBoats checks voyage age after the crew is known. A returning
+	// captain can have an old voyage, a new berth and riders still aboard.
+	if wet && (!moored || slot >= 0) {
 		if c.World.BoatCaptain != 0 || slot < 0 {
 			return
 		}
@@ -65,4 +67,16 @@ func (rt *Runtime) resumeVoyage(division string, c *enterworld.Character) {
 		}
 	}
 	rt.moveBetweenDeckAndShore(division, c, live, nil, nil, 0, 0)
+}
+
+/*
+================
+endVoyage
+================
+*/
+func (rt *Runtime) endVoyage(c *enterworld.Character) bool {
+	return rt.deps.Update(c, "boat-travel", func() bool {
+		clearVoyage(c)
+		return true
+	})
 }

@@ -308,3 +308,96 @@ func TestBerthStayFollowsParkingNotPassengers(t *testing.T) {
 		t.Fatal("returning ship lost parking time")
 	}
 }
+
+func TestBoatResumeOldVoyageAtNewMooring(t *testing.T) {
+	captain := rebirthTestCharacter(20, 100)
+	captain.ID = 1
+	rider := rebirthTestCharacter(20, 100)
+	rider.ID = 2
+	rider.Name = "Shipmate"
+	rt, clock := newTestRuntime(captain, testItems())
+	rt.BoatSurface = func(p simulation.Spawn) (float64, bool) { return 50, simulation.BerthIndex(p) >= 0 }
+	rt.deps.(*enterworld.Deps).Characters = enterworld.StaticCharacterSource{testDivision: {captain, rider}}
+	gid := enterworld.ObjectIDForCharacter(captain)
+	captain.World.BoatDock = captain.World.Spawn
+	captain.World.BoatMooring = worldSpawnFromMission(simulation.MarinaPoint(0, false))
+	captain.World.Spawn = worldSpawnFromMission(gullPlank)
+	captain.World.BoatVoyage = clock.now.Add(-59 * time.Minute).UnixMilli()
+	rider.World.BoatDock = rider.World.Spawn
+	rider.World.Spawn = captain.World.BoatMooring
+	rider.World.BoatCaptain = gid
+	rider.World.BoatVoyage = captain.World.BoatVoyage
+	tick := func(players ...*enterworld.Character) {
+		var views []simulation.SessionView
+		for _, p := range players {
+			views = append(views, simulation.SessionView{DivisionID: testDivision, WorldInstance: domain.DefaultWorldInstance, CharacterID: p.ID, World: simulation.SeedWorldState(p)})
+		}
+		rt.AdvanceBoats(testDivision, clock.NowMs(), views)
+	}
+	tick(captain, rider)
+	until := rt.fleet(testDivision).stays[0].until
+	clock.now = clock.now.Add(2 * time.Minute)
+	tick(rider)
+	clock.now = clock.now.Add(time.Second)
+	rt.resumeVoyage(testDivision, captain)
+	tick(captain, rider)
+	clock.now = clock.now.Add(6 * time.Second)
+	tick(captain, rider)
+	if captain.World.BoatMooring == nil || rider.World.BoatCaptain != gid || rt.fleet(testDivision).stays[0].until != until {
+		t.Fatal("captain reconnect ended an occupied voyage or reset its parking deadline")
+	}
+	tick(captain)
+	if captain.World.BoatDock != nil {
+		t.Fatal("empty expired voyage survived")
+	}
+}
+
+func TestMarinaPartialLandingRetriesOnlyRemainingCrew(t *testing.T) {
+	captain := rebirthTestCharacter(20, 100)
+	captain.ID = 1
+	rt, clock := newTestRuntime(captain, testItems())
+	gid := enterworld.ObjectIDForCharacter(captain)
+	now := clock.NowMs()
+	hull := simulation.MarinaPoint(0, false)
+	captain.World.BoatDock = captain.World.Spawn
+	captain.World.Spawn = worldSpawnFromMission(hull)
+	captain.World.BoatVoyage = now - voyageHourMs
+	rider := rebirthTestCharacter(20, 100)
+	rider.Name = "Shipmate"
+	rider.ID = 2
+	rider.World.BoatDock = rider.World.Spawn
+	rider.World.Spawn = worldSpawnFromMission(hull)
+	rider.World.BoatCaptain = gid
+	rider.World.BoatVoyage = captain.World.BoatVoyage
+	rid := enterworld.ObjectIDForCharacter(rider)
+	rt.deps.(*enterworld.Deps).Characters = enterworld.StaticCharacterSource{testDivision: {captain, rider}}
+	f := rt.fleet(testDivision)
+	f.captains = map[uint32]*enterworld.Character{gid: captain}
+	f.stays[0] = berthStay{gid, captain.World.BoatVoyage, now}
+	ships := map[uint32]*visibleBoat{gid: {GID: gid, Pose: hull, Crew: []deckStep{{GID: gid}, {GID: rid}}}}
+	online := map[uint32]*enterworld.Character{gid: captain, rid: rider}
+	poses := map[uint32]simulation.Spawn{gid: hull, rid: hull}
+	for i := uint32(1); i <= 100; i++ {
+		spot, ok := simulation.FreeQuaySpot(0, poses)
+		if !ok {
+			break
+		}
+		poses[i] = spot
+	}
+	delete(poses, 1)
+	release := func() []simulation.DivisionFrames {
+		return rt.releaseOverdueBerths(testDivision, now, f, ships, online, poses, nil)
+	}
+	first := release()
+	if len(first) != 2 || first[0].OnlyCharacterID != rider.ID || aboardShip(rider) || !aboardShip(captain) || ships[gid] == nil || len(ships[gid].Crew) != 1 {
+		t.Fatal("only the passenger should land")
+	}
+	if len(release()) != 0 || ships[gid] == nil {
+		t.Fatal("occupied dock spot reused")
+	}
+	delete(poses, 2)
+	last := release()
+	if len(last) != 2 || last[0].OnlyCharacterID != captain.ID || aboardShip(captain) || ships[gid] != nil || len(release()) != 0 {
+		t.Fatal("failed to release exactly once")
+	}
+}

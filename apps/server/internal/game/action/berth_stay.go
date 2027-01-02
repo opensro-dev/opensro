@@ -55,7 +55,7 @@ func (rt *Runtime) releaseOverdueBerths(division string, now int64, f *boatFleet
 			continue
 		}
 		if owner.World.BoatMooring != nil {
-			ok = rt.deps.Update(owner, "boat-travel", func() bool { clearVoyage(owner); return true })
+			ok = rt.endVoyage(owner)
 		} else {
 			out, ok = rt.landOccupant(division, owner, slot, poses, out)
 		}
