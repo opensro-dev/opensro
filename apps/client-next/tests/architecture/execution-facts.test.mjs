@@ -17,6 +17,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 import { executionFlow } from "../../tools/execution/flow.mjs";
 import { extractFacts, factKeys, readProject } from "../../tools/execution/facts.mjs";
 import { pruneStore, readStored, writeStored } from "../../tools/execution/facts-store.mjs";
@@ -35,6 +38,7 @@ const TSCONFIG = {
 	},
 	include: [ "src/**/*.ts" ]
 };
+const FACTS_MODULE = fileURLToPath( new URL( "../../tools/execution/facts.mjs", import.meta.url ) );
 const HOUR_MS = 3600000;
 const DAY_MS = 24 * HOUR_MS;
 // Past the shared cache retention (cacheRetention.mjs, 14 days).
@@ -135,6 +139,47 @@ test("a key changes with its type closure and only with it", ( t ) => {
 	fs.appendFileSync( path.join( dir, "src/b.ts" ), "// edited\n" );
 	assert.notEqual( keyOf( "main.ts" ), main, "main imports b: its facts are re-extracted" );
 	assert.equal( keyOf( "other.ts" ), other, "other imports nothing: its facts are kept" );
+});
+
+/*
+================
+extraction
+
+One extraction child, as loadFacts starts it, over a whole fixture project.
+================
+*/
+async function extraction( dir, store, name ) {
+	const project_ = readProject( dir ), keys = factKeys( dir, project_ );
+	const rows = project_.sources.map( source => ({
+		source,
+		key: keys.get( source ),
+		name: path.relative( dir, source ).replaceAll( "\\", "/" )
+	}) );
+	const request = path.join( dir, `${name}-request` ), reply = path.join( dir, `${name}-reply` );
+	fs.writeFileSync( request, JSON.stringify( { base: dir, store, rows } ) );
+	const child = spawn( process.execPath, [ FACTS_MODULE, "--execution-facts-child", request, reply ], {
+		stdio: "ignore",
+		windowsHide: true
+	} );
+	const [code] = await once( child, "exit" );
+	assert.equal( code, 0 );
+	return JSON.parse( fs.readFileSync( reply, "utf8" ) );
+}
+
+/*
+================
+two extractions started together do the work once
+
+The second waits for the first and answers from what it stored: each holds
+several gigabytes on the real client.
+================
+*/
+test("two extractions started together do the work once", async ( t ) => {
+	const dir = project( t ), store = path.join( dir, "store" );
+	const [one, two] = await Promise.all( [ extraction( dir, store, "one" ), extraction( dir, store, "two" ) ] );
+	assert.deepEqual( [ one.extracted, two.extracted ].sort(), [ 0, 4 ] );
+	assert.deepEqual( one.facts, two.facts );
+	assert.deepEqual( one.facts, extractFacts( dir, readProject( dir ).sources ) );
 });
 
 /*
