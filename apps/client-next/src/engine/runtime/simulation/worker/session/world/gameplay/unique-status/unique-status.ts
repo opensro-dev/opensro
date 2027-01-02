@@ -12,7 +12,7 @@ sends nothing at all.
 
 Body, little-endian: snapshot is u64 serverNowMs, u16 count, then the
 rows; an update is u64 serverNowMs and one row. A row is u32 refObjID,
-u8 nameLength, name bytes, u8 level, two unused bytes, u8 alive, u64
+u8 nameLength, name bytes, u8 level, u16 baseRefObjID, u8 alive, u64
 diedAtMs (0 = never), u8 killerLength, killer bytes.
 
 ===========================================================================
@@ -46,6 +46,7 @@ function readUniqueStatusRow( p: Uint8Array, v: DataView, at: number ): readonly
 	const name = names.decode( p.subarray( at, at + nameLength ) );
 	at += nameLength;
 	const level = p[at]!;
+	const baseRefObjId = v.getUint16( at + 1, true );
 	const alive = p[at + 3] !== 0;
 	const diedAtMs = Number( v.getBigUint64( at + 4, true ) );
 	at += 12;
@@ -53,7 +54,7 @@ function readUniqueStatusRow( p: Uint8Array, v: DataView, at: number ): readonly
 	at += 1;
 	if ( at + killerLength > p.length ) throw new Error( "Truncated unique status row" );
 	const killer = names.decode( p.subarray( at, at + killerLength ) );
-	return [ { refObjId, name, level, alive, diedAtMs, killer }, at + killerLength ];
+	return [ { refObjId, baseRefObjId, name, level, alive, diedAtMs, killer }, at + killerLength ];
 }
 
 /*

@@ -239,6 +239,8 @@ type MonsterState struct {
 	// pairCopies is each field unique's STR and INT copy, by the base's
 	// reference id (SetUniquePairs); empty is native.
 	pairCopies map[uint32][2]uint32
+	// copyBases is pairCopies the other way: each copy's normal unique.
+	copyBases map[uint32]uint32
 	// tombChain owns the Qin-Shi tomb trigger chain (#2362); installed
 	// by bootstrap only while SRO_QINSHI_TOMB is on, nil otherwise.
 	tombChain *TombChain

@@ -21,7 +21,8 @@ references only: the field keeps its native uniques, and a game master or an
 event spawns the normal, the STR or the INT build by its reference. "pairs" loads the
 same references, and each field spawn is then one of two: the normal unique,
 or its STR and INT copy on two distant spawn points
-(simulation/unique_pairs.go). "on" gives the field uniques' copies the field
+(simulation/unique_pairs.go), told as one appearance and as the copy's own
+kill. "on" gives the field uniques' copies the field
 for good, as follows. The bosses of strIntEventBases have copies for events
 only, whatever the setting.
 

@@ -33,6 +33,7 @@ import {
 	uniqueNotifySettings,
 	uniqueStatusAlertText,
 	uniqueStatusFlips,
+	uniqueStatusSpecies,
 	type UniqueNotifySettings,
 	type UniqueStatusFlip,
 	type UniqueStatusTab
@@ -241,7 +242,7 @@ is not this window's.
 				tab = id.slice( "unique-status-tab:".length ) as UniqueStatusTab;
 				firstRow = 0;
 			} else if ( id.startsWith( "unique-status-mark:" ) ) {
-				const refObjId = Number( id.slice( "unique-status-mark:".length ) );
+				const refObjId = Number( id.split( ":" )[1] );
 				const refs = draft.refs.includes( refObjId ) ?
 					draft.refs.filter( ( ref ) => ref !== refObjId ) :
 					[ ...draft.refs, refObjId ].sort( ( a, b ) => a - b );
@@ -359,7 +360,8 @@ old change.
 			lastRows = feed.rows;
 			if ( !enabled || previous === null ) return [];
 			return uniqueStatusFlips( previous, feed.rows ).filter( ( flip ) =>
-				saved.refs.includes( flip.row.refObjId ) && (flip.spawned ? saved.spawns : saved.deathsToo)
+				saved.refs.includes( uniqueStatusSpecies( flip.row ) ) &&
+				(flip.spawned ? saved.spawns : saved.deathsToo)
 			);
 		},
 		/*

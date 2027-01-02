@@ -23,7 +23,7 @@ Body, little-endian:
 	snapshot: u64 serverNowMs, u16 count, count x row
 	update:   u64 serverNowMs, row
 	row:      u32 refObjID, u8 nameLength, name bytes, u8 level,
-	          u16 0 (once a region), u8 alive (0 or 1), u64 diedAtMs (0 = never),
+	          u16 baseRefObjID (0 = its own row), u8 alive (0 or 1), u64 diedAtMs (0 = never),
 	          u8 killerLength, killer bytes
 
 ===========================================================================
@@ -31,7 +31,10 @@ Body, little-endian:
 
 package wire
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"math"
+)
 
 // OpUniqueStatusSnapshot is the port-only S->C full unique state list.
 const OpUniqueStatusSnapshot uint16 = 0x3FC4
@@ -48,13 +51,16 @@ const uniqueStatusMaxName = 64
 // UniqueStatusRow is one unique's state for the window: its display
 // name, whether it is alive, and its last recorded kill (zero diedAtMs
 // and an empty killer until the first one since the record began).
+// BaseRefObjID is set on a STR or an INT copy's row: the unique it is a
+// version of, so the window keeps the two together and one mark covers both.
 type UniqueStatusRow struct {
-	RefObjID uint32
-	Name     string
-	Level    uint8
-	Alive    bool
-	DiedAtMs int64
-	Killer   string
+	RefObjID     uint32
+	BaseRefObjID uint32
+	Name         string
+	Level        uint8
+	Alive        bool
+	DiedAtMs     int64
+	Killer       string
 }
 
 /*
@@ -75,8 +81,13 @@ func appendUniqueStatusRow(out []byte, row UniqueStatusRow) []byte {
 	out = append(out, uint8(len(name)))
 	out = append(out, name...)
 	out = append(out, row.Level)
-	// Clients built before the row lost its region still read two bytes here.
-	out = append(out, 0, 0)
+	// Two bytes that once held a region; older clients skip them. Every
+	// field unique's reference fits, and one that did not would stand alone.
+	base := row.BaseRefObjID
+	if base > math.MaxUint16 {
+		base = 0
+	}
+	out = binary.LittleEndian.AppendUint16(out, uint16(base))
 	if row.Alive {
 		out = append(out, 1)
 	} else {

@@ -14,7 +14,8 @@ dispatches (unique-status-tab:/-mark:/-spawns/-deaths/-sound/-browser/-save/-scr
 Row text is shaped here from the server's clock, run forward by the
 caller: the Died column reads "HH:MM (x min ago)" beside the killer,
 both only while the unique is dead, and the footer reminds the player the times are server time. Nothing
-here knows a respawn time, and none is drawn.
+here knows a respawn time, and none is drawn. A unique that spawned as its
+STR and INT copy takes two rows, one for each.
 
 ===========================================================================
 */
@@ -26,6 +27,7 @@ import {
 	uniqueStatusAgo,
 	uniqueStatusClock,
 	uniqueStatusRows,
+	uniqueStatusSpecies,
 	uniqueStatusState,
 	type UniqueNotifySettings,
 	type UniqueStatusTab
@@ -199,8 +201,10 @@ export function uniqueStatusView(
 
 	rows.slice( firstRow, firstRow + UNIQUE_STATUS_PAGE_ROWS ).forEach( ( row, i ) => {
 		const top = py + LIST_TOP + i * ROW_PITCH,
-			markId = "unique-status-mark:" + row.refObjId,
-			marked = input.draft.refs.includes( row.refObjId );
+			species = uniqueStatusSpecies( row ),
+			// The unique to mark, then the row: a pair's two controls need two ids.
+			markId = `unique-status-mark:${species}:${row.refObjId}`,
+			marked = input.draft.refs.includes( species );
 		if ( input.hover === markId ) {
 			ops.push( {
 				kind: "rect",

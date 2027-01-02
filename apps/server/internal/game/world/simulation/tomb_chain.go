@@ -801,7 +801,7 @@ func (s *MonsterState) spawnChainInstanceLocked(state *divisionMonsterState, nes
 	armLifetimeLocked(state, instance, nowMs)
 	if instance.Announces() {
 		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(5, ref.RefObjID, ""))
-		state.markUniqueSpawn(ref.RefObjID, gid, nest.RegionID, nowMs)
+		state.markUniqueSpawn(ref.RefObjID, uniqueSpawn{refObjID: ref.RefObjID, gid: gid, regionID: nest.RegionID, atMs: nowMs})
 	}
 	if state.movers == nil {
 		state.movers = newMoverStorage(nil)

@@ -113,6 +113,12 @@ type Sources struct {
 	KillPage int
 	// Uniques returns every unique's live state (MonsterState.UniqueStates).
 	Uniques func() []simulation.UniqueState
+	// UniqueBase returns the normal unique a STR or INT copy stands for and
+	// any other reference itself (MonsterState.UniqueBaseRef); nil knows no
+	// copies.
+	UniqueBase func(refObjID uint32) uint32
+	// UniqueBuild returns "STR" or "INT" for a copy's reference, else "".
+	UniqueBuild func(refObjID uint32) string
 	// UniqueName returns a unique's display name, or "" for its codename.
 	UniqueName func(refObjID uint32) string
 	// GuildOf returns the character's guild name and rank, or "" for none.
