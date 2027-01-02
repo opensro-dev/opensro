@@ -4286,6 +4286,7 @@
 				"network",
 				"renderer",
 				"state",
+				"targetEffects",
 				"visualActors"
 			]
 		},
@@ -4301,7 +4302,8 @@
 			"provider": "src/engine/runtime/bug-report/diagnostic-state.ts",
 			"functions": [
 				"diagnosticActors",
-				"diagnosticMovers"
+				"diagnosticMovers",
+				"diagnosticTargetEffects"
 			]
 		},
 		{
