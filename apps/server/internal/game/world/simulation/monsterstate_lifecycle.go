@@ -506,6 +506,12 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	if s.anchorHeld(state, nest) {
 		return false
 	}
+	// Port-only (SRO_STR_INT_UNIQUES=pairs): this spawn may be a unique's two
+	// copies instead (unique_pairs.go).
+	pair, paired := s.planUniquePair(state, index, nest)
+	if paired {
+		nest.RefObjID = pair.hereRef
+	}
 	ref := s.template.Refs[nest.RefObjID]
 	roll := monster.RollNativeSpawn(ref, nest, n.partyArmed, s.randomWord)
 	// The replace table applies in a normal world only (the v1.188 nest
@@ -534,14 +540,54 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	if s.counter >= domain.MaxMonsterGIDCounter {
 		return false
 	}
+	hatched := nestHatch{index: index, nest: nest, ref: ref, roll: roll, spawn: spawn, toldRef: ref.RefObjID}
+	if paired {
+		hatched.toldRef = pair.baseRef
+	}
+	gid := s.hatchNest(state, hatched, nowMs)
+	if rolled&0xf0 == 0x10 {
+		n.partyArmed = false
+	}
+	if paired {
+		s.hatchPairPartner(state, pair, gid, nowMs)
+	}
+	return true
+}
+
+// toldNobody is nestHatch.toldRef of a unique the shard is not told of.
+const toldNobody uint32 = 0
+
+// nestHatch is one monster a nest is about to place. toldRef is the
+// reference a unique's notice and the tracker name: its own, except for a
+// unique pair (unique_pairs.go).
+type nestHatch struct {
+	index   int
+	nest    monster.NestRow
+	ref     monster.MonsterRef
+	roll    monster.NativeSpawnRoll
+	spawn   monster.SpawnPoint
+	toldRef uint32
+}
+
+/*
+================
+hatchNest
+
+Puts the placed monster into the world and books it on its nest. Returns
+its gid; the caller has checked that one is left.
+================
+*/
+func (s *MonsterState) hatchNest(state *divisionMonsterState, hatch nestHatch, nowMs int64) uint32 {
+	index, nest, ref, spawn := hatch.index, hatch.nest, hatch.ref, hatch.spawn
+	n := state.nests[index]
 	s.counter++
 	gid := monster.GidBase + s.counter
 	instance := monster.Instance{
 		Gid:          gid,
 		Ref:          ref,
-		Nest:         roll.Nest,
+		Nest:         hatch.roll.Nest,
 		Spawn:        spawn,
-		SpawnHeading: HeadingWordFromRadians(float64(roll.HeadingRadians)),
+		SpawnHeading: HeadingWordFromRadians(float64(hatch.roll.HeadingRadians)),
 		Owner:        state.structureOwners[index],
 	}
 	// Only Uniques need provenance. Ordinary monsters must still round-trip through dormant storage.
@@ -561,9 +607,9 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	state.indexStructureZone(instance.Ref, nest.EventStructID, gid)
 	state.spawns++
 	armLifetimeLocked(state, instance, nowMs)
-	if instance.Announces() {
-		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(5, ref.RefObjID, ""))
-		state.markUniqueSpawn(ref.RefObjID, gid, spawn.RegionID, nowMs)
+	if instance.Announces() && hatch.toldRef != toldNobody {
+		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeAppear, hatch.toldRef, ""))
+		state.markUniqueSpawn(hatch.toldRef, gid, spawn.RegionID, nowMs)
 	}
 	if state.movers == nil {
 		state.movers = newMoverStorage(nil)
@@ -587,14 +633,11 @@ func (s *MonsterState) attemptNestSpawn(state *divisionMonsterState, index int, 
 	n.live++
 	n.lastMs = nowMs
 	n.intervalMs, n.reduceMs = s.nestDelay(nest, n.ratePct)
-	if rolled&0xf0 == 0x10 {
-		n.partyArmed = false
-	}
 	// A non-respawning nest spends one of its spawns.
 	if !n.respawn && n.remaining > 0 {
 		n.remaining--
 	}
-	return true
+	return gid
 }
 
 // placeNativeSpawn is the native spawn position stage: a banded
@@ -681,7 +724,7 @@ func (s *MonsterState) Defeat(divisionID string, gid uint32, at time.Time) bool 
 		return false
 	}
 	if !instance.Arena && instance.Announces() && !state.uniqueDeaths[gid] {
-		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(6, instance.Ref.RefObjID, "???"))
+		state.uniqueNotices = append(state.uniqueNotices, uniqueNotice(uniqueNoticeDeath, state.toldUniqueRef(&instance), "???"))
 	}
 	if instance.Announces() {
 		state.markUniqueDeath(instance.Ref.RefObjID, gid)

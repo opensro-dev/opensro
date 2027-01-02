@@ -18,9 +18,12 @@ variant pays exactly what its base pays.
 
 The setting picks where the copies appear. "events" loads them as
 references only: the field keeps its native uniques, and a game master or an
-event spawns the normal, the STR or the INT build by its reference. "on"
-also gives the field uniques' copies the field, as follows. The bosses of
-strIntEventBases have copies for events only, whatever the setting.
+event spawns the normal, the STR or the INT build by its reference. "pairs" loads the
+same references, and each field spawn is then one of two: the normal unique,
+or its STR and INT copy on two distant spawn points
+(simulation/unique_pairs.go). "on" gives the field uniques' copies the field
+for good, as follows. The bosses of strIntEventBases have copies for events
+only, whatever the setting.
 
 The three builds live at the same time on the species' own spawn points,
 each in a hive of its own. A species keeps every anchor, its hive limit
@@ -60,6 +63,9 @@ const (
 	StrIntEvents
 	// StrIntField: the copies also respawn on their species' points.
 	StrIntField
+	// StrIntPairs: the references of StrIntEvents, and a field unique's
+	// spawn is sometimes its two copies instead of the normal one.
+	StrIntPairs
 )
 
 // strIntRefBase is the first synthetic reference id. It sits above the
@@ -183,8 +189,8 @@ var strIntVariants = []strIntVariant{
 ================
 StrIntUniquesFromEnv
 
-"events" loads the copies for events only; "on", "1" or "true" also gives
-them the field. Anything else leaves the native population exactly as the
+"events" loads the copies for events only; "pairs" also lets a field spawn be
+the two copies; "on", "1" or "true" gives them the field for good. Anything else leaves the native population exactly as the
 data shipped it.
 ================
 */
@@ -192,6 +198,8 @@ func StrIntUniquesFromEnv() StrIntUniques {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvStrIntUniques))) {
 	case "events":
 		return StrIntEvents
+	case "pairs":
+		return StrIntPairs
 	case "1", "on", "true":
 		return StrIntField
 	}
@@ -257,6 +265,29 @@ func AppendStrIntUniques(template Template, where StrIntUniques) (Template, erro
 	result.EvidenceMatches = template.EvidenceMatches
 	result.SummonRefs = append([]uint32(nil), template.SummonRefs...)
 	return result, nil
+}
+
+/*
+================
+FieldUniquePairs
+
+Each field unique's STR and INT copy by the base's reference id, and nothing
+unless where is StrIntPairs. The template holds the copies
+(AppendStrIntUniques).
+================
+*/
+func FieldUniquePairs(template Template, where StrIntUniques) map[uint32][strIntBuilds - 1]uint32 {
+	if where != StrIntPairs {
+		return nil
+	}
+	pairs := make(map[uint32][strIntBuilds - 1]uint32, len(strIntUniqueBases))
+	for place, codename := range strIntUniqueBases {
+		if baseID, ok := refIDByCodename(template.Refs, codename); ok {
+			first := strIntRefBase + uint32(place*len(strIntVariants))
+			pairs[baseID] = [strIntBuilds - 1]uint32{first, first + 1}
+		}
+	}
+	return pairs
 }
 
 /*
