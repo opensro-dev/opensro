@@ -466,6 +466,13 @@ export const EXPERIMENTAL_TABS = [
 				title: "Players",
 				rows: [
 					{
+						key: "ferryBoats",
+						id: "experimental-ferry-boats",
+						label: "Ferry boats",
+						origin: "custom",
+						description: "Allow rentals outside China. China ferries always sell boats."
+					},
+					{
 						// Port-only, not native (#3924): off is the
 						// native click, which only selects the player.
 						key: "playerMenuOnClick",

@@ -1,3 +1,5 @@
+import { createHarbour } from "@/engine/foundation/gameplay/harbour";
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -165,6 +167,7 @@ required; an omitted optional port keeps its default.
 ================
 */
 export interface CharacterPorts {
+	harbour?: Harbour;
 	assets: AssetOwner;
 	renderer: Renderer;
 	// The page origin model and texture URLs resolve against.
@@ -212,6 +215,7 @@ needs its catalog admitted.
 ================
 */
 export function createCharacterPresentation( ports: CharacterPorts ) {
+	const harbour = ports.harbour ?? createHarbour();
 	// Plain property reads, not destructuring: the execution map follows them.
 	const assets = ports.assets, renderer = ports.renderer, origin = ports.origin, play = ports.play;
 	const random = ports.random, health = ports.health, soundEnabled = ports.soundEnabled, motion = ports.motion;
@@ -970,7 +974,7 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 		for ( const gid of avatarOverrides.keys() ) if ( !active.has( gid ) ) avatarOverrides.delete( gid );
 		sounds.retain( active );
 		posePresentation.retain( active );
-		selectCameraTarget( { local, gameplay, next, entitiesByGid }, output, published );
+		selectCameraTarget( { local, gameplay, next, entitiesByGid, seconds }, output, published );
 		applyCharacterVisibility(
 			{ entities, next, clocks, republish, local, gameplay, seconds, cameraPitch, concealmentSkills, entityLod },
 			output
@@ -1017,11 +1021,13 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 				seconds,
 				blindHeld,
 				reservedActors,
+				entities,
 				spectating: observer !== null
 			},
 			output,
 			published,
-			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots }
+			{ renderer, resources, mallPreview, costumeDoll, portraitEmission, characterSlots },
+			harbour
 		);
 		probe?.detailEnd( "presentation-finalize" );
 	}
@@ -1216,6 +1222,11 @@ export function createCharacterPresentation( ports: CharacterPorts ) {
 			events: readonly import("@/engine/contracts/orb").VisualFeedback[],
 			entities: readonly EntityState[]
 		) {
+			for ( const event of events ) {
+				if ( event.kind === "item-effect" ) {
+					harbour.dine( event.source.gid, event.item, performance.now() / 1000 );
+				}
+			}
 			receiveVisualFeedback( feedbackPorts, events, entities );
 		},
 		completeStaged() {

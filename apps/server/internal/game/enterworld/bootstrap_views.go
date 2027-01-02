@@ -111,6 +111,8 @@ type bootstrapSuccessView struct {
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
+	Boat                    uint8                    `json:"boat,omitempty"`
+	BoatOwned               bool                     `json:"boatOwned,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
 	UiTuning                *UiTuning                `json:"uiTuning,omitempty"`
 }
@@ -233,6 +235,8 @@ type bootstrapBlobSuccessView struct {
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
+	Boat                    uint8                    `json:"boat,omitempty"`
+	BoatOwned               bool                     `json:"boatOwned,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
 	UiTuning                *UiTuning                `json:"uiTuning,omitempty"`
 }
@@ -312,6 +316,8 @@ type bootstrapReferenceBlobSuccessView struct {
 	GrantName               bool                     `json:"grantName,omitempty"`
 	RaisedGoldCaps          bool                     `json:"raisedGoldCaps,omitempty"`
 	StorageGoldDepositLimit uint64                   `json:"storageGoldDepositLimit,omitempty"`
+	Boat                    uint8                    `json:"boat,omitempty"`
+	BoatOwned               bool                     `json:"boatOwned,omitempty"`
 	WideTradeGold           bool                     `json:"wideTradeGold,omitempty"`
 	UiTuning                *UiTuning                `json:"uiTuning,omitempty"`
 }
@@ -419,6 +425,8 @@ func (r *BootstrapResult) blobView() any {
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
+		Boat:                      r.Boat,
+		BoatOwned:                 r.BoatOwned,
 		WideTradeGold:             r.WideTradeGold,
 		UiTuning:                  r.UiTuning,
 	}
@@ -515,6 +523,8 @@ func (r *BootstrapResult) referenceBlobView() any {
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
+		Boat:                      r.Boat,
+		BoatOwned:                 r.BoatOwned,
 		WideTradeGold:             r.WideTradeGold,
 		UiTuning:                  r.UiTuning,
 	}
@@ -645,6 +655,8 @@ func (r *BootstrapResult) MarshalJSON() ([]byte, error) {
 		GrantName:                 r.GrantName,
 		RaisedGoldCaps:            r.RaisedGoldCaps,
 		StorageGoldDepositLimit:   r.StorageGoldDepositLimit,
+		Boat:                      r.Boat,
+		BoatOwned:                 r.BoatOwned,
 		WideTradeGold:             r.WideTradeGold,
 		UiTuning:                  r.UiTuning,
 	})

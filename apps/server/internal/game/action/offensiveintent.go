@@ -37,7 +37,7 @@ the learned test is waived; weapon and shape admission still hold.
 ================
 */
 func (rt *Runtime) resolveItemOffensiveSkill(c *enterworld.Character, id uint32, itemSkill bool) (enterworld.SkillRow, combat.Loadout, string) {
-	if c == nil || !enterworld.CharacterAlive(c) || rt.deps.SkillData() == nil {
+	if c == nil || aboardShip(c) || !enterworld.CharacterAlive(c) || rt.deps.SkillData() == nil {
 		return enterworld.SkillRow{}, combat.Loadout{}, "offensive-skill-unavailable"
 	}
 	skill, known := rt.deps.SkillData().SkillByID(id)

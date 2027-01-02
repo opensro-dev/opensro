@@ -271,7 +271,7 @@ func (rt *Runtime) OperatorRescue(division, name string, townID uint32) error {
 		world.PostureTransitionUntilMs = 0
 		world.SpawnSet = true
 		world.MovementSourceSeeded = true
-		writeBackWorld(c, world)
+		writeBackTeleport(c, world)
 		rt.notePlacement(c, "operator-rescue")
 		c.World.MoveSegment = nil
 		c.World.AuthoredAreaReturn = nil

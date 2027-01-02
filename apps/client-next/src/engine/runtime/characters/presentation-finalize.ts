@@ -1,3 +1,6 @@
+import { planeKindOf } from "@/engine/foundation/world/plane";
+import { createHarbour } from "@/engine/foundation/gameplay/harbour";
+import { atOche } from "@/engine/foundation/gameplay/dart-geometry";
 /*
 ===========================================================================
 
@@ -8,6 +11,9 @@ The shared output owner retains the camera target and fade between frames.
 
 ===========================================================================
 */
+import { tavernCrowd, houseTime } from "@/engine/foundation/gameplay/tavern-crowd";
+import { roomAt, innLocal } from "@/engine/foundation/gameplay/tavern-walk";
+import { shipPose } from "@/engine/foundation/gameplay/ship-deck";
 import type { ActorClocks, CharacterActor, CharacterSlots } from "@/engine/contracts/character";
 import type { EntityState } from "@/engine/contracts/world";
 import type { GameplayState } from "@/engine/contracts/gameplay";
@@ -61,6 +67,7 @@ CameraFrame
 ================
 */
 interface CameraFrame {
+	readonly seconds?: number;
 	readonly local: EntityState | undefined;
 	readonly gameplay: GameplayState | null;
 	readonly next: Map<number, CharacterActor>;
@@ -94,16 +101,24 @@ export function selectCameraTarget( frame: CameraFrame, output: CameraOutput, pu
 		const riding = mount && mountHeight !== undefined && next.has( mount.gid ) ? mount : undefined;
 		const rendered = next.get( riding?.gid ?? local.gid )?.pose;
 		if ( rendered && height !== undefined ) {
+			const focus = gameplay.deck?.mode === "helm" ?
+				shipPose( rendered, gameplay.deck, frame.seconds ) :
+				rendered;
 			output.cameraTarget = {
+				...(gameplay.deck ? { boatView: gameplay.deck.mode, boatDeck: gameplay.deck } : {}),
 				height,
 				mounted: !!riding,
 				// Actor yaw is pi minus the native yaw (characterHeadingYaw).
 				yaw: Math.PI - rendered.yaw,
 				pose: {
-					regionId: rendered.regionId,
-					x: rendered.x,
-					y: riding ? Math.fround( Math.fround( rendered.y + mountHeight! ) - 13 ) : rendered.y,
-					z: rendered.z,
+					regionId: focus.regionId,
+					x: focus.x,
+					y: riding ?
+						Math.fround( Math.fround( rendered.y + mountHeight! ) - 13 ) :
+						focus === rendered ?
+						rendered.y :
+						focus.y + 85,
+					z: focus.z,
 					// The local mover drives the mount, so its heading is the mount's.
 					// pose.angle is that snapped logical heading by contract: the
 					// camera follows yaw above, the drawn body's (FollowCameraTarget).
@@ -435,6 +450,7 @@ PortraitFrame
 ================
 */
 interface PortraitFrame {
+	readonly entities?: readonly EntityState[];
 	readonly local: EntityState | undefined;
 	readonly gameplay: GameplayState | null;
 	readonly next: Map<number, CharacterActor>;
@@ -483,7 +499,12 @@ Borrow only the mall mannequin operations this publication phase consumes.
 interface PortraitBindings {
 	readonly renderer: Pick<
 		Renderer,
-		"setCharacterAssembly" | "setCharacterActors" | "setCharacterSlots" | "vHidesCompanions" | "enchantSparks"
+		| "setBoat"
+		| "setCharacterAssembly"
+		| "setCharacterActors"
+		| "setCharacterSlots"
+		| "vHidesCompanions"
+		| "enchantSparks"
 	>;
 	readonly resources: PortraitResources;
 	// The presented actors' slots: published through them when the renderer
@@ -537,8 +558,19 @@ export function publishCharacters(
 	frame: PortraitFrame,
 	output: Pick<PresentationOutput, "displayed" | "displayedClocks">,
 	published: PortraitCatalog,
-	bindings: PortraitBindings
+	bindings: PortraitBindings,
+	harbour = createHarbour()
 ) {
+	const {
+		scene,
+		diners,
+		tableActor,
+		syncService,
+		serviceFrame,
+		shiftTime,
+		meals: { diningReady },
+		pipa: { pipaTime }
+	} = harbour;
 	const { local, gameplay, next, seconds, blindHeld, reservedActors, spectating } = frame;
 	const { catalog, dress, manifest } = published;
 	const { renderer, resources, mallPreview, costumeDoll, portraitEmission } = bindings;
@@ -632,6 +664,26 @@ export function publishCharacters(
 	output.displayedClocks = frame.clocks;
 	// One pass builds both the published actors and the wanted models, in the
 	// same order the spread-and-map version produced, without temporaries.
+	const captain = gameplay?.deck && local ? next.get( local.gid )?.pose : undefined;
+	const fleet = (gameplay?.ships ?? []).filter( s => !s.crew.some( m => m.gid === local?.gid ) ).map( s => ({
+		...s.pose,
+		gid: s.gid,
+		yaw: radians( s.yaw ),
+		seconds,
+		wheel: 0
+	}) );
+	if ( captain && gameplay?.deck && local ) {
+		fleet.push( {
+			...shipPose( captain, gameplay.deck, seconds ),
+			angle: 0,
+			gid: local.gid,
+			wheel: gameplay.deck.wheel
+		} );
+	}
+	syncService( gameplay?.waitress );
+	const visitor = gameplay?.boat && gameplay.pose;
+	const inn = visitor && planeKindOf( visitor.regionId ) === "outdoor" ? innLocal( visitor ) : null;
+	renderer.setBoat?.( fleet, inn && visitor && Math.hypot( inn.x, inn.z ) < 2800 ? roomAt( visitor ) : -1 );
 	const presentedActors: CharacterActor[] = [], wanted: string[] = [];
 	const companionsBlind = blindHeld && renderer.vHidesCompanions?.() === true;
 	// /hideme (690C40 case 113): the shown byte (CICPlayer +0xB8) cleared
@@ -674,12 +726,114 @@ export function publishCharacters(
 	// alone; any other actor is validated and copied in full. A steady
 	// character is its kept actor again, its clocks in the frame's table.
 	const { clocks, republish } = frame;
-	for ( const actor of next.values() ) {
+	scene?.syncBoard(
+		gameplay?.boat === 1 && gameplay.darts?.Room === roomAt( gameplay.pose ) ? gameplay.darts : undefined,
+		performance.now(),
+		gameplay?.localGid
+	);
+	const mealTime = performance.now() / 1000;
+	const { performanceStart, match: darts, focused, residentSilks } = scene ?? {};
+	const dining = diners(
+		frame.entities ?? [],
+		local?.gid,
+		inn && Math.abs( inn.x ) < 80 && Math.abs( inn.z ) < 65 && gameplay?.boat === 1 ?
+			gameplay.pose ?? undefined :
+			undefined,
+		mealTime
+	);
+	for ( const resident of next.values() ) {
+		const detail = resident.gid === 289602 && visitor ? scene?.residentDetail() : undefined;
+		const actor = detail ?
+			Object.freeze( { ...resident, kaliDetail: detail, kaliTextures: residentSilks } ) :
+			resident;
+		if ( (actor.gid === 289601 || actor.gid === 289602) && roomAt( visitor || null ) !== 1 ) continue;
+		wanted.push( actor.model );
+		if ( performanceStart ) {
+			if ( actor.gid === 289602 ) {
+				const elapsed = (performance.now() - performanceStart) / 1000;
+				presentedActors.push(
+					Object.freeze( {
+						...actor,
+						pose: { ...actor.pose, yaw: radians( -Math.PI / 4 ) },
+						clip: "kali-silk",
+						silkOffset: scene?.silkTouch.sample( performance.now() / 1000 ),
+						// Balance the lantern fill across the frontal pose.
+						pointLight: {
+							pose: {
+								regionId: actor.pose.regionId,
+								x: actor.pose.x - 13,
+								y: actor.pose.y + 20,
+								z: actor.pose.z + 13
+							},
+							ambient: [ .093, .074, .059 ] as const,
+							diffuse: [ .31, .21, .135 ] as const,
+							attenuation: .035,
+							attenuationConstant: 1,
+							range: 55
+						},
+						time: elapsed < 7 ? elapsed : 7 + (elapsed - 7) % 4,
+						loop: false,
+						layers: undefined,
+						clock: undefined,
+						animationLod: undefined,
+						boneRotation: undefined
+					} )
+				);
+			}
+			continue;
+		}
+		if (
+			darts && actor.gid === darts.gid &&
+			(focused || darts.shot || actor.gid !== gameplay?.localGid && !gameplay?.darts?.Game?.Result)
+		) {
+			presentedActors.push( Object.freeze( atOche( actor, darts ) ) );
+			continue;
+		}
+		if ( darts && focused ) continue;
+		const diner = dining.get( actor.gid );
+		if ( diner && !hiddenGids.has( actor.gid ) ) {
+			presentedActors.push( tableActor( actor, diner, mealTime ) );
+			continue;
+		}
+		if (
+			actor.attachment && dining.has( actor.attachment.gid ) && /hand|weapon/i.test( actor.attachment.bone ?? "" )
+		) continue;
+		if ( actor.gid === 289602 && detail ) {
+			const time = pipaTime( performance.now() );
+			if ( time !== undefined ) {
+				presentedActors.push(
+					Object.freeze( {
+						...actor,
+						pose: { ...actor.pose, yaw: radians( -Math.PI / 4 ) },
+						clip: "kali-pipa",
+						time,
+						loop: true,
+						clock: undefined,
+						layers: undefined,
+						modelAnimation: undefined,
+						boneRotation: undefined,
+						animationLod: undefined
+					} )
+				);
+				continue;
+			}
+		}
 		const shown = hiddenGids.has( actor.gid ) ?
 			republish( actor, { opacity: 0, pickable: false }, clocks ) :
 			actor;
 		presentedActors.push( Object.isFrozen( shown ) ? shown : Object.freeze( shown ) );
-		wanted.push( actor.model );
+	}
+	if (
+		inn && visitor && Math.abs( inn.x ) < 80 && Math.abs( inn.z ) < 65 && gameplay?.boat === 1 &&
+		!performanceStart && !(darts && focused) && diningReady()
+	) {
+		for ( const actor of tavernCrowd( roomAt( visitor ), houseTime(), serviceFrame( mealTime ), shiftTime() ) ) {
+			if ( next.has( actor.gid ) || presentedActors.length + portraits.length >= CHARACTER_ACTORS ) continue;
+			wanted.push( actor.model );
+			if ( resources.ready( actor.model ) && resources.plan( [ actor.model ] ) ) {
+				presentedActors.push( Object.freeze( actor ) );
+			}
+		}
 	}
 	for ( let actorIndex4 = 0, actorList4 = portraits; actorIndex4 < actorList4.length; actorIndex4++ ) {
 		const actor = actorList4[actorIndex4]!;

@@ -20,6 +20,8 @@ import { fortressActive, fortressStructureState } from "@/engine/foundation/game
 import { OP_STAFF_ROSTER } from "@/engine/foundation/gameplay/staff-roster";
 import type { EntityState, WorldEvent } from "@/engine/contracts/world";
 import type { ItemFieldValues } from "@/engine/contracts/item-wire-fields";
+import { RETURN_BOAT } from "@/engine/foundation/gameplay/boat";
+import { BOARD_BOAT } from "@/engine/foundation/gameplay/fleet";
 import { travelMode, resetTravelRegion, gateRequest, isReturnScroll } from "@/engine/foundation/gameplay/travel";
 import { commerceReferences, type CommerceItemReference } from "@/engine/foundation/gameplay/commerce";
 import { isDamagedFrame } from "@/engine/foundation/gameplay/json-envelope";
@@ -669,6 +671,13 @@ UI and quickslot commands. A skill aims at the newest selection intent
 		command( command: GameplayCommand, now: number ) {
 			if ( command.kind === "travel-gate" || command.kind === "travel-instance" ) {
 				const frame = gateRequest( command );
+				if (
+					command.kind === "travel-gate" && command.type === 2 &&
+					(command.target === BOARD_BOAT || command.target === RETURN_BOAT && gameplay.isPassenger())
+				) {
+					if ( command.target !== BOARD_BOAT || gameplay.canBoard( command.gid ) ) send( frame );
+					return;
+				}
 				if ( !entities.read( command.gid ) ) throw Error( "Travel source is not admitted" );
 				loadingMode = 2;
 				send( frame );

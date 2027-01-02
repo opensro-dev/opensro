@@ -14,6 +14,7 @@ server's walk every 500 ms (directionDrift).
 
 ===========================================================================
 */
+import { innClip, innSurface } from "@/engine/foundation/gameplay/tavern-walk";
 import { MOVEMENT_RECEIPT_TIMEOUT } from "@/engine/contracts/network";
 
 import { positionSkillGoal } from "@/engine/foundation/gameplay/position-skill";
@@ -202,7 +203,19 @@ export function createMovement(
 	send: ( frame: import("@/engine/contracts/network").WireFrame ) => void,
 	record: ( event: import("@/engine/contracts/movement-diagnostic").MovementDiagnostic ) => void = () => {}
 ) {
-	const navigation = createNavigation();
+	const ground = createNavigation();
+	let sailing = false, riverside = false;
+	const navigation: typeof ground = {
+		...ground,
+		surface: ( p, ...args ) => {
+			if ( sailing ) return p;
+			return (riverside ? innSurface( p ) : undefined) ?? ground.surface( p, ...args );
+		},
+		clip: ( from, to, output ) =>
+			sailing ?
+				{ ...to, y: from.y } :
+				(riverside ? innClip( from, to ) : undefined) ?? ground.clip( from, to, output )
+	};
 	let minimapQueries: readonly Pose[] = [];
 	let pose: Pose | null = null,
 		authoritative: Pose | null = null,
@@ -1183,6 +1196,22 @@ on terrain it walked to.
 	}
 	return {
 		/*
+		================
+		sail
+
+		Use the water height from the server until the next entry.
+		================
+		*/
+		carry( value: Pose, now: number ) {
+			pose = authoritative = value;
+			poseAtMs = now;
+			movementRevision++;
+		},
+		sail( active: boolean, enabled = false ) {
+			riverside = enabled;
+			sailing = active;
+		},
+		/*
 ================
 life
 ================
@@ -1782,7 +1811,7 @@ request
 				slide: false,
 				sourceOwner: owner
 			};
-			const clipped = !predictionHeld && navigation.available( pose ) ? to : null;
+			const clipped = !sailing && !predictionHeld && navigation.available( pose ) ? to : null;
 			const frame = { opcode: OP_PREDICTED_MOVE, payload };
 			send( frame );
 			record( {

@@ -126,7 +126,7 @@ func (rt *Runtime) monsterStrikePlayer(in monsterStrikeInput, character, snapsho
 	divisionID, instance, skill, nowMs := in.division, in.instance, in.skill, in.now
 	out := monsterStrikeOutcome{alive: true}
 	// The arena check runs again at the hit, an area victim's included.
-	if rt.battleArenaMonsterAttackRefused(divisionID, instance, snapshot, snapshot.NativeBodyStatus, nowMs) {
+	if aboardShip(snapshot) || rt.battleArenaMonsterAttackRefused(divisionID, instance, snapshot, snapshot.NativeBodyStatus, nowMs) {
 		out.refusal = simulation.MonsterAttackCommandRejected
 		return out
 	}
@@ -152,7 +152,7 @@ func (rt *Runtime) monsterStrikePlayer(in monsterStrikeInput, character, snapsho
 		// The detached admission snapshot can predate a status transition.
 		// Revalidate under the same mutation door that commits HP. Do not
 		// turn a living but ineligible target into a synthetic death result.
-		if character.DeletePending || !enterworld.CharacterAlive(character) ||
+		if character.DeletePending || aboardShip(character) || !enterworld.CharacterAlive(character) ||
 			!monster.AllowsTargetStatus(instance.Ref.TidWord, instance.Nest.NativeTacticsFlags, character.NativeBodyStatus) {
 			return false
 		}

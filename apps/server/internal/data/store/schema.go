@@ -353,7 +353,9 @@ func isVersionMismatch(err error) bool {
 // Version 109 adds the optional top-level craftWaits (domain.Character
 // CraftWaits, later-native, SRO_FORTRESS_SIEGE_ENGINES, #4982). Additive for
 // the same reasons.
-const CurrentVersion = 109
+// Version 112 skips the two-version read window for nested fields and adds optional ownership, voyage, dock and mooring fields.
+// An absent voyage leaves existing characters ashore.
+const CurrentVersion = 112
 
 /*
 ================
@@ -474,7 +476,8 @@ var storeSteps = map[int]storeStep{
 	106: {true, "optional top-level dailyEarned (the day's match reward counts, port-only)", 20, 20},
 	107: {true, "optional top-level learnedRecipes (crafting recipes an NPC taught, later-native, SRO_CRAFTING, #4575)", 20, 20},
 	108: {true, "optional top-level jobGear (the job gear a character wears, later-native, SRO_JOB_EQUIPMENT, #4575)", 20, 20},
-	109: {true, "optional top-level craftWaits (recipes that wait before they can be crafted again, later-native, SRO_FORTRESS_SIEGE_ENGINES, #4982)", 5, 20},
+	109: {true, "optional top-level craftWaits (recipes that wait before they can be crafted again, later-native, SRO_FORTRESS_SIEGE_ENGINES, #4982)", 20, 20},
+	112: {false, "nested ferry fields in character.world cannot be read by schema 109", 5, 20},
 }
 
 /*

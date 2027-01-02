@@ -136,6 +136,7 @@ type Deps struct {
 	// ChatItemLinks publishes the port-only SRO_CHAT_ITEM_LINKS rule as its
 	// per-line link limit (game/social/chat itemlinks.go); 0 is native.
 	ChatItemLinks int64
+	BoatSurface   func(simulation.Spawn) (float64, bool)
 	// StorageAutoStack publishes the port-only SRO_STORAGE_AUTO_STACK rule
 	// (action/storageautostack.go); false is native.
 	StorageAutoStack bool

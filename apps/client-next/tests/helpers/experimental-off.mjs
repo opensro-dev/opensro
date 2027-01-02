@@ -119,6 +119,7 @@ export const OFF = Object.freeze( {
 	// Off by default (#3924): the player action menu opens on a click only
 	// while the row is on; off, a click only selects, as native.
 	playerMenuOnClick: false,
+	ferryBoats: false,
 	// Off by default (#841): the pickup pet proposes the native categories
 	// until the item filter is turned on.
 	petPickupFilter: false,

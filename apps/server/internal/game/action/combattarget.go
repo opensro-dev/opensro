@@ -91,7 +91,7 @@ population owns.
 ================
 */
 func (rt *Runtime) resolveMonsterOrPlayerTarget(division string, attacker *enterworld.Character, gid uint32, now int64) (target combatTarget, handled, ok bool) {
-	if attacker == nil || gid == 0 {
+	if attacker == nil || aboardShip(attacker) || gid == 0 {
 		return combatTarget{}, true, false
 	}
 	if instance, found := rt.characterMonster(division, attacker, gid); found {
@@ -117,7 +117,7 @@ func (rt *Runtime) resolveMonsterOrPlayerTarget(division string, attacker *enter
 		return combatTarget{}, true, false
 	}
 	snapshot := rt.characterSnapshotAdmitted(division, player, func(live *enterworld.Character) bool {
-		return !live.DeletePending && enterworld.CharacterAlive(live) &&
+		return !live.DeletePending && !aboardShip(live) && enterworld.CharacterAlive(live) &&
 			domain.CharacterWorldInstance(live) == domain.CharacterWorldInstance(attacker)
 	})
 	if snapshot == nil {
@@ -176,7 +176,7 @@ func (rt *Runtime) combatTargetExistsFor(division string, attackerID int64, atta
 			return false
 		}
 		return rt.characterAdmitted(division, player, func(live *enterworld.Character) bool {
-			return !live.DeletePending && enterworld.CharacterAlive(live) &&
+			return !live.DeletePending && !aboardShip(live) && enterworld.CharacterAlive(live) &&
 				domain.CharacterWorldInstance(live) == attackerWorld
 		})
 	}

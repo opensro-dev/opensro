@@ -263,7 +263,7 @@ func (rt *Runtime) monsterAttackStage(divisionID string, instance monster.Instan
 	// (#1943). The admitted copy still feeds spacing, stats and the
 	// strike, exactly as the detached record did.
 	snapshot := rt.characterSnapshotAdmitted(divisionID, character, func(live *enterworld.Character) bool {
-		return !live.DeletePending && enterworld.CharacterAlive(live) &&
+		return !live.DeletePending && !aboardShip(live) && enterworld.CharacterAlive(live) &&
 			(release != nil || !instance.JobTargetRefused(enterworld.PartyJobClass(live)))
 	})
 	if snapshot == nil {

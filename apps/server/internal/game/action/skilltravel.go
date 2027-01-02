@@ -286,7 +286,7 @@ func (rt *Runtime) commitSkillTravel(key string, character *enterworld.Character
 		w.MovementSourceSeeded = true
 		w.LifeRevision++
 	})
-	writeBackWorld(character, state)
+	writeBackTeleport(character, state)
 	rt.notePlacement(character, "skill-travel")
 	character.World.MoveSegment = nil
 }

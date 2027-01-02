@@ -273,6 +273,7 @@ AudioPort
 ================
 */
 export interface AudioPort {
+	enqueue( event: import("@/engine/contracts/audio").SoundEvent ): void;
 	error(): string | null;
 	fireworks( value: FireworksShown | null ): void;
 	music( value: boolean, inWorld?: boolean ): void;

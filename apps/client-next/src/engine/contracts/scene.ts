@@ -299,6 +299,8 @@ FollowCameraTarget
 ================
 */
 export interface FollowCameraTarget {
+	readonly boatView?: "helm" | "walk" | "return";
+	readonly boatDeck?: { x: number; z: number; yaw: number; };
 	readonly pose: import("./gameplay").Pose;
 	readonly height: number;
 	readonly mounted: boolean;

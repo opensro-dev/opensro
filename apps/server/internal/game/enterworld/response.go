@@ -401,6 +401,8 @@ type BootstrapResult struct {
 	// ChatItemLinks tells the client how many item links one chat line
 	// may carry (port-only, not native: SRO_CHAT_ITEM_LINKS; 0 is native).
 	ChatItemLinks int64
+	BoatOwned     bool
+	Boat          uint8
 	// FastDenReturn tells the client's delay bar that the Bandit Den scroll
 	// counts down half its Param1 (port-only, not native; false is native).
 	FastDenReturn bool

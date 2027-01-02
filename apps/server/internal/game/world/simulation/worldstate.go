@@ -49,6 +49,7 @@ JSON tags mirror the Node `world.moveSegment` record.
 ================
 */
 type MoveSegment struct {
+	Sailing bool `json:"-"`
 	// Ground marks player ground travel; explicit skill/pet trajectories do
 	// not enter the world store's finite ground movement owner.
 	Ground             bool  `json:"-"`
@@ -428,6 +429,7 @@ func (w *WorldState) UpdateMovementSpeeds(walk, run float32, now int64) bool {
 		w.MoveSegment = w.TravelSegment(live, w.Spawn, w.MovementMode, now)
 		if w.MoveSegment != nil {
 			w.MoveSegment.GroundAngular = previous.GroundAngular
+			w.MoveSegment.Sailing = previous.Sailing
 			w.MoveSegment.GroundContinuation = true
 			w.MoveSegment.Owners = previous.remainingOwners(now, w.Spawn)
 		}

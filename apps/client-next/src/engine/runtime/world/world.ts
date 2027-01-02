@@ -1,3 +1,4 @@
+import type { Harbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -110,9 +111,10 @@ export function createWorldStream(
 	assets: AssetOwner,
 	renderer: Renderer,
 	origin: string,
-	random: PresentationRandom
+	random: PresentationRandom,
+	harbour?: Harbour
 ) {
-	const camera = createWorldCamera( renderer, random );
+	const camera = createWorldCamera( renderer, random, harbour );
 	const recovery = createAssetRecovery();
 	const catalog = createRegionCatalog();
 	// The latest failure's facts for the incident its terminal state

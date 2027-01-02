@@ -10,6 +10,7 @@ package enterworld
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -322,8 +323,24 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		return Failure(nativeErrorInvalidRequest, "areaAccessDenied")
 	}
 	saved := entry.StartProfile
-	lifted := LiftSpawnAboveTerrain(&entry, deps.SpawnTerrainHeight, deps.SpawnSurfaceHeight)
-	rescued := RescueStrandedSpawn(&entry, deps.RelocateStrandedSpawn)
+	boat := uint8(0)
+	if deps.BoatSurface != nil {
+		boat = 1
+		if character.World != nil && character.World.BoatDock != nil && character.World.BoatMooring == nil {
+			if height, ok := deps.BoatSurface(simulation.Spawn{RegionID: uint16(saved.RegionID), X: saved.X, Z: saved.Z}); ok {
+				if math.Abs(height-saved.Y) > .001 {
+					entry.StartProfile.Y = height
+					adoptEntryPlacement(deps, divisionID, character.Name, saved, &entry, false)
+				}
+				boat = 2
+				if character.World.BoatCaptain != 0 {
+					boat = 3
+				}
+			}
+		}
+	}
+	lifted := boat < 2 && LiftSpawnAboveTerrain(&entry, deps.SpawnTerrainHeight, deps.SpawnSurfaceHeight)
+	rescued := boat < 2 && RescueStrandedSpawn(&entry, deps.RelocateStrandedSpawn)
 	if lifted || rescued {
 		adoptEntryPlacement(deps, divisionID, character.Name, saved, &entry, rescued)
 	}
@@ -413,6 +430,8 @@ func buildCharacterProjection(deps *Deps, divisionID string, character *Characte
 		AwakenStones:            deps.AwakenStones,
 		StorageAutoStack:        deps.StorageAutoStack,
 		ChatItemLinks:           deps.ChatItemLinks,
+		Boat:                    boat,
+		BoatOwned:               boat != 0 && character.World != nil && character.World.BoatOwned,
 		FastDenReturn:           deps.FastDenReturn,
 		TradeTiers:              deps.TradeTiers,
 		Consignment:             deps.Consignment,

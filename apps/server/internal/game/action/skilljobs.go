@@ -391,6 +391,7 @@ func (rt *Runtime) AdmitCharacterSession(division, name string, session uint64) 
 	rt.restoreEntryState(division, name)
 	rt.restorePKRecord(division, name)
 	if character := rt.findCharacter(division, name); character != nil {
+		rt.resumeVoyage(division, character)
 		rt.bindPetSession(division, character, session, false)
 	}
 	return nil

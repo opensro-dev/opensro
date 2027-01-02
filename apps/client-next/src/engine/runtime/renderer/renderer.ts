@@ -1,3 +1,4 @@
+import { createHarbour } from "@/engine/foundation/gameplay/harbour";
 /*
 ===========================================================================
 
@@ -5,6 +6,22 @@ renderer.ts - GPU resource lifetime and ordered scene, character and UI passes
 
 ===========================================================================
 */
+import { placement as pipaPlacement } from "@/engine/foundation/rendering/world-math";
+import { scaleBasis } from "@/engine/foundation/rendering/world-math";
+import { createDiningDraw } from "./dining-draw";
+import { createDartDraw } from "./dart-draw";
+import { tavernArt, teaSteam } from "@/engine/foundation/rendering/tavern";
+import { pierAt } from "@/engine/foundation/gameplay/tavern-walk";
+import { sailsObscurePier, shipArt } from "@/engine/foundation/rendering/treasure-ship";
+import {
+	shipTransform,
+	ferryBoatGeometry,
+	helmGeometry,
+	gangwayGeometry,
+	gangwayTransforms,
+	helmTransform
+} from "@/engine/foundation/rendering/ferry-boat";
+import { createWake } from "@/engine/foundation/rendering/ship-wake";
 import { freeNativeTexture } from "@/engine/foundation/assets/received-file";
 import { pickVolumeDepth } from "@/engine/foundation/rendering/pick-volume";
 import { createFireworksStage } from "./fireworks-stage";
@@ -266,7 +283,8 @@ export function createRenderer(
 	canvas: HTMLCanvasElement,
 	random?: PresentationRandom,
 	sound?: ( event: import("@/engine/contracts/audio").SoundEvent ) => void,
-	diagnostics: import("@/engine/contracts/runtime").RuntimeDiagnostics = {}
+	diagnostics: import("@/engine/contracts/runtime").RuntimeDiagnostics = {},
+	harbour = createHarbour()
 ): Renderer {
 	let video = defaultVideoOptions();
 	// Experimental > Video, all off (native) until the saved preference arrives.
@@ -374,7 +392,7 @@ export function createRenderer(
 	let damageRows: readonly import("@/engine/contracts/damage-text").DamageText[] = [];
 	const damageTextures = damageTextAssets();
 	const world = createWorldRenderer( undefined, readPickAlpha, random, sound, phone ),
-		characters = createCharacters( random );
+		characters = createCharacters( random, {}, harbour );
 	// Stale-draw release stacks cost an Error per released draw: a probe only.
 	const releaseStacks = diagnostics.drawReleaseStacks === true;
 	// The clock of this renderer's device starts: a start that outlives
@@ -409,6 +427,23 @@ export function createRenderer(
 	followFeatures( device );
 	let surface: SurfaceOwner | null = null, frame: FrameOwner | null = null;
 	let transformDirty = false, instancesDirty = false;
+	const wakes = new Map<number, { wake: ReturnType<typeof createWake>; draw: GeometryDraw | null; }>();
+	let boats: readonly (ReturnType<typeof import("@/engine/foundation/gameplay/ship-deck").shipPose> & {
+		gid: number;
+		wheel: number;
+	})[] = [];
+	const ship = shipArt();
+	const tavern = tavernArt();
+	const dartDraw = createDartDraw( harbour );
+	const diningDraw = createDiningDraw( harbour );
+	let steam: ReturnType<typeof teaSteam> | undefined, steamDraw: GeometryDraw | null = null;
+	let pipaDraw: GeometryDraw | null = null;
+	let tavernImage: ImageDraw | null = null;
+	let tavernDraw: GeometryDraw | null = null, tavernRegion = 0, activeRoom = -1, drawnRoom = -1;
+	let sails: GeometryDraw | null = null;
+	let boatDraw: GeometryDraw | null = null;
+	let helmDraw: GeometryDraw | null = null;
+	let gangwayDraw: GeometryDraw | null = null;
 	let mesh: Geometry | null = null, meshDraw: GeometryDraw | null = null;
 	let source: ImageBitmap | null = null, draw: ImageDraw | null = null;
 	let presentationCamera: import("@/engine/foundation/animation/entity-lod").LodPoint | null = null;
@@ -532,6 +567,17 @@ export function createRenderer(
 		surface = null;
 		frame = null;
 		draw = null;
+		boatDraw = null;
+		gangwayDraw = null;
+		tavernDraw = null;
+		tavernImage = null;
+		pipaDraw = null;
+		diningDraw.clear();
+		dartDraw.clear();
+		steamDraw = null;
+		wakes.clear();
+		sails = null;
+		helmDraw = null;
 		meshDraw = null;
 		characters.invalidate();
 		world.invalidate();
@@ -901,6 +947,15 @@ export function createRenderer(
 		setWorldClock: value => world.clock( value ),
 		setCharacterModel: characters.model,
 		setCharacterAnimation: characters.animation,
+		/*
+		================
+		setBoat
+		================
+		*/
+		setBoat( ships, room ) {
+			activeRoom = room ?? -1;
+			boats = ships;
+		},
 		setCharacterActors: characters.actors,
 		setCharacterSlots: characters.slots,
 		characterActors: characters.currentActors,
@@ -1139,8 +1194,10 @@ export function createRenderer(
 				);
 				// The light effects behind a query draw after the world, in the
 				// deferred pass; the rest with the characters.
-				if ( !crowdFrame || partitioned !== characterFrame ) {
-					partitioned = crowdFrame ? characterFrame : undefined;
+				if ( activeRoom >= 0 || boats.length || boatDraw || !crowdFrame || partitioned !== characterFrame ) {
+					partitioned = crowdFrame && activeRoom < 0 && !boats.length && !boatDraw ?
+						characterFrame :
+						undefined;
 					let ordinary = 0, deferred = 0;
 					for ( let i = 0; i < characterFrame.length; i++ ) {
 						const draw = characterFrame[i]!;
@@ -1149,6 +1206,133 @@ export function createRenderer(
 					}
 					characterDraws.length = ordinary;
 					deferredCharacterDraws.length = deferred;
+				}
+				for ( const [gid, trail] of wakes ) {
+					if ( !preview && boats.some( b => b.gid === gid ) ) continue;
+					if ( trail.draw ) device.geometry()?.release( trail.draw );
+					wakes.delete( gid );
+				}
+				const region = !preview && activeRoom >= 0 ? scene.originRegion : 0;
+				if ( tavernDraw && (region !== tavernRegion || activeRoom !== drawnRoom) ) {
+					device.geometry()?.release( tavernDraw );
+					if ( steamDraw ) device.geometry()?.release( steamDraw );
+					steamDraw = null;
+					tavernDraw = null;
+				}
+				if ( region && (!tavernDraw || !tavernImage) ) {
+					const inn = tavern( region, activeRoom );
+					if ( inn && (!tavernDraw || inn.surface) ) {
+						const gpu = device.geometry()!;
+						if ( tavernDraw ) gpu.release( tavernDraw );
+						if ( inn.surface && !tavernImage ) tavernImage = device.images()!.upload( inn.surface );
+						tavernDraw = gpu.updateInstances(
+							gpu.upload( inn.mesh, tavernImage ?? undefined ),
+							inn.matrix
+						);
+						if ( !steamDraw ) {
+							steam = teaSteam( activeRoom );
+							steamDraw = gpu.updateInstances( gpu.upload( steam.mesh ), inn.matrix );
+						}
+						drawnRoom = activeRoom;
+						tavernRegion = region;
+					}
+				}
+				if ( tavernDraw ) characterDraws.push( tavernDraw );
+				if ( region && tavernDraw && activeRoom === 0 ) {
+					const gpu = device.geometry()!;
+					gangwayDraw ??= gpu.upload( gangwayGeometry() );
+					gangwayDraw = gpu.updateInstances( gangwayDraw, gangwayTransforms( boats, region ) );
+					characterDraws.push( gangwayDraw );
+				}
+				const { match: darts, performanceStart } = harbour.scene ?? {}, { pipaMesh } = harbour.pipa;
+				if ( region && activeRoom === 1 && pipaMesh && !performanceStart ) {
+					const player = characters.currentActors().find( a => a.gid === 289602 && a.clip === "kali-pipa" );
+					if ( player && player.opacity !== 0 ) {
+						const gpu = device.geometry()!, p = player.pose;
+						const matrix = pipaPlacement( p.regionId, region, p.x, p.y, p.z, p.yaw );
+						scaleBasis( matrix, player.scale );
+						pipaDraw = gpu.updateInstances( pipaDraw ?? gpu.upload( pipaMesh ), matrix );
+						characterDraws.push( pipaDraw );
+					}
+				}
+				diningDraw.draw(
+					characters.currentActors(),
+					region && !performanceStart ? region : 0,
+					device.geometry()!,
+					characterDraws,
+					( gid, bone ) => characters.socket( characters.currentActors(), gid, bone, [ 0, 0, 0 ] )
+				);
+				dartDraw.draw(
+					region && !performanceStart ? darts : undefined,
+					region,
+					device.geometry()!,
+					device.images()!,
+					characterDraws,
+					darts ?
+						characters.socket( characters.currentActors(), darts.gid, "Bip01 R Hand", [ 0, 0, 0 ] ) :
+						null
+				);
+				if ( steamDraw && steam ) {
+					device.geometry()!.updatePositions( steamDraw, steam.step( timeSeconds ) );
+					characterDraws.push( steamDraw );
+				}
+				if ( boats.length && !preview && scene.originRegion ) {
+					const gpu = device.geometry()!;
+					const model = ship();
+					if ( model && !sails ) {
+						if ( boatDraw ) gpu.release( boatDraw );
+						boatDraw = gpu.upload( model.hull );
+						sails = gpu.upload( model.cloth );
+					}
+					boatDraw ??= gpu.upload( ferryBoatGeometry() );
+					const { eye, target } = scene.camera;
+					const pierView =
+						pierAt( { regionId: scene.originRegion, x: target[0], y: target[1], z: target[2] } ) ?
+							{
+								start: eye,
+								delta: [ target[0] - eye[0], target[1] - eye[1], target[2] - eye[2] ] as const
+							} :
+							null;
+					const canvas = pierView ? new Float32Array( boats.length * 16 ) : null;
+					let visible = 0;
+					const transform = new Float32Array( boats.length * 16 ),
+						helms = new Float32Array( boats.length * 16 );
+					for ( const [i, boat] of boats.entries() ) {
+						const m = shipTransform( boat, scene.originRegion );
+						transform.set( m, i * 16 );
+						if ( canvas && pierView && !sailsObscurePier( pierView, m ) ) {
+							canvas.set( m, visible++ * 16 );
+						}
+						helms.set( helmTransform( m, boat.wheel ), i * 16 );
+						let trail = wakes.get( boat.gid );
+						if ( !trail ) {
+							trail = { wake: createWake(), draw: null };
+							wakes.set( boat.gid, trail );
+						}
+						const wake = trail.wake;
+						if ( wake.step( boat, scene.originRegion ) ) {
+							if ( !trail.draw ) trail.draw = gpu.upload( wake.geometry );
+							else gpu.updatePositions( trail.draw, wake.geometry.positions, wake.geometry.colors );
+							characterDraws.push( trail.draw );
+						}
+					}
+					boatDraw = gpu.updateInstances( boatDraw, transform );
+					helmDraw ??= gpu.upload( helmGeometry() );
+					helmDraw = gpu.updateInstances( helmDraw, helms );
+					characterDraws.push( boatDraw, helmDraw );
+					if ( sails && model && (!canvas || visible) ) {
+						gpu.updatePositions( sails, model.wind( timeSeconds ) );
+						sails = gpu.updateInstances( sails, canvas ? canvas.subarray( 0, visible * 16 ) : transform );
+						characterDraws.push( sails );
+					}
+				} else if ( boatDraw ) {
+					wakes.clear();
+					if ( sails ) device.geometry()?.release( sails );
+					sails = null;
+					if ( helmDraw ) device.geometry()?.release( helmDraw );
+					helmDraw = null;
+					device.geometry()?.release( boatDraw );
+					boatDraw = null;
 				}
 				const shadowDraws = world.characterShadows(
 					preview ?
@@ -1350,7 +1534,11 @@ export function createRenderer(
 				}
 				worldDraws.length = drawCount;
 				probe?.detailBegin?.( "ui-pack" );
-				const interfaceDraws = device.ui( projectedUi, viewport.width, labelProjection.anchors() );
+				const interfaceDraws = device.ui(
+					harbour.scene?.focused || harbour.scene?.performanceStart ? null : projectedUi,
+					viewport.width,
+					labelProjection.anchors()
+				);
 				probe?.detailEnd?.( "ui-pack" );
 				probe?.detailBegin?.( "encode-frame" );
 				const pending = frame!.draw(
@@ -1532,6 +1720,18 @@ export function createRenderer(
 			}
 			doll.dispose( device.geometry(), device.images() );
 			doll2.dispose( device.geometry(), device.images() );
+			if ( helmDraw ) device.geometry()?.release( helmDraw );
+			if ( sails ) device.geometry()?.release( sails );
+			for ( const trail of wakes.values() ) if ( trail.draw ) device.geometry()?.release( trail.draw );
+			wakes.clear();
+			if ( tavernDraw ) device.geometry()?.release( tavernDraw );
+			if ( steamDraw ) device.geometry()?.release( steamDraw );
+			if ( pipaDraw ) device.geometry()?.release( pipaDraw );
+			if ( gangwayDraw ) device.geometry()?.release( gangwayDraw );
+			if ( tavernImage ) device.images()?.release( tavernImage );
+			diningDraw.clear( device.geometry() );
+			dartDraw.clear( device.geometry(), device.images() );
+			if ( boatDraw ) device.geometry()?.release( boatDraw );
 			characters.dispose( device.geometry(), device.images() );
 			world.dispose( device.geometry(), device.images() );
 			device.dispose();

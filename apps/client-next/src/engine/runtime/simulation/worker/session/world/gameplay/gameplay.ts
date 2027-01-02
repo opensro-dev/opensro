@@ -15,6 +15,32 @@ const ACTION_EXCHANGE = 1006;
 // The guild level the guild warehouse opens at: the server's rule
 // (domain.GuildStorageMinLevel) and the menu row's "(level 2 or above)".
 const GUILD_STORAGE_MIN_LEVEL = 2;
+import {
+	innClip,
+	roomAt,
+	passagePath,
+	passageRoute,
+	roomPick,
+	innLocal,
+	pierAt,
+	pierRoute,
+	dockingCourse,
+	pierPick,
+	berthIndex,
+	landingAt,
+	parked
+} from "@/engine/foundation/gameplay/tavern-walk";
+import { dishes, nearestSeat, guestSeats, tableRoute } from "@/engine/foundation/gameplay/tavern-dining";
+import {
+	createFleet,
+	plankReport,
+	deckReport,
+	FLEET_OPCODE,
+	PASSENGER_OPCODE
+} from "@/engine/foundation/gameplay/fleet";
+import { createDeck } from "@/engine/foundation/gameplay/ship-deck";
+import { displaceRegionXZ } from "@/engine/foundation/world/world-space";
+import { boatDestination } from "@/engine/foundation/gameplay/boat";
 import { createBulkRequestPace } from "@/engine/foundation/gameplay/bulk-request-pace";
 import { JOB_THIEF } from "@/engine/foundation/ui/job-honor";
 import { defaultUiTuning, type UiTuning, uiTuningFrom } from "@/engine/foundation/ui/ui-tuning";
@@ -988,6 +1014,29 @@ export function createGameplay(
 	let storageAutoStack = false;
 	// The server's port-only item-link limit (SRO_CHAT_ITEM_LINKS); 0 is off.
 	let chatItemLinks = 0;
+	const fleet = createFleet();
+	let waitress: GameplayState["waitress"], paidTurn = -1;
+	let hall: GameplayState["darts"];
+	let passenger = false, reportAt = 0, reported = "";
+	let crossing: number | undefined, crossDue = 0;
+	let innPath: Pose[] = [], innDue = 0;
+	let berth: number | undefined, dockSerial = 0, pendingDock = 0;
+	function requestDock( serial: number ) {
+		const frame = plankReport( localGid, serial );
+		frame.payload[4] = 0xe2;
+		send( frame );
+	}
+	function cancelDock() {
+		if ( (pendingDock || berth) && localGid ) requestDock( 0 );
+		pendingDock = 0;
+		berth = undefined;
+	}
+
+	let sitAt: Pose | undefined;
+	let boatOwned = false;
+	let boat: 1 | 2 | undefined; // Entry owns the rental and its local deck.
+	let deck: ReturnType<typeof createDeck> | undefined;
+	let lastSteer = -Infinity;
 	// The shard's client tuning from the world-entry bootstrap (ui-tuning.ts).
 	let uiTuning: UiTuning = defaultUiTuning();
 	// The server's port-only Bandit Den countdown rule (fastDenReturn).
@@ -3125,6 +3174,14 @@ clears it when another character enters.
 		motionWindows = new Map();
 		progression = { masteries: [] };
 		skillGroups.clear();
+		deck = undefined;
+		boat = undefined;
+		fleet.clear();
+		hall = undefined;
+		waitress = undefined;
+		paidTurn = -1;
+		passenger = false;
+		movement.sail( false );
 		movement.clear();
 		if ( keepChat ) chat.suspend();
 		else chat.clear();
@@ -3411,6 +3468,24 @@ next 0x3AC5 status-5 row throw "Unknown academy member status" (#2876).
 			inventory.takeBindingMoves();
 			gmItems = gmItemReferences( value );
 			storageAutoStack = (value as { storageAutoStack?: unknown; } | null)?.storageAutoStack === true;
+			const entry = value as { boat?: unknown; boatOwned?: boolean; } | null;
+			const rental = entry?.boat;
+			boatOwned = entry?.boatOwned === true;
+			fleet.clear();
+			berth = undefined;
+			pendingDock = 0;
+			hall = undefined;
+			waitress = undefined;
+			paidTurn = -1;
+			passenger = rental === 3;
+			reportAt = 0;
+			reported = "";
+			boat = passenger ? 2 : rental === 1 || rental === 2 ? rental : undefined;
+			innPath = [];
+			crossing = undefined;
+			movement.sail( boat === 2, !!boat );
+			deck = undefined;
+			lastSteer = -Infinity;
 			const linkLimit = (value as { chatItemLinks?: unknown; } | null)?.chatItemLinks;
 			chatItemLinks = typeof linkLimit === "number" && Number.isInteger( linkLimit ) && linkLimit > 0 ?
 				linkLimit :
@@ -3723,6 +3798,7 @@ Bind the admitted local actor and initialize its authoritative movement.
 				combat.cooldownReferences( localGid, catalog );
 			}
 			movement.seed( { ...entity, angle: entity.heading } );
+			deck = boat === 2 ? createDeck( entity.heading, passenger ) : undefined;
 			if ( entity.appearanceState?.[0] === 2 ) movement.life( 2, 0 );
 			if ( entity.walkSpeed !== undefined && entity.runSpeed !== undefined ) {
 				movement.speeds( entity.walkSpeed, entity.runSpeed, 0 );
@@ -3902,6 +3978,143 @@ state here before a command can claim a native wire conversation.
 			entity: EntityState | undefined,
 			local?: EntityState
 		): WireFrame | null {
+			if ( command.kind === "table-voice" ) {
+				if ( boat === 1 && localGid && command.audio.length === 1024 ) {
+					const frame = plankReport( localGid, 0 );
+					const payload = new Uint8Array( 1030 );
+					payload.set( frame.payload.subarray( 0, 4 ) );
+					payload[4] = 0xe1;
+					payload[5] = command.seat;
+					payload.set( command.audio, 6 );
+					send( { ...frame, payload } );
+				}
+				return null;
+			}
+			if ( command.kind === "inn-service" ) {
+				if (
+					boat === 1 && localGid && Number.isInteger( command.data ) && command.data >= 0 && command.data <= 5
+				) {
+					const frame = plankReport( localGid, command.data );
+					frame.payload[4] = 0xe5;
+					send( frame );
+				}
+				return null;
+			}
+			if ( command.kind === "inn-seat" ) {
+				if ( (guestSeats as readonly number[]).includes( command.seat ) ) return null;
+				const p = movement.state().pose;
+				if (
+					!p || boat !== 1 || !local || local.mountedOn || local.appearanceState?.[0] === 2 ||
+					local.movementMode === MOVEMENT_SEATED || castLocked( now )
+				) return null;
+				crossing = undefined;
+				innPath = tableRoute( p, command.seat );
+				sitAt = innPath.at( -1 );
+				innDue = now;
+				return null;
+			}
+			if ( command.kind === "action-command" || command.kind === "select" || command.kind === "attack" ) {
+				if ( sitAt ) innPath = [];
+				sitAt = undefined;
+			}
+			if ( command.kind === "dock" ) {
+				const p = movement.state().pose;
+				if ( !p || local?.mountedOn || local?.appearanceState?.[0] === 2 ) return null;
+				if ( boat === 2 && deck ) {
+					if ( !parked( p ) ) {
+						if ( !passenger && deck.snapshot().mode === "helm" ) {
+							pendingDock = ++dockSerial;
+							requestDock( pendingDock );
+						}
+						return null;
+					}
+					if ( deck.snapshot().mode !== "walk" ) deck.toggle();
+					deck.walkTo( 51, 0 );
+					crossing = 0;
+					crossDue = now;
+					dirty = true;
+				} else if ( boat === 1 && command.target && pierAt( p ) ) {
+					crossing = command.target;
+					crossDue = now;
+					const ship = fleet.snapshot().find( s => s.gid === crossing );
+					if ( !ship || !parked( ship.pose ) ) {
+						crossing = undefined;
+						return null;
+					}
+					innPath = pierRoute( p, true, berthIndex( ship.pose ) );
+					innDue = now;
+				}
+				return null;
+			}
+			if ( command.kind === "darts" ) {
+				if (
+					boat === 1 && localGid &&
+					(command.op === 0xe3 || command.op === 0xe4 || command.op >= 0xe6 && command.op <= 0xeb)
+				) {
+					const frame = plankReport( localGid, command.data >>> 0 );
+					frame.payload[4] = command.op;
+					send( frame );
+				}
+				return null;
+			}
+			if ( command.kind === "inn-walk" ) {
+				crossing = undefined;
+				const p = movement.state().pose;
+				if ( boat === 1 && p && !local?.mountedOn && local?.appearanceState?.[0] !== 2 ) {
+					innPath = passagePath( p, command.passage );
+					innDue = now;
+				}
+				return null;
+			}
+			if ( command.kind === "ground-move" || command.kind === "move" || command.kind === "arrow-key" ) {
+				crossing = undefined;
+				cancelDock();
+				innPath = [];
+			}
+			if ( command.kind === "boat-helm" ) {
+				cancelDock();
+				innPath = [];
+				crossing = undefined;
+				if ( deck && local?.appearanceState?.[0] !== 2 ) {
+					deck.toggle();
+					dirty = true;
+				}
+				return null;
+			}
+			if ( deck && command.kind === "move" && deck.snapshot().mode !== "helm" ) return null;
+			if ( deck && command.kind === "arrow-key" ) {
+				if ( !command.down || local?.appearanceState?.[0] === 2 || arrowGate( now, local ) !== "open" ) {
+					return null;
+				}
+				const view = deck.snapshot();
+				const turn = command.key === "left" ? -1 : command.key === "right" ? 1 : 0;
+				if ( view.mode !== "helm" ) {
+					deck.walkTo( view.x + turn * 34, view.z + (turn ? 0 : 48) );
+					dirty = true;
+					return null;
+				}
+				const p = movement.state().pose;
+				if ( !p || now - lastSteer < 180 ) return null;
+				lastSteer = now;
+				const yaw = view.yaw + turn * Math.PI / 6;
+				return movement.request( {
+					...p,
+					...displaceRegionXZ( p, Math.sin( yaw ) * 420, Math.cos( yaw ) * 420 )
+				}, now );
+			}
+			if ( deck && command.kind === "ground-move" && deck.snapshot().mode !== "helm" ) {
+				const p = movement.state().pose;
+				if ( p && local?.appearanceState?.[0] !== 2 ) {
+					const landing = landingAt( p );
+					if ( landing && pierPick( landing, command.query ) ) {
+						deck.walkTo( 51, 0 );
+						crossing = 0;
+						crossDue = now;
+					} else deck.click( p, command.query );
+					dirty = true;
+				}
+				return null;
+			}
 			if ( command.kind === "gm-catalog-ack" ) {
 				gmCatalogPending = false;
 				return null;
@@ -5813,6 +6026,38 @@ state here before a command can claim a native wire conversation.
 					// CGInterface_MoveToWorldPoint: a miss walks the ray's direction.
 					const state = movement.state();
 					if ( !state.pose ) return null;
+					if ( boat === 2 ) {
+						const goal = boatDestination( state.pose, command.query );
+						if ( !goal ) return null;
+						moveReservation.clear();
+						pickup.clear();
+						selectionDecal = null;
+						return movement.request( goal, now );
+					}
+					if ( boat === 1 && !cosGid ) {
+						const path = passageRoute( state.pose, command.query );
+						if ( path?.length ) {
+							moveReservation.clear();
+							pickup.clear();
+							selectionDecal = null;
+							sitAt = undefined;
+							innPath = path;
+							innDue = now;
+							return null;
+						}
+					}
+					if ( boat === 1 && pierAt( state.pose ) ) {
+						const goal = pierPick( state.pose, command.query );
+						if ( goal ) return movement.request( goal, now );
+					}
+					if ( boat === 1 && roomAt( state.pose ) ) {
+						const goal = roomPick( state.pose, command.query );
+						if ( !goal ) return null;
+						moveReservation.clear();
+						pickup.clear();
+						selectionDecal = null;
+						return movement.request( goal, now );
+					}
 					const walking = state.moving && state.directionWalk !== undefined;
 					const action = worldPointAction(
 						state.pose,
@@ -5833,6 +6078,8 @@ state here before a command can claim a native wire conversation.
 				}
 				if ( !destination ) return null;
 				// 878600: a point within 20 units of an NPC or guard starts no walk.
+				const here = movement.state().pose;
+				if ( boat === 1 && here ) destination = innClip( here, destination ) ?? destination;
 				if ( npcRefusesWalk( destination, worldReferences.npcs() ) ) return null;
 				moveReservation.clear();
 				const frame = movement.request( destination, now, cosGid );
@@ -6479,6 +6726,72 @@ Packet handling must not depend on which HUD panel is currently open.
 					inventory.cosPickupShown(
 						new DataView( frame.payload.buffer, frame.payload.byteOffset, 4 ).getUint32( 0, true )
 					);
+				}
+				if ( frame.opcode === 0x3fed ) {
+					if ( boat ) {
+						const snapshot = JSON.parse( new TextDecoder().decode( frame.payload ) );
+						waitress = snapshot ?
+							{ ...snapshot, received: performance.timeOrigin + performance.now() } :
+							undefined;
+						dirty = true;
+					}
+					return true;
+				}
+				if ( frame.opcode === 0x3fee ) {
+					if ( boat ) {
+						hall = JSON.parse( new TextDecoder().decode( frame.payload ) ) ?? undefined;
+						dirty = true;
+					}
+					return true;
+				}
+				if ( frame.opcode === PASSENGER_OPCODE ) {
+					if ( boat ) {
+						// The server confirms a same-world transfer. Retire shore movement
+						// without rebuilding the scene, entity set or fleet.
+						const { captain, pose, spot } = JSON.parse( new TextDecoder().decode( frame.payload ) ) as {
+							captain: number;
+							pose: Pose;
+							spot?: { x: number; z: number; };
+						};
+						fleet.transfer( localGid, captain, pose, spot );
+						passenger = captain !== 0;
+						boat = passenger ? 2 : 1;
+						movement.sail( passenger, true );
+						movement.seed( pose );
+						movement.carry( pose, now );
+						deck = passenger ? createDeck( pose.angle, true, false, spot ) : undefined;
+						innPath = [];
+						crossing = undefined;
+						sitAt = undefined;
+						reported = "";
+						reportAt = 0;
+						dirty = true;
+					}
+					return true;
+				}
+				if ( frame.opcode === 0x3feb ) {
+					if (
+						frame.payload.length === 5 && pendingDock &&
+						new DataView( frame.payload.buffer, frame.payload.byteOffset, 5 ).getUint32( 0, true ) ===
+							pendingDock
+					) {
+						pendingDock = 0;
+						const p = movement.state().pose;
+						if ( boat === 2 && deck?.snapshot().mode === "helm" && p && !passenger ) {
+							berth = frame.payload[4]!;
+							innPath = berth ? dockingCourse( p, berth - 1 ) : [];
+							innDue = now;
+							dirty = true;
+						}
+					}
+					return true;
+				}
+				if ( frame.opcode === FLEET_OPCODE ) {
+					if ( boat ) {
+						fleet.receive( frame.payload );
+						dirty = true;
+					}
+					return true;
 				}
 				if ( betaMap.receive( frame ) || jobWarMap.receive( frame ) ) {
 					dirty = true;
@@ -8621,7 +8934,7 @@ before take assembles the presentation snapshot.
 			// A gate can open or close with no command or frame (a cast's action
 			// window ends): republish when the answer changes.
 			const refusal = groundWalkRefusal( now, local );
-			const predictable = refusal === null;
+			const predictable = boat !== 2 && refusal === null;
 			const held = refusal === "cast" || refusal === "suppressed";
 			if ( predictable !== walkPredictable || held !== walkHeld ) {
 				walkPredictable = predictable;
@@ -8880,6 +9193,133 @@ before take assembles the presentation snapshot.
 			journalClock = now;
 			journalBagChange( now, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
 			const trained = training.step( now ), moved = movement.step( now ), targeted = targeting.step( now );
+			if ( (boat === 1 || boat === 2 && deck?.snapshot().mode === "helm") && innPath.length && now >= innDue ) {
+				const state = movement.state();
+				if ( state.pose && !state.moving ) {
+					const p = innLocal( state.pose );
+					while ( innPath.length ) {
+						const dest = innPath[0]!, t = innLocal( dest );
+						if ( Math.hypot( t.x - p.x, t.z - p.z ) < .65 ) {
+							innPath.shift();
+							if ( dest === sitAt ) {
+								sitAt = undefined;
+								if (
+									local && !local.mountedOn && local.appearanceState?.[0] !== 2 &&
+									local.movementMode !== MOVEMENT_SEATED && !castLocked( now )
+								) {
+									sendFrame( { opcode: MOTION_STATE_REQUEST_OPCODE, payload: Uint8Array.of( 4 ) } );
+								}
+							}
+							continue;
+						}
+						if (
+							Math.hypot( t.x - p.x, t.z - p.z ) > 198 || castLocked( now ) ||
+							local?.appearanceState?.[0] === 2
+						) {
+							innPath = [];
+							break;
+						}
+						const goal = boat === 2 ? dest : innClip( state.pose, dest ) ?? dest;
+						const end = innLocal( goal );
+						if ( Math.hypot( end.x - t.x, end.z - t.z ) > 1.5 ) {
+							innPath = [];
+							break;
+						}
+						movement.request( goal, now );
+						innDue = now + 300;
+						break;
+					}
+				}
+			}
+			const trip = waitress?.Trip;
+			if (
+				trip?.Stage === "pay" && trip.GID === localGid && trip.Start !== paidTurn &&
+				local?.movementMode === MOVEMENT_SEATED && dishes[trip.Slot] && !inventory.state().inventoryPending
+			) {
+				const pose = movement.state().pose;
+				if ( pose && nearestSeat( pose ) === trip.Seat ) {
+					paidTurn = trip.Start;
+					inventory.trade( true, trip.Slot, 1, 0, now, undefined, true );
+					dirty = true;
+				}
+			}
+			if ( berth && !innPath.length ) {
+				berth = undefined;
+				dirty = true;
+			}
+			if ( fleet.step( now ) ) {
+				if ( deck ) {
+					const ship = fleet.snapshot().find( s => s.crew.some( m => m.gid === localGid ) );
+					if ( ship && passenger ) movement.carry( ship.pose, now );
+					else if ( ship ) {
+						const local = movement.state().pose;
+						if ( local && Math.abs( local.y - ship.pose.y ) > 1 ) {
+							movement.carry( { ...local, y: ship.pose.y }, now );
+						}
+					}
+				}
+				dirty = true;
+			}
+			if ( deck ) {
+				if (
+					deck.step(
+						now,
+						movement.state().pose && parked( movement.state().pose! ) ?
+							8192 :
+							movement.state().pose?.angle ?? 0
+					)
+				) dirty = true;
+				if ( localGid && now >= reportAt ) {
+					const state = deck.snapshot();
+					const key = [ Math.round( state.x ), Math.round( state.z ), state.facing, state.walking ].join(
+						","
+					);
+					if ( key !== reported || state.walking ) {
+						send( deckReport( localGid, state ) );
+						reported = key;
+					}
+					reportAt = now + 100;
+				}
+			}
+			if ( crossing !== undefined && localGid ) {
+				const p = movement.state().pose;
+				const ships = fleet.snapshot();
+				const aboard = ships.find( s => s.crew.some( m => m.gid === localGid ) );
+				const edge = deck?.snapshot();
+				const vessel = ships.find( s => s.gid === crossing );
+				const plank = crossing === 0 ? p && landingAt( p ) : vessel && landingAt( vessel.pose );
+				if ( crossing === 0 && deck && !aboard && plank && ships.some( s => parked( s.pose ) && s.board ) ) {
+					movement.sail( false, true );
+					movement.carry( plank, now );
+					deck = undefined;
+					boat = 1;
+					passenger = false;
+					crossing = undefined;
+					innPath = pierRoute( plank, false );
+					innDue = now;
+					dirty = true;
+				} else if ( crossing && aboard?.gid === crossing && !deck ) {
+					passenger = crossing !== localGid;
+					boat = 2;
+					movement.sail( true, true );
+					movement.carry( aboard.pose, now );
+					deck = createDeck( 8192, passenger, true );
+					crossing = undefined;
+					reported = "";
+					dirty = true;
+				} else if ( p && now >= crossDue && !movement.state().moving ) {
+					const a = innLocal( p );
+					const ready = crossing === 0 ?
+						edge && parked( p ) && !edge.walking && edge.x >= 50 && Math.abs( edge.z ) < 1 &&
+						Math.cos( edge.yaw - Math.PI / 4 ) > .999 :
+						!innPath.length && plank &&
+						Math.hypot( a.x - innLocal( plank ).x, a.z - innLocal( plank ).z ) < .95;
+					if ( ready ) {
+						send( plankReport( localGid, crossing ) );
+						crossDue = now + 350;
+					}
+				}
+			}
 			dirty = combatChanged || inventoryStepped || sortEnded || petBagEnded || storageTakeAllEnded || trained ||
 				chat.step( now ) ||
 				moved ||
@@ -8965,6 +9405,10 @@ take
 The published plane when something changed since the last take, else null.
 ================
 		*/
+		isPassenger: () => passenger,
+		canBoard( gid: number ) {
+			return boat === 1 && fleet.snapshot().some( s => s.gid === gid && s.board );
+		},
 		take(): GameplayState | null {
 			// A bag change no frame or tick made (a local command) is still a change.
 			journalBagChange( journalClock, INVENTORY_JOURNAL_LOCAL, NO_PAYLOAD );
@@ -9029,6 +9473,8 @@ The published plane when something changed since the last take, else null.
 				reverseReturnChoice: countJobs.choosing() !== null,
 				...(storageAutoStack ? { storageAutoStack } : {}),
 				...(chatItemLinks ? { chatItemLinks } : {}),
+				...(boat ? { boat, boatOwned, berth, passenger, waitress, darts: hall, ships: fleet.snapshot() } : {}),
+				...(deck ? { deck: deck.snapshot() } : {}),
 				uiTuning,
 				...(tradeTiers ? { tradeTiers } : {}),
 				...(consignment ? { consignment } : {}),

@@ -2474,12 +2474,23 @@ other open shop stays. Returns whether a shop closed.
 trade
 ================
 		*/
-		trade( buy: boolean, n: number, quantity: number, tab: number, now: number, disposal?: string ) {
-			if ( busy() || !shop || shop.error ) throw Error( "Shop is unavailable" );
+		trade(
+			buy: boolean,
+			n: number,
+			quantity: number,
+			tab: number,
+			now: number,
+			disposal?: string,
+			delivery = false
+		) {
+			const npc = delivery ? 289618 : shop?.npc;
+			if ( busy() || !npc || (!delivery && shop?.error) ) throw Error( "Shop is unavailable" );
 			commerceInteger( n, 255 );
 			commerceInteger( quantity, 65535, 1 );
 			commerceInteger( tab, 255 );
-			if ( buy && !shop.offers.some( o => o.tab === tab && o.slot === n ) ) throw Error( "Unknown shop offer" );
+			if ( buy && !delivery && !shop?.offers.some( o => o.tab === tab && o.slot === n ) ) {
+				throw Error( "Unknown shop offer" );
+			}
 			if ( !buy ) {
 				const item = slots.get( n );
 				// Magic Cube quantity is StoredItemCount; the bag row is one cube.
@@ -2491,7 +2502,7 @@ trade
 			if (
 				disposal &&
 				(buy ||
-					!shop.saleQuotes?.some( q =>
+					!shop?.saleQuotes?.some( q =>
 						q.slot === n && q.disposal === disposal && q.refObjId === slots.get( n )?.refObjId &&
 						q.quantity === slots.get( n )?.quantity
 					))
@@ -2503,7 +2514,7 @@ trade
 				payload[2] = n;
 			} else payload[1] = n;
 			v.setUint16( buy ? 3 : 2, quantity, true );
-			v.setUint32( buy ? 5 : 4, shop.npc, true );
+			v.setUint32( buy ? 5 : 4, npc, true );
 			if ( disposal ) v.setBigUint64( 8, BigInt( disposal ), true );
 			const frame = { opcode: ITEM_MOVE_REQUEST_OPCODE, payload };
 			send( frame );
@@ -2511,7 +2522,7 @@ trade
 				opcode: ITEM_MOVE_RESPONSE_OPCODE,
 				source: n,
 				movementType: buy ? 8 : 9,
-				npc: shop.npc,
+				npc: npc,
 				tab,
 				quantity,
 				deadline: now + 10000

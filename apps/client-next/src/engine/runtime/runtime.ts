@@ -1,3 +1,4 @@
+import { harbour } from "./harbour";
 /*
 ===========================================================================
 
@@ -34,6 +35,9 @@ file builds:
 ===========================================================================
 */
 
+import { createTableVoice } from "./platform/table-voice";
+import { nearestSeat } from "@/engine/foundation/gameplay/tavern-dining";
+import { openDarts } from "./platform/black-gull-darts";
 import { createLifetime, disposeAfterFailure, type Lifetime } from "./runtime-lifetime";
 import { createRuntimeErrors } from "./runtime-errors";
 import { createIncidents, type IncidentFacts } from "./runtime-incidents";
@@ -187,7 +191,22 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		camera: { read: () => input.camera(), observe: observer => input.observeCamera( observer ) },
 		entities: () => presentation.entities()
 	} ) );
-	const simulation = own( createSimulationHost( event => replay.receive( event ) ) );
+	const simulation = own( createSimulationHost( event => replay.receive( event ), audio => voice.receive( audio ) ) );
+	const voice = own( createTableVoice(
+		() => {
+			const game = presentation.gameplay();
+			if (
+				game?.boat !== 1 || !game.pose || state.session?.phase !== "world" ||
+				presentation.read( game.localGid )?.movementMode !== 4
+			) return -1;
+			return nearestSeat( game.pose );
+		},
+		() => ui.editingText(),
+		gid => presentation.read( gid )?.name,
+		( seat, audio ): void => {
+			simulation.session( { kind: "gameplay", command: { kind: "table-voice", seat, audio } } );
+		}
+	) );
 	// Port-only, custom (owner 2026-12-11): the minute presence report the
 	// server's beta silk rule reads (SRO_BETA_SILK_PRESENCE); only counts.
 	own( createPresenceReporter( { session: command => simulation.session( command ) } ) );
@@ -212,7 +231,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 			null :
 			gid;
 	};
-	const renderer = own( createRenderer( canvas, random, audio.enqueue, diagnostics ) );
+	const renderer = own( createRenderer( canvas, random, audio.enqueue, diagnostics, harbour ) );
 	// Port-only: the asset owner learns the device's texture features once,
 	// to serve re-encoded textures where BC is missing (texture-variants.ts).
 	void renderer.textureFeatures().then( features => assets.textureFeatures( features ) );
@@ -352,12 +371,15 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	);
 	const ui = own(
 		createUi( {
+			harbour,
 			assets,
 			commands: sessionCommand,
 			publish: renderer.setUi,
 			texture: renderer.setUiTexture,
 			base: origin,
 			apiBase,
+			darts: openDarts,
+			innView: () => renderer.worldView(),
 			clickSound: audio.uiClick,
 			sound: audio.uiSound,
 			loadingVariant: () => random.range( 1, 3 ),
@@ -469,7 +491,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 		presentCursor: cursor => platform.presentWorldCursor( cursor ),
 		pointerMoved: point => frontend.pointer( point )
 	} );
-	const world = own( createWorldStream( assets, renderer, origin, random ) );
+	const world = own( createWorldStream( assets, renderer, origin, random, harbour ) );
 	const navigation = own(
 		createNavigationStream(
 			assets,
@@ -485,6 +507,7 @@ function composeRuntime( start: RuntimeStart, lifetime: Lifetime ): RuntimeContr
 	} );
 	const characters = own(
 		createCharacterPresentation( {
+			harbour,
 			assets,
 			renderer,
 			origin,

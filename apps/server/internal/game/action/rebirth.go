@@ -626,7 +626,7 @@ func (rt *Runtime) planRebirth(
 		destination = arrival.spawn
 		preview := corpse
 		preview.Spawn = destination
-		writeBackWorld(candidate, preview)
+		writeBackTeleport(candidate, preview)
 		rt.setCombatPetWorld(candidate, arrival.world)
 		plan.destination = destination
 		// Sessionless CTF bots return to their assigned camp like players,
@@ -738,7 +738,11 @@ func (rt *Runtime) commitRebirth(divisionID string, character *enterworld.Charac
 			world.SpawnSet = true
 			world.MovementSourceSeeded = true
 		})
-		writeBackWorld(character, state)
+		if choice == wire.RebirthAtSpecifiedPoint {
+			writeBackTeleport(character, state)
+		} else {
+			writeBackWorld(character, state)
+		}
 		rt.notePlacement(character, "rebirth")
 		character.World.MoveSegment = nil
 		rt.setCombatPetWorld(character, arrivalWorld)

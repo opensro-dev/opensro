@@ -14,7 +14,7 @@ export type HostMessage = { kind: "world-ack"; sequence: number; } | {
 } | {
 	kind: "stop";
 };
-export type WorkerMessage = {
+export type WorkerMessage = { kind: "table-voice"; audio: Uint8Array; } | {
 	kind: "world";
 	batch: import("./world").WorldBatch;
 	// Walking paths the port sent as their change from the one it last sent

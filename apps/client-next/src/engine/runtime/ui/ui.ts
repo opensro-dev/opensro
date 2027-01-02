@@ -63,6 +63,14 @@ const PLACED_TITLES: readonly string[] = [ NPC_TALK_TITLE_ID, REBIRTH_TITLE_ID, 
 // A Berserk body that returns within this long of vanishing, with the minute not yet spent, is the same Berserk.
 const BERSERK_RESUME_WINDOW_MS = 30000;
 const BERSERK_RESUME_ELAPSED_MS = 59000;
+import { roomAt, innLocal } from "@/engine/foundation/gameplay/tavern-walk";
+import { chatter, houseTime } from "@/engine/foundation/gameplay/tavern-crowd";
+
+import { tavernLine, tavernResident } from "@/engine/foundation/gameplay/tavern";
+import { boatOffer } from "@/engine/foundation/gameplay/boat";
+import { createInnHud } from "./inn-hud";
+import { defaultUiPorts, type UiPorts, type WindowPaints } from "./ui-ports";
+export { defaultUiPorts, type UiPorts } from "./ui-ports";
 import { pageStorage, stampedClientRevision } from "./ui-page";
 import { ACTION_FORTRESS_RETURN } from "@/engine/foundation/gameplay/fortress-return";
 import { FRIEND_NAME_LIMIT, friendAddPrefill } from "@/engine/foundation/gameplay/friends";
@@ -106,19 +114,19 @@ import { createPortCopy } from "@/engine/foundation/ui/port-copy";
 import { containsPoint, topmostControlAt } from "@/engine/foundation/ui/hit-test";
 import { minimapFloorQueries, minimapPoseKey } from "@/engine/foundation/ui/minimap-floor";
 import { questMarkerTargets } from "@/engine/foundation/ui/minimap-markers";
-import { type AmountPaint, drawGoldAmount, drawStackCount } from "./hud/amount-box";
+import { drawGoldAmount, drawStackCount } from "./hud/amount-box";
 import { createMinimapResources } from "./hud/minimap";
-import { HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud, type MapWindowPaint } from "./hud/world-map";
+import { type MapWindowPaint, HUNTING_TOGGLE, JOB_WAR_MAP_ID, createWorldMapHud } from "./hud/world-map";
 import { createTrainingHud } from "./hud/training-hud";
-import { drawTrainingWindow, type TrainingPaint } from "./hud/training-window";
+import { drawTrainingWindow } from "./hud/training-window";
 import { masteryFace, skillFace } from "./hud/training-face";
 import { masteryBudget } from "./hud/training-plan";
 import { createSkillTrainingCache } from "./hud/skill-training";
 import { createWithdrawalDialog } from "./hud/withdrawal";
-import { drawWithdrawalConfirm, type WithdrawalConfirmPaint } from "./hud/withdrawal-window";
+import { drawWithdrawalConfirm } from "./hud/withdrawal-window";
 import { isRestorationPotion } from "@/engine/foundation/gameplay/withdrawal";
 import { jobContributionSelf, jobRankPage, jobRankPages } from "@/engine/foundation/gameplay/job-rank";
-import { drawJobStandings, type StandingsPaint } from "./hud/job-standings";
+import { drawJobStandings } from "./hud/job-standings";
 import { createMapTeleport } from "./hud/map-teleport";
 import {
 	REVERSE_MAP_FLOOR,
@@ -131,23 +139,16 @@ import { drawEntryNotice } from "./hud/entry-notice";
 import { createGmHelper, GM_HELPER_HEIGHT, GM_HELPER_ROWS, GM_HELPER_ROW_HEIGHT } from "./hud/gm-helper";
 import type { GmCatalog } from "@/engine/foundation/gameplay/gm-command";
 import { gmLocalCommand } from "@/engine/foundation/gameplay/gm-local-commands";
-import { drawSkillsWindow, scrollSkillsWindow, type SkillsPaint } from "./hud/skills-window";
+import { drawSkillsWindow, scrollSkillsWindow } from "./hud/skills-window";
 import { ACADEMY_DETAIL_MAX_LENGTH } from "@/engine/foundation/gameplay/academy";
 import { createGameWindows, markWindow, promptInput } from "./frame/frame";
 import { createWindowPlacement } from "./hud/window-placement";
 import { createItemMall } from "./hud/item-mall";
-import {
-	draggedShopDialog,
-	drawShopDialog,
-	drawTransportSale,
-	type ShopDialogPaint,
-	shopQuote
-} from "./hud/shop-dialog";
+import { draggedShopDialog, drawShopDialog, drawTransportSale, shopQuote } from "./hud/shop-dialog";
 import { drawShopWindow } from "./hud/shop-window";
-import type { ClassicMallPaint } from "./hud/mall-classic-window";
-import type { PhoneMallPaint } from "./hud/mall-phone-pen";
+
 import { createMallDoll } from "./hud/mall-doll";
-import { extendedQuickslotOptions, type ExtendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
+import { extendedQuickslotOptions } from "@/engine/foundation/ui/extended-quickslot";
 import { skillPressFeedbackActive } from "@/engine/foundation/ui/skill-press-feedback";
 import { skillMetadataById } from "@/engine/foundation/gameplay/skill-catalog";
 import {
@@ -191,11 +192,11 @@ import { createInterfaceSkin } from "./hud/interface-skin";
 import { createV1696Resources } from "./hud/v1696-resources";
 import { createStallNetworkV1696Views } from "./hud/stall-network-v1696";
 import { createPartySummonV1696Views } from "./hud/party-summon-v1696";
-import { drawPartySummonWindow, type PartySummonPaint } from "./hud/party-summon-window";
+import { drawPartySummonWindow } from "./hud/party-summon-window";
 import { createReversePartyV1696Views } from "./hud/reverse-party-v1696";
 import { drawReverseReturnWindows } from "./hud/reverse-return-windows";
 import { drawOptionWindow, optionBeginnerDisabled } from "./hud/option-window";
-import { optionListTrack, type OptionPaint } from "./hud/option-page";
+import { optionListTrack } from "./hud/option-page";
 import {
 	optionResolutions,
 	optionVideoRows,
@@ -206,10 +207,10 @@ import {
 import { createOptionWindowV1696, inputScrollMaxV1696, videoScrollMaxV1696 } from "./hud/option-window-v1696";
 import { createCompanionPotions, companionRecovery } from "./hud/companion-potions";
 import { createGameGuideHud, GUIDE_HEIGHT, GUIDE_WIDTH } from "./hud/game-guide-hud";
-import { drawGameGuideWindow, type GameGuidePaint } from "./hud/game-guide-window";
+import { drawGameGuideWindow } from "./hud/game-guide-window";
 import { createGuideEventsHud } from "./hud/guide-events-hud";
 import { createAutoPotionHud } from "./hud/auto-potion-hud";
-import type { AutoPotionPaint } from "./hud/auto-potion-rows";
+
 import { drawAutoPotionWindow } from "./hud/auto-potion-window";
 import { createAutoPotionInput } from "./hud/auto-potion-input";
 import { createV1696Windows } from "./hud/v1696-windows";
@@ -217,7 +218,7 @@ import { V1696_GRANT_VISIBLE_ROWS, V1696_GUILD_SCROLL_TRACK, V1696_GUILD_VISIBLE
 import { drawV1696GuildPanel } from "./hud/v1696-guild-panel";
 import { v1696WarScroll } from "./hud/v1696-guild-relations";
 import type { CompactWarView } from "./hud/community-compact-page";
-import { GUILD_MEMBER_SCROLL_TRACK, GUILD_MEMBER_VISIBLE_ROWS, type GuildInfoPaint } from "./hud/guild-info-page";
+import { GUILD_MEMBER_SCROLL_TRACK, GUILD_MEMBER_VISIBLE_ROWS } from "./hud/guild-info-page";
 import { createGuildListHud } from "./hud/guild-list-hud";
 import {
 	GUILD_FRIENDS_TAB,
@@ -228,7 +229,7 @@ import {
 } from "./hud/guild-window";
 import { drawGuildIntroduce } from "./hud/guild-introduce-window";
 import { drawGuildNoticePanel } from "./hud/guild-notice-panel";
-import { drawGuildDialog, type GuildDialogPaint } from "./hud/guild-dialog";
+import { drawGuildDialog } from "./hud/guild-dialog";
 import {
 	drawGuildElection,
 	drawGuildLevelUp,
@@ -236,7 +237,6 @@ import {
 	drawGuildTransfer,
 	type GuildElectionView,
 	type GuildLevelUpView,
-	type GuildManagerPaint,
 	guildManagerQuestion,
 	type GuildTransferView
 } from "./hud/guild-manager-dialog";
@@ -245,7 +245,6 @@ import {
 	drawTaxQuestion,
 	FORTRESS_PRODUCTION_COUNT,
 	FORTRESS_TAX_AMOUNT,
-	type FortressDialogPaint,
 	type ProductionQuestionView
 } from "./hud/fortress-dialog";
 import { FRIEND_SCROLL_TRACK, FRIEND_VISIBLE_ROWS } from "./hud/community-friend-page";
@@ -285,13 +284,13 @@ import type { CosRecord } from "@/engine/contracts/gameplay";
 import { npcTalkMenu } from "./hud/npc-talk-menu";
 import { drawNpcTalkWindow, NPC_TALK_TITLE_ID } from "./hud/npc-talk-window";
 import { drawPetWindow, PET_TAB_BAG, PET_TAB_INFO, petTabsOffered } from "./hud/pet-window";
-import { type CaravanHirePaint, drawCaravanHire } from "./hud/caravan-hire-window";
+import { drawCaravanHire } from "./hud/caravan-hire-window";
 import { createMagicCubeHud } from "./hud/magic-cube-hud";
 import { createAlchemyPages } from "./hud/alchemy-pages";
-import { type AlchemyPaint, drawAlchemyWindow } from "./hud/alchemy-window";
+import { drawAlchemyWindow } from "./hud/alchemy-window";
 import { ARENA_ITEM_PREFIX, createArenaChestHud } from "./hud/arena-chest-hud";
-import { type ArenaChestPaint, drawArenaChest } from "./hud/arena-chest-window";
-import { drawMagicCube, type MagicCubePaint } from "./hud/magic-cube-window";
+import { drawArenaChest } from "./hud/arena-chest-window";
+import { drawMagicCube } from "./hud/magic-cube-window";
 import { createSocketSkillHud } from "./hud/socket-skill-hud";
 import { type LentSkillView } from "./hud/lent-skill-slot";
 import { castableSkill } from "@/engine/foundation/gameplay/lent-skills";
@@ -318,7 +317,7 @@ import {
 	experimentalTabs,
 	installStatusText
 } from "./hud/experimental-hud";
-import { drawExperimentalWindow, type ExperimentalPaint } from "./hud/experimental-window";
+import { drawExperimentalWindow } from "./hud/experimental-window";
 import { drawPetGearFilterWindow } from "./hud/pet-gear-filter-window";
 import {
 	activePickPet,
@@ -372,7 +371,7 @@ import { rememberedWindows, type RememberedWindow } from "@/engine/foundation/ui
 import { createRepairHud } from "./hud/repair-hud";
 import { createSkinChangeHud } from "./hud/skin-change-hud";
 import { createQuestDetailsHud, questQuestionKey } from "./hud/quest-details-hud";
-import { drawQuestDetailsWindow, type QuestDetailsPaint } from "./hud/quest-details-window";
+import { drawQuestDetailsWindow } from "./hud/quest-details-window";
 import { drawSkinChangeWindow } from "./hud/skin-change-window";
 import { drawSystemWindow } from "./hud/system-window";
 import { drawAcademyPage } from "./hud/academy-window";
@@ -443,7 +442,7 @@ import { createCraftHud } from "./hud/craft-hud";
 import { benchDrop, benchPick } from "@/engine/foundation/ui/bench-slots";
 import { CRAFT_COUNT, CRAFT_ID, isCraftPanel } from "@/engine/foundation/ui/craft-list";
 import { createFortressMapHud } from "./hud/fortress-map-hud";
-import { drawFortressMap, drawTowerTypes, type FortressMapPaint } from "./hud/fortress-map-window";
+import { drawFortressMap, drawTowerTypes } from "./hud/fortress-map-window";
 import {
 	FORTRESS_STRUCTURE_LIST,
 	FORTRESS_STRUCTURE_REPAIR,
@@ -467,7 +466,7 @@ import {
 } from "@/engine/foundation/gameplay/fortress-production";
 import { ALCHEMY_DESTROYED, alchemyEffectCell, alchemyResultLines } from "@/engine/foundation/ui/alchemy-result";
 import { createUnionHud } from "./hud/union-hud";
-import { drawGuildWarDialog, type GuildWarPaint, surrenderQuestion, warResultBox } from "./hud/guild-war-dialog";
+import { drawGuildWarDialog, surrenderQuestion, warResultBox } from "./hud/guild-war-dialog";
 import { createGuildWarHud } from "./hud/guild-war-hud";
 import { guildWarRequest } from "@/engine/foundation/gameplay/guild-war";
 import { guildSelf } from "@/engine/foundation/gameplay/social-roster";
@@ -487,14 +486,9 @@ import {
 } from "./hud/stall-hud";
 import { STALL_CHAT_TEXT, STALL_PROMPT, type StallPrompt } from "@/engine/foundation/ui/stall";
 import type { StallNetworkSort } from "@/engine/foundation/ui/stall-network";
-import { drawStallBox, type StallBoxPaint, type StallBoxView } from "./hud/stall-boxes";
+import { drawStallBox, type StallBoxView } from "./hud/stall-boxes";
 import { drawStallWindow } from "./hud/stall-window";
-import {
-	drawLaterStallNetworkWindow,
-	drawStallNetworkWindow,
-	type StallNetworkPaint,
-	type StallNetworkView
-} from "./hud/stall-network-window";
+import { drawLaterStallNetworkWindow, drawStallNetworkWindow, type StallNetworkView } from "./hud/stall-network-window";
 import { createStallNetworkCategories } from "./hud/stall-network-categories";
 import { STALL_CHAT_CHANNEL } from "@/engine/foundation/gameplay/stall";
 import { textAllowed } from "@/engine/foundation/ui/character-create";
@@ -504,7 +498,7 @@ import { drawCompositeItem } from "./hud/composite-item-window";
 import { createUniqueRankHud } from "./hud/unique-rank-hud";
 import { drawUniqueRank } from "./hud/unique-rank-window";
 import { drawWholeChatWindow } from "./hud/whole-chat-window";
-import { drawFortressProduction, type FortressProductionPaint } from "./hud/fortress-production-window";
+import { drawFortressProduction } from "./hud/fortress-production-window";
 import { drawFortressSchedule } from "./hud/fortress-schedule-window";
 import { drawFortressTax, FORTRESS_TAX_RATE } from "./hud/fortress-tax-window";
 import { drawFortressWar } from "./hud/fortress-war-window";
@@ -516,13 +510,7 @@ import { drawAcademyForm } from "./hud/academy-form-window";
 import { drawAcademyJudge } from "./hud/academy-judge-window";
 import { drawJobAlias, jobAliasQuestion } from "./hud/job-alias-window";
 import { drawInsertMessage, type InsertMessageView } from "./hud/insert-message-window";
-import {
-	drawFriendAccepted,
-	drawFriendRequest,
-	drawInvitation,
-	invitationOpens,
-	type InvitationPaint
-} from "./hud/invitation-box";
+import { drawFriendAccepted, drawFriendRequest, drawInvitation, invitationOpens } from "./hud/invitation-box";
 import { drawQuestionBox, type QuestionBoxView } from "./hud/question-box";
 import { createJoinProgressHud, joinProgress } from "./hud/join-progress-hud";
 import { drawJoinProgress } from "./hud/join-progress-window";
@@ -530,7 +518,7 @@ import { createPartyFormHud } from "./hud/party-form-hud";
 import { drawPartyForm } from "./hud/party-form-window";
 import { askBrowserUnique, createUniqueStatusHud, notifyBrowserUnique } from "./hud/unique-status-hud";
 import { createUniqueHistoryHud } from "./hud/unique-history-hud";
-import { type BoardPaint, drawDynamicRanking, drawUniqueHistory, drawUniqueStatus } from "./hud/board-windows";
+import { drawDynamicRanking, drawUniqueHistory, drawUniqueStatus } from "./hud/board-windows";
 import { createDynamicRankingHud } from "./hud/dynamic-ranking-hud";
 import { createPvpDuelHud } from "./hud/pvp-duel-hud";
 import { EVENT_CALL_ID, eventCallCommand } from "@/engine/foundation/gameplay/event-calls";
@@ -546,7 +534,7 @@ import { drawRightColumnGauges } from "./hud/right-column-gauges";
 import { serverMissionCopy } from "@/engine/foundation/ui/server-mission";
 import { createSroMacroHud, MACRO_HUNT_PREFERENCE_ID, MACRO_ID } from "./hud/sro-macro-hud";
 import { beginRecovery, editMacro, inventoryRecovery } from "./hud/macro-editor";
-import { type MacroDrag, type MacroPaint, macroPotionStock } from "./hud/sro-macro-window";
+import { type MacroDrag, macroPotionStock } from "./hud/sro-macro-window";
 import { createMarketHud, MARKET_BAG_FIRST_SLOT, MARKET_HOTKEY_VK } from "./hud/market-hud";
 import { drawMarketWindow } from "./hud/market-window";
 import { uniqueStatusAlertText } from "@/engine/foundation/gameplay/unique-status";
@@ -700,8 +688,7 @@ import {
 	displaySizes,
 	displaySizeIndex,
 	changeVideo,
-	resetVideoRecord,
-	type VideoOptions
+	resetVideoRecord
 } from "@/engine/foundation/rendering/video-options";
 import {
 	defaultInputOptions,
@@ -709,8 +696,7 @@ import {
 	inputLabels,
 	captureBinding,
 	virtualKey,
-	bindingName,
-	type InputOptions
+	bindingName
 } from "@/engine/foundation/ui/input-options";
 import { sightLineKey, sightMode, type SightMode } from "@/engine/foundation/rendering/camera-options";
 import {
@@ -735,8 +721,7 @@ import {
 	defaultGameOptions,
 	initialGameOptions,
 	gameOptions,
-	gameOption,
-	type GameOptions
+	gameOption
 } from "@/engine/foundation/gameplay/game-options";
 import { selectChatTab, composeChat, chatTabPrefix, chatFeedbackText } from "@/engine/foundation/ui/chat-presentation";
 import { bagTabDropSlot } from "@/engine/foundation/ui/bag-tab-drop";
@@ -799,14 +784,7 @@ import { serverListRefreshDue, titleStatusKey, titleStatusMessage } from "@/engi
 import * as frameDraw from "./frame/frame";
 import { drawTimerPlate } from "./hud/timer-plate";
 import { drawOpsWindow } from "./frame/ops-window";
-import {
-	ACTIVATION_CLEAN,
-	ACTIVATION_NONE,
-	createHudView,
-	type HudActivation,
-	type ItemCellPaint,
-	type ItemMarkPaint
-} from "./hud/hud-view";
+import { ACTIVATION_CLEAN, ACTIVATION_NONE, createHudView, type HudActivation } from "./hud/hud-view";
 import { createHudDraw } from "./hud/hud-draw";
 import { createQuickbarKeysHud } from "./hud/quickbar-keys-hud";
 import { createExtendedQuickslotHud } from "./hud/extended-quickslot-hud";
@@ -821,7 +799,7 @@ import { createTargetWindowHud } from "./hud/target-window-hud";
 import { createTargetMenuHud } from "./hud/target-menu-hud";
 import { createPartyWindowV1696 } from "./hud/party-window-v1696";
 import { createPartySettingsHud } from "./hud/party-settings-hud";
-import type { PartyPaint } from "./hud/party-window";
+
 import { drawPartyWindowStep } from "./hud/party-window-step";
 import { createPartyAppointHud, partyAppointUnderBar } from "./hud/party-appoint-hud";
 import { createPartyMatchCardV1696 } from "./hud/v1696-party-match-card";
@@ -833,7 +811,7 @@ import { createGuideIconsHud, PVP_DUEL_ICON_ID } from "./hud/guide-icons-hud";
 import { guideBubbleAnchor } from "./hud/right-column-layout";
 import { createMainPopupHud } from "./hud/main-popup-hud";
 import { ITEM_SLOT_PREFIXES, type ItemSlotContext } from "./frame/frame";
-import type { AuthoredFormPaint, MessageBoxPaint, UiAuthoredFrame, WindowOpsPaint } from "./frame/frame-contract";
+import type { UiAuthoredFrame } from "./frame/frame-contract";
 import { createUiText } from "./text/text";
 import { createUiAssets } from "./resources/resources";
 import { frameParts } from "@/engine/foundation/ui/frame-ring";
@@ -847,11 +825,11 @@ import { debugClockNoteSeed, debugClockSeed } from "@/engine/foundation/gameplay
 import { warList, warRowsExtent } from "@/engine/foundation/ui/guild-war-list";
 import { fortressReviveLines } from "@/engine/foundation/ui/fortress-revive";
 import { createPartySummonHud } from "./hud/party-summon-hud";
-import { type ConsentPaint, drawConsent } from "./hud/consent-box";
+import { drawConsent } from "./hud/consent-box";
 import { createRebirthHud, standsWhereItFell } from "./hud/rebirth-hud";
-import { type ConnectionPaint, DISCONNECT_TITLE_ID, drawDisconnectBox, drawLoadFailure } from "./hud/connection-boxes";
+import { DISCONNECT_TITLE_ID, drawDisconnectBox, drawLoadFailure } from "./hud/connection-boxes";
 import { createNoticeBoxHud, NOTICE_TITLE_ID } from "./hud/notice-box-hud";
-import { drawRebirthBox, REBIRTH_TITLE_ID, type RebirthPaint } from "./hud/rebirth-box";
+import { drawRebirthBox, REBIRTH_TITLE_ID } from "./hud/rebirth-box";
 import { createConsentHud } from "./hud/consent-hud";
 import { createPartyRecallHud } from "./hud/party-recall-hud";
 import {
@@ -883,7 +861,7 @@ import {
 	type WornAction,
 	wornItem
 } from "./hud/worn-gear";
-import type { AssetOwner } from "@/engine/contracts/assets";
+
 import type { SessionCommand, ServerRecord, CharacterRecord } from "@/engine/contracts/session";
 import type {
 	UiView,
@@ -893,11 +871,9 @@ import type {
 	UiQuad,
 	UiControl,
 	UiSemantics,
-	UiScene,
-	UiExtensions
+	UiScene
 } from "@/engine/contracts/ui";
 import type { EntityState } from "@/engine/contracts/world";
-import type { UiTexture } from "@/engine/contracts/texture";
 
 // Port-only, not native (owner 2026-10-15, Experimental "Grey disabled
 // tabs"): a disabled tab's dimmed look. Natively a disabled tab draws like an
@@ -996,73 +972,6 @@ const CLOSE = nativeImage( CLOSE_FILE ),
 	CLOSE_PRESS = nativeImageState( CLOSE_FILE, "_press" ),
 	CLOSE_FOCUS = nativeImageState( CLOSE_FILE, "_focus" );
 // Sole owner of UI navigation, focus projection and pending UI intent. Gameplay is read-only.
-/*
-================
-UiPorts
-
-The one record createUi reads (#2516): the asset owner, the session
-command sink, the scene and texture publication, the two base URLs, the
-sound and persistence callbacks and the browser-only extensions. The
-first six fields are required; the rest fall back per field through
-defaultUiPorts.
-================
-*/
-export interface UiPorts {
-	assets: Pick<AssetOwner, "available" | "request" | "take" | "cancel" | "hdAvailable" | "installStatus">;
-	commands: ( command: SessionCommand ) => void;
-	publish: ( scene: UiScene | null ) => void;
-	texture: ( id: string, image: UiTexture | null ) => void;
-	base: string;
-	apiBase: string;
-	clickSound?: () => void;
-	sound?: ( kind: "open" | "close" | "message" | "quest" ) => void;
-	loadingVariant?: () => number;
-	chooseTip?: ( count: number ) => number;
-	saveOptions?: ( value: GameOptions ) => void;
-	audioPreference?: ( value: AudioOptions, commit: boolean ) => void;
-	saveSight?: ( value: SightMode ) => void;
-	saveBindings?: ( value: InputOptions ) => void;
-	saveVideo?: ( value: VideoOptions ) => void;
-	saveBlocks?: ( value: readonly string[] ) => void;
-	saveQuickslots?: ( value: ExtendedQuickslotOptions ) => void;
-	// Port-only, not native (v1.696 interface, #5118): lazy browser quickslot storage.
-	loadV1696Quickslots?: () => unknown;
-	saveV1696Quickslots?: ( value: unknown ) => void;
-	claimAltDigits?: ( on: boolean ) => void;
-	extensions?: UiExtensions;
-}
-
-/*
-================
-defaultUiPorts
-
-The defaults for every optional UiPorts field: silent sounds, the first
-loading variant and tip, persistence sinks that drop their value and no
-extensions. createUi falls back to these per field, exactly as its
-defaulted parameters did before the record.
-================
-*/
-export function defaultUiPorts(): Required<
-	Omit<UiPorts, "assets" | "commands" | "publish" | "texture" | "base" | "apiBase">
-> {
-	return {
-		clickSound: () => {},
-		sound: () => {},
-		loadingVariant: () => 1,
-		chooseTip: () => 0,
-		saveOptions: () => {},
-		audioPreference: () => {},
-		saveSight: () => {},
-		saveBindings: () => {},
-		saveVideo: () => {},
-		saveBlocks: () => {},
-		saveQuickslots: () => {},
-		loadV1696Quickslots: () => null,
-		saveV1696Quickslots: () => {},
-		claimAltDigits: () => {},
-		extensions: {}
-	};
-}
 
 // The discs a CIFStaticWithPictureClip takes its alpha from (its +0x380,
 // set by each window's OnCreate): pmi_face for the player (6B48B2) and
@@ -1087,55 +996,6 @@ never as its square.
 function pictureClip( face: string, rect: UiRect ): NonNullable<UiQuad["mask"]> {
 	return { texture: face, rect };
 }
-
-/*
-================
-WindowPaints
-
-The frame primitives lent to the windows that draw from their own modules.
-================
-*/
-type WindowPaints =
-	& PhoneMallPaint
-	& ClassicMallPaint
-	& MacroPaint
-	& StandingsPaint
-	& AuthoredFormPaint
-	& ExperimentalPaint
-	& GameGuidePaint
-	& PartyPaint
-	& AutoPotionPaint
-	& FortressProductionPaint
-	& FortressMapPaint
-	& BoardPaint
-	& AlchemyPaint
-	& QuestDetailsPaint
-	& SkillsPaint
-	& WithdrawalConfirmPaint
-	& TrainingPaint
-	& OptionPaint
-	& MapWindowPaint
-	& ItemCellPaint
-	& ItemMarkPaint
-	& CaravanHirePaint
-	& ArenaChestPaint
-	& MagicCubePaint
-	& MessageBoxPaint
-	& ShopDialogPaint
-	& FortressDialogPaint
-	& GuildDialogPaint
-	& GuildInfoPaint
-	& GuildManagerPaint
-	& GuildWarPaint
-	& InvitationPaint
-	& AmountPaint
-	& ConsentPaint
-	& PartySummonPaint
-	& StallBoxPaint
-	& RebirthPaint
-	& ConnectionPaint
-	& StallNetworkPaint
-	& WindowOpsPaint;
 
 /*
 ================
@@ -1608,6 +1468,11 @@ export function createUi( ports: UiPorts ) {
 	const reversePartyV1696 = createReversePartyV1696Views();
 	const optionWindowV1696 = createOptionWindowV1696( skin );
 	const npcPanel = createNpcPanel(), windowPlacement = createWindowPlacement();
+	const innHud = createInnHud( ports, sendGameplay, sound, () => {
+		dirty = true;
+	} );
+	const { tavernTalk, performanceChoice } = innHud;
+
 	// The warehouse window's page (storage-panel.ts).
 	const storagePanel = createStoragePanel();
 	const v1696Windows = createV1696Windows( { resLayouts: resLayoutResources, skin, images: v1696Resources.images } );
@@ -2339,7 +2204,7 @@ export function createUi( ports: UiPorts ) {
 		sendGameplay,
 		caravanHireLeadRequest
 	} );
-	const winDraw: WindowPaints = {
+	const winDraw: WindowPaints & MapWindowPaint = {
 		unloadedImages: ( resources, paths, from ) => frameDraw.unloadedImages( resources, paths, from ),
 		beginWindow: frame => frameDraw.beginWindow( frame ),
 		endWindow: ( frame, mark, owner?: string, source?: UiRect ) =>
@@ -4343,6 +4208,7 @@ export function createUi( ports: UiPorts ) {
 			mainPopupHud.activate( id, currentPanel );
 	}
 	function activate( id: string ) {
+		if ( innHud.activate( id, view ) ) return;
 		if ( sroMacroHud === recoveryHud && id === panelCloseId( "Auto Potion" ) ) {
 			closeRecovery();
 			return;
@@ -4985,6 +4851,7 @@ export function createUi( ports: UiPorts ) {
 			}
 			return;
 		}
+
 		if ( id.startsWith( "npc-portal:" ) ) {
 			const conversation = view.gameplay?.npcConversation;
 			if ( conversation && conversation.phase === "menu" ) {
@@ -7293,6 +7160,7 @@ export function createUi( ports: UiPorts ) {
 		runtimeError
 		================
 		*/
+		editingText: () => focus !== null,
 		runtimeError( message: string ) {
 			hudMessages.append( "Client error: " + message, 0xffff7070 );
 			dirty = true;
@@ -11356,6 +11224,7 @@ export function createUi( ports: UiPorts ) {
 					}
 				} else trackedQuest = questPage.observe( next.gameplay?.quests ?? [] );
 			}
+			innHud.step( next, now );
 			guildManagerHud.observeSoldiers(
 				next.session?.phase === "world" && next.gameplay?.npcConversation?.phase === "menu" ?
 					next.gameplay.npcConversation.gid :
@@ -13542,6 +13411,8 @@ Only the original modal policy retires controls outside the question.
 					} );
 				}
 
+				innHud.draw( drawFrame, winDraw, next, !!panel );
+
 				if (
 					game?.npcConversation && game.npcConversation.phase !== "closed" && hudData &&
 					guideResources.data() && !npcPanel.hidden() &&
@@ -13550,38 +13421,62 @@ Only the original modal policy retires controls outside the question.
 					const conversation = game.npcConversation,
 						guide = guideResources.data()!,
 						staff = fortressStaffView();
-					const copy = ( symbol: string ) => guide.questPresentation.text[symbol] ?? hudCopy( symbol );
+					const copy = ( symbol: string ) =>
+						tavernLine( symbol ) ?? guide.questPresentation.text[symbol] ?? hudCopy( symbol );
 					const menuOpen = conversation.phase === "menu";
+					const menu = npcTalkMenu( {
+						game,
+						conversation,
+						target,
+						hud: hudData,
+						pages: {
+							arena: menuOpen && game.battleArenaOn === true && game.targetArenaManager !== undefined ?
+								battleArena.talkPage( conversation.gid, game.targetArenaManager ) :
+								null,
+							outcome: menuOpen && jobHud.outcome() === conversation.gid,
+							noVoucher: gachaHud.noVoucherFor() === conversation.gid,
+							soldiers: guildManagerHud.soldiers(),
+							staff: !!fortressStaffHud.target(),
+							blessings: !!fortressBlessingHud.target(),
+							destinations: npcPanel.destinations() ? npcPanel.destinationGroup() : null
+						},
+						staff,
+						blessings: fortressBlessingHud.offers( staff.fortress, game.skillCatalog ),
+						options: experimental.state().saved,
+						copy,
+						skillName: row => localization.text( row.nameSymbol, row.skill ),
+						questLevel: code => guide.quests.records.find( row => row.symbol === code )?.level
+					} );
+					const innPage = tavernTalk.page( conversation.gid );
+					const lin = conversation.gid === 289603;
 					npcPanel.geometry( drawNpcTalkWindow( drawFrame, winDraw, {
 						hud: hudData,
 						conversation,
 						name: target?.name ?? "",
-						menu: npcTalkMenu( {
-							game,
-							conversation,
-							target,
-							hud: hudData,
-							pages: {
-								arena:
-									menuOpen && game.battleArenaOn === true && game.targetArenaManager !== undefined ?
-										battleArena.talkPage( conversation.gid, game.targetArenaManager ) :
-										null,
-								outcome: menuOpen && jobHud.outcome() === conversation.gid,
-								noVoucher: gachaHud.noVoucherFor() === conversation.gid,
-								soldiers: guildManagerHud.soldiers(),
-								staff: !!fortressStaffHud.target(),
-								blessings: !!fortressBlessingHud.target(),
-								destinations: npcPanel.destinations() ? npcPanel.destinationGroup() : null
-							},
-							staff,
-							blessings: fortressBlessingHud.offers( staff.fortress, game.skillCatalog ),
-							options: experimental.state().saved,
-							copy,
-							skillName: row => localization.text( row.nameSymbol, row.skill ),
-							questLevel: code => guide.quests.records.find( row => row.symbol === code )?.level
-						} ),
 						copy,
-						top: npcPanel.top()
+						top: npcPanel.top(),
+						menu: {
+							...menu,
+							prompt: innPage?.prompt ?? tavernResident( conversation.gid )?.greeting ?? menu.prompt,
+							shopLabel: conversation.gid === 289601 ? "Order food and drinks" : menu.shopLabel,
+							canTalk: !lin && !innPage && menu.canTalk,
+							canPortal: !lin && menu.canPortal,
+							attendantRows: conversation.gid === 289602 && ports.harbour?.scene?.invited ?
+								[ performanceChoice, ...(innPage?.rows ?? []) ] :
+								innPage?.rows ?? menu.attendantRows,
+							boatOffer: game.boat === 1 ?
+								lin ?
+									"Hire a ship for 1 hour (500 gold)" :
+									boatOffer(
+										target?.refObjId,
+										!!game.boatOwned,
+										experimental.state().saved.ferryBoats && !!menu.canPortal &&
+											!!hudData.portals?.destinations.some( d =>
+												d.ref === target?.refObjId && d.code.includes( "_FERRY" )
+											)
+									) :
+								undefined
+						}
 					} ) );
 				}
 				if ( panel === "Shop" && hudData ) {
@@ -14271,8 +14166,20 @@ Only the original modal policy retires controls outside the question.
 				probe?.uiMark?.( "hud-nameplates" );
 				const speakers = next.entities.filter( e => e.kind === "local-player" || e.kind === "player" );
 				bugReport?.chat( game?.chat?.lines ?? [] );
-				const spoken = speech.step( game?.chat?.lines ?? [], speakers, now, chatLinksOn() );
-				drawSpeechBoards( drawFrame, spoken, overheads );
+				const chatRows = speech.step( game?.chat?.lines ?? [], speakers, now, chatLinksOn() );
+				const place = game?.boat === 1 && game.pose ? innLocal( game.pose ) : null;
+				const voices = place && game && Math.abs( place.x ) < 80 && Math.abs( place.z ) < 65 ?
+					chatter( roomAt( game.pose ), houseTime(), place.x, place.z ) :
+					[];
+				const greeting = ports.harbour?.waitressLine( performance.now() / 1000 );
+				if ( greeting ) voices.splice( 0, voices.length, [ 289618, { text: greeting, channel: 0 } ] );
+				drawSpeechBoards(
+					drawFrame,
+					voices.length ?
+						new Map<number, { text: string; channel: number; }>( [ ...chatRows, ...voices ] ) :
+						chatRows,
+					overheads
+				);
 				// Damage text follows the nametags and speech: world UI does not
 				// depth-write, so later quads cover earlier ones. The renderer draws
 				// it each frame (UiScene.damageText); this only demands its glyphs.

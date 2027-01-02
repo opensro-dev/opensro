@@ -683,6 +683,8 @@ func cloneCharacterWorld(source *CharacterWorld) *CharacterWorld {
 		spawn.Angle = clonePointer(source.Spawn.Angle)
 		clone.Spawn = &spawn
 	}
+	clone.BoatMooring = cloneWorldSpawn(source.BoatMooring)
+	clone.BoatDock = cloneWorldSpawn(source.BoatDock)
 	clone.AuthoredAreaReturn = cloneWorldSpawn(source.AuthoredAreaReturn)
 	clone.RebirthPoint = cloneWorldSpawn(source.RebirthPoint)
 	clone.LastRecallPoint = cloneWorldPoint(source.LastRecallPoint)

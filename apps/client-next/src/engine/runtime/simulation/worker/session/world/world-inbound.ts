@@ -220,6 +220,13 @@ export function createWorldInbound( parts: InboundParts ) {
 		noteProgress();
 		// The replay recorder copies each frame once, as it is taken; off, this
 		// is the only cost it adds (replay-tap.ts).
+		// Table speech is ephemeral. Keep it out of recordings and world snapshots.
+		if ( frame.opcode === 0x3fea ) {
+			if ( state.phase === "world" && frame.payload.length === 1029 ) {
+				globalThis.postMessage( { kind: "table-voice", audio: frame.payload } );
+			}
+			return true;
+		}
 		if ( replay.recording() ) replay.frame( frame );
 		if ( frame.opcode === TRANSPORT_WELCOME_OPCODE ) return receiveWelcome( frame );
 		if ( frame.opcode === ENTER_WORLD_RESULT_OPCODE ) return receiveEnterWorld( frame );

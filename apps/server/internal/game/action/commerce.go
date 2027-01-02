@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/item/commerce"
 	"opensro.online/server/internal/game/item/inventory"
 	"opensro.online/server/internal/game/item/wire"
+
 	"opensro.online/server/internal/game/world/simulation"
 	"strconv"
 	"strings"
@@ -30,6 +31,31 @@ import (
 // come from the request: only the selected merchant, tab, slot and quantity do.
 const opShopCatalog uint16 = 11
 const opShopInventory uint16 = 12
+
+func stockTavern(c *commerce.Catalog, refs enterworld.ItemRefSource) error {
+	if len(c.Tabs[enterworld.TavernTab]) != 0 {
+		return fmt.Errorf("tavern tab already assigned")
+	}
+	offers := make([]commerce.Offer, 0, len(enterworld.TavernMenu))
+	for i, d := range enterworld.TavernMenu {
+		ref, ok := refs.ItemRefByID(d.ID)
+		if !ok || ref.Codename != enterworld.TavernPrefix+d.Code {
+			return fmt.Errorf("missing tavern food %s", d.Code)
+		}
+		capacity := ref.NativeFields.Get("maxStack")
+		if capacity < 1 || capacity > 65535 {
+			return fmt.Errorf("invalid tavern stack %s", d.Code)
+		}
+		// The login catalogue sends icons and tooltips for package contents.
+		// A bare offer only has artwork if the player already owns the dish.
+		offers = append(offers, commerce.Offer{
+			Slot: uint8(i), Ref: ref, Price: d.Price, Currency: commerce.PaymentGold, Stack: uint16(capacity),
+			Contents: []commerce.Content{{Ref: ref, Stack: uint16(capacity)}},
+		})
+	}
+	c.Tabs[enterworld.TavernTab] = offers
+	return nil
+}
 
 // shopTabCount bounds an NPC's tabs: an offer names its tab in one byte.
 const shopTabCount = 256
@@ -53,10 +79,10 @@ func LoadShopStock(dir string, refs enterworld.ItemRefSource, extra []commerce.E
 ================
 ConfigureCommerce
 
-The shipped catalogue plus the operator's extra goods (port-only, not
-native; commerce.AddExtraGoods). Nil extra is the v1.150 stock.
 ================
 */
+
+// ConfigureCommerce loads the shipped catalogue plus the operator’s extra goods.
 func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) error {
 	c, e := LoadShopStock(dir, rt.deps.ItemReferences(), extra, rt.AttackPetExpansion)
 	if e != nil {
@@ -93,6 +119,14 @@ func (rt *Runtime) ConfigureCommerce(dir string, extra []commerce.ExtraGood) err
 		// Port-only, not native: the shops price trade goods with their
 		// scaled references (SRO_TRADE_TIERS).
 		c.ScaleTradeGoodsPrices(enterworld.TradeGoodsPriceFactor)
+	}
+	for _, npc := range rt.NpcRoster {
+		if npc.ObjectID == 289601 && npc.Codename == "NPC_TAVERN_BRAM" {
+			if err := stockTavern(c, rt.deps.ItemReferences()); err != nil {
+				return err
+			}
+			break
+		}
 	}
 	rt.Commerce = c
 	rt.tradeOrigins = tradeOriginTowns(c)
@@ -504,9 +538,37 @@ func (rt *Runtime) noteItemSale(charID int64, item string, count int, gold int64
 	}
 }
 
+// Table service may only sell one menu item to a seated patron. Leave
+// merchant selection and all normal shop operations unchanged.
+const waitressGID = 289618
+
+func (rt *Runtime) tableMerchant(division string, c *enterworld.Character, q wire.ItemMoveRequest) (simulation.NpcDef, bool) {
+	if c != nil && rt.Commerce != nil && q.MovementType == wire.MoveTypeShopBuy && q.ShopTab == 0 && int(q.ShopSlot) < len(enterworld.TavernMenu) && q.Quantity == 1 {
+		world := rt.liveWorld(simulation.WorldKey(division, c.Name), c, rt.Now().UnixMilli())
+		line := &rt.fleet(division).service
+		t := line.trip
+		if world.Sitting && t != nil && t.Stage == "pay" && t.Due > rt.Now().UnixMilli() && t.Slot == int(q.ShopSlot) && line.active == (patron{enterworld.ObjectIDForCharacter(c), c.ID, simulation.DiningSeat(world.Spawn)}) {
+			for _, npc := range rt.NpcRoster {
+				if npc.ObjectID == enterworld.TavernTab && npc.Codename == "NPC_TAVERN_BRAM" && npc.AuthoredSpawn && npc.TalkFlags&simulation.NpcTalkFlagShop != 0 {
+					return npc, true
+				}
+			}
+		}
+	}
+	return simulation.NpcDef{}, false
+}
 func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wire.ItemMoveRequest) OpResult {
 	snapshot := rt.characterSnapshot(division, c)
-	npc, ok := rt.commerceNpc(division, snapshot, q.NpcGID)
+	var npc simulation.NpcDef
+	var ok bool
+	if q.NpcGID == waitressGID {
+		npc, ok = rt.tableMerchant(division, snapshot, q)
+		if ok {
+			rt.fleet(division).service.hold("failed", rt.Now().UnixMilli(), 2500)
+		}
+	} else {
+		npc, ok = rt.commerceNpc(division, snapshot, q.NpcGID)
+	}
 	if !ok {
 		return failureResult(wire.ErrCodeInvalidRequest)
 	}
@@ -572,6 +634,9 @@ func (rt *Runtime) applyCommerce(division string, c *enterworld.Character, q wir
 	committed := rt.deps.SettleTrade(roster.members, label, s.settle)
 	if !committed {
 		return failureResult(s.refusal)
+	}
+	if q.NpcGID == waitressGID {
+		rt.fleet(division).service.hold("served", rt.Now().UnixMilli(), 3000)
 	}
 	result = s.result
 	if s.disposed.Quantity > 0 {

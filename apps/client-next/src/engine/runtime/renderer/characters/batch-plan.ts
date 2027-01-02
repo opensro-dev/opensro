@@ -18,6 +18,8 @@ go).
 
 ===========================================================================
 */
+import { createFrameGids, type FrameGids, type FrameGidsView, type PlanStamp } from "./frame-gids";
+export type { FrameGidsView } from "./frame-gids";
 import { sharedCloth } from "./cloth-lod";
 import type { CharacterActor } from "@/engine/contracts/character";
 import { isEffectProgramModel } from "@/engine/foundation/assets/effect-programs";
@@ -67,51 +69,6 @@ One frame's admission state: the actors admitted and the batch each
 joins, the poses and particle chains they need, and the meshes charged.
 ================
 */
-/*
-================
-PlanStamp / FrameGids
-
-A plan generation and one frame's membership in it (the actors a
-frame needs, refuses, emits from): a retained map from gid to the
-generation that marked it, so membership is a stamp comparison and
-a frame costs no deletion and no refill. GPUScene's per-index
-state arrays are never cleared either, only rewritten in place.
-The view is what leaves the plan (countPlan, the pose owner): the
-current generation's has and size.
-================
-*/
-type PlanStamp = { gen: number; };
-// What leaves the plan (countPlan, the pose owner): the current
-// generation's membership test and count. The full record below is
-// the same object; only this shape is named outside createFrameGids.
-export type FrameGidsView = { has( gid: number ): boolean; readonly size: number; };
-type FrameGids = {
-	has( gid: number ): boolean;
-	size: number;
-	begin(): void;
-	add( gid: number ): void;
-	marked(): readonly number[];
-};
-function createFrameGids( stamp: PlanStamp ): FrameGids {
-	const map = new Map<number, number>(), list: number[] = [];
-	const gids: FrameGids = {
-		has: ( gid: number ) => map.get( gid ) === stamp.gen,
-		size: 0,
-		begin() {
-			gids.size = 0;
-			list.length = 0;
-		},
-		add( gid: number ) {
-			if ( map.get( gid ) === stamp.gen ) return;
-			map.set( gid, stamp.gen );
-			gids.size++;
-			list.push( gid );
-		},
-		marked: () => list
-	};
-	return gids;
-}
-
 interface FramePlan {
 	readonly needed: FrameGids;
 	readonly particleNeeded: FrameGids;
@@ -249,6 +206,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 		model: string;
 		gid: number;
 		deferred: boolean;
+		silk: boolean;
 		tint: boolean;
 		light: boolean;
 		opacity: number;
@@ -349,13 +307,14 @@ export function createBatchPlan( ports: PlanPorts ) {
 	================
 	*/
 	function batchKey( frame: PrepareFrame, actor: CharacterActor, plan: Plan ): string {
+		const silk = actor.clip === "kali-silk" && actor.gid === 289602;
 		const opacity = frame.opacity( actor ),
 			clocked = models.materialsClocked() && !!materialClocks.get( actor ),
 			crowd = (actor.animationLod?.fraction ?? 0) <= GLOW_CROWD_FRACTION,
 			cachedKey = batchKeys.get( actor );
 		if (
 			cachedKey && cachedKey.plan === plan && cachedKey.model === actor.model &&
-			cachedKey.gid === actor.gid &&
+			cachedKey.gid === actor.gid && cachedKey.silk === silk &&
 			cachedKey.deferred === !!actor.deferredParticle &&
 			cachedKey.tint === !!actor.materialTint &&
 			cachedKey.light === !!actor.pointLight &&
@@ -374,9 +333,14 @@ export function createBatchPlan( ports: PlanPorts ) {
 			const variant = variantOf( frame, actor, plan );
 			if ( variant ) key = actor.model + variant;
 		}
+		if ( actor.kaliTextures ) key += "\0silk-materials";
+		if ( actor.kaliDetail ) key += "\0kali-detail";
+		if ( actor.clip === "kali-pipa" ) key += "\0kali-pipa";
+		if ( silk ) key += "\0kali-silk";
 		// The stamp is the actor's while it lives (WeakMap): a miss
 		// rewrites it in place instead of minting its replacement.
 		if ( cachedKey ) {
+			cachedKey.silk = silk;
 			cachedKey.plan = plan;
 			cachedKey.model = actor.model;
 			cachedKey.gid = actor.gid;
@@ -391,6 +355,7 @@ export function createBatchPlan( ports: PlanPorts ) {
 			cachedKey.key = key;
 		} else {
 			batchKeys.set( actor, {
+				silk,
 				plan,
 				model: actor.model,
 				gid: actor.gid,

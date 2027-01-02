@@ -65,6 +65,7 @@ var economyDoorReasons = map[string]economyDoorReason{
 	"shop-buyback":    {loss: "buyback"},
 	// A portal or guide's fee, and its refund when the travel rolls back.
 	"portal-travel":         {loss: "teleport_fee"},
+	"boat-travel":           {loss: "teleport_fee"},
 	"guide-reverse-return":  {loss: "teleport_fee"},
 	"portal-world-rollback": {gain: "teleport_refund"},
 	"portal-entry-rollback": {gain: "teleport_refund"},

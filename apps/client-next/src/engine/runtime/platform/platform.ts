@@ -920,6 +920,9 @@ export function createPlatform(
 	}, { signal: lifetime.signal, capture: true } );
 	window.addEventListener( "keydown", event => {
 		if ( !event.code || event.isComposing || event.keyCode === 229 ) return;
+		// An update can replace the focused button and leave the body as the
+		// event target. Let Escape close only the active tavern dialog.
+		if ( document.querySelector( "#gull-match[open], #silk[open]" ) ) return;
 		// The update prompt holds the keys; Enter reaches its Refresh button.
 		if ( updateNoticeShown !== "none" ) return;
 		// A letter is the one the layout prints on the key, as native VKs are.

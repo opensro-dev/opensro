@@ -76,6 +76,10 @@ const IMAGE_NAME_WORDS = /png|ddj|texture|extension/i;
 const PNG_READERS = new Map( [
 	// Client source.
 	[
+		"apps/client-next/src/engine/runtime/kali-scene.ts",
+		"kali_material.py embeds two Blender-rendered PNGs in black-gull-kali-v3.bin"
+	],
+	[
 		"apps/client-next/src/engine/foundation/ui/pet-skill-icons.ts",
 		"the pet-skill atlas is drawn by the build (PNG)"
 	],

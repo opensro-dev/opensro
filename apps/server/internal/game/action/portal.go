@@ -21,6 +21,7 @@ import (
 	"opensro.online/server/internal/game/world/fortress"
 	"opensro.online/server/internal/game/world/instance"
 	"opensro.online/server/internal/game/world/monster"
+
 	"opensro.online/server/internal/game/world/pharaohtemple"
 	"opensro.online/server/internal/game/world/simulation"
 )
@@ -376,6 +377,18 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 		}
 		return rt.handleGateTownReturn(division, c, gid)
 	}
+	if e == nil && kind == voiceReport && rt.BoatSurface != nil {
+		rt.receiveTableVoice(division, c, gid, payload)
+		return OpResult{}
+	}
+	darts := kind == dartHost || kind == dartJoin || kind >= dartSolo && kind <= dartThrow
+	if e == nil && (kind == berthRequest || kind == serviceReport || kind == deckReport || kind == plankReport || darts) && rt.BoatSurface != nil {
+		data, err := r.U32()
+		if err != nil || r.Done() != nil || gid != enterworld.ObjectIDForCharacter(c) {
+			return OpResult{}
+		}
+		return rt.harbourCommand(division, c, gid, kind, data)
+	}
 	if e != nil || kind != 2 {
 		return portalFailure(0x0f)
 	}
@@ -385,11 +398,24 @@ func (rt *Runtime) HandlePortal(division string, c *enterworld.Character, payloa
 	}
 	unlock := rt.lockDivision(division)
 	defer unlock()
+	if target == boardBoat && rt.BoatSurface != nil {
+		return rt.boardShip(division, c, gid)
+	}
+	if target == returnBoat && rt.BoatSurface != nil {
+		return rt.boatTravel(division, c, gid, nil)
+	}
 	npc, sourceID, refusal := rt.portalSourceNpc(division, c, gid)
 	if refusal != 0 {
 		return portalFailure(refusal)
 	}
 	source := rt.portals.destinations[sourceID]
+	// Lin shares a ferryman model but is not a travel gate.
+	if gid == harbourmaster && target != hireBoat {
+		return portalFailure(2)
+	}
+	if target == hireBoat && rt.BoatSurface != nil && strings.Contains(source.code, "_FERRY") && !source.building {
+		return rt.boatTravel(division, c, gid, &npc)
+	}
 
 	link, ok := rt.portals.links[[2]uint32{sourceID, target}]
 	// Outside its window the Sarin gate's schedule job has cleared its
@@ -467,6 +493,12 @@ do once the move has committed and can no longer roll back.
 ================
 */
 type gateTravel struct {
+	buyBoat     bool
+	boatCaptain uint32
+	boatSource  uint32
+	boatVoyage  int64
+	boatMooring *enterworld.WorldSpawn
+	boatDock    *enterworld.WorldSpawn
 	division    string
 	character   *enterworld.Character
 	destination simulation.Spawn
@@ -517,7 +549,15 @@ func (rt *Runtime) commitGateTravel(travel gateTravel, admit func() (int64, OpRe
 			w.Sitting = false
 			w.PostureTransitionUntilMs = 0
 		})
-		writeBackWorld(c, state)
+		writeBackTeleport(c, state)
+		if travel.buyBoat {
+			c.World.BoatOwned = true
+		}
+		c.World.BoatMooring = travel.boatMooring
+		c.World.BoatDock = travel.boatDock
+		c.World.BoatCaptain = travel.boatCaptain
+		c.World.BoatSource = travel.boatSource
+		c.World.BoatVoyage = travel.boatVoyage
 		rt.notePlacement(c, "gate-travel")
 		c.World.MoveSegment = nil
 		previousCombatPets = rt.setCombatPetWorld(c, destinationWorld)

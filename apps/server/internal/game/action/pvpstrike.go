@@ -156,6 +156,9 @@ character door before death changes the victim.
 */
 func (rt *Runtime) planPlayerHit(in playerHitInput) (playerHit, bool) {
 	victim := in.target.snapshot
+	if aboardShip(in.snapshot) || aboardShip(victim) {
+		return playerHit{}, false
+	}
 	defender, _, err := rt.playerCombatStats(in.division, victim)
 	if err != nil {
 		return playerHit{}, false

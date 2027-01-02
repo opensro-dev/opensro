@@ -46,6 +46,9 @@ import { frameProbe, recordBenchFrame } from "./frame-probes";
 import { createUiStage } from "./runtime-ui-stage";
 import { createSessionPhase } from "./runtime-session-phase";
 import { createStatus } from "./runtime-status";
+import { createTavernSounds } from "./tavern-sounds";
+import { match } from "./dart-scene";
+import { performanceStart } from "./kali-scene";
 import type { FrameLoop, FramePorts } from "./runtime-frame-ports";
 
 // A hidden tab gets no animation frames. Native keeps its game loop running
@@ -114,6 +117,7 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	const renderer = ports.renderer, characters = ports.characters, telemetry = ports.telemetry;
 	const assets = ports.assets, platform = ports.platform, publication = ports.publication, clock = ports.clock;
 	const sounds = ports.sounds, presentation = ports.presentation, frontend = ports.frontend;
+	const tavernSounds = createTavernSounds();
 	const frontendReadiness = ports.frontendReadiness, selection = ports.selection, ui = ports.ui;
 	const audio = ports.audio, world = ports.world, keys = ports.keys, trace = ports.trace;
 	const navigation = ports.navigation, entry = ports.entry, hover = ports.hover, sessions = ports.sessions;
@@ -483,6 +487,16 @@ export function startFrameLoop( ports: FramePorts ): FrameLoop {
 	================
 	*/
 	function prepareAudio( phase: string, worldPresented: boolean ) {
+		const game = presentation.gameplay();
+		tavernSounds(
+			performance.now(),
+			worldPresented && globalThis.document?.visibilityState !== "hidden" && game?.boat === 1 ?
+				game.pose :
+				undefined,
+			match,
+			performanceStart,
+			audio.enqueue
+		);
 		audio.music( titleMusic( phase ), worldPresented );
 		audio.prepareUi( phase !== "world" );
 		audio.prepareCombat(

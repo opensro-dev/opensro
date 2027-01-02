@@ -1,0 +1,6 @@
+; Treasure junk preview
+config_version=5
+[application]
+config/name="Treasure ship"
+[rendering]
+renderer/rendering_method="gl_compatibility"
