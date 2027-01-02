@@ -667,6 +667,7 @@ func (game *gameplayPlane) register(hub *transport.Hub, loadQuests questDefiniti
 	// The shop's honor, the ranking window and the honor buffs read the
 	// one honor source this boot runs (wiring_honor.go).
 	game.installHonorSource()
+	game.installAcademyReward()
 	game.mentorInvites.Register(hub)
 	return nil
 }

@@ -318,6 +318,7 @@ func systemsRules(items *action.Runtime, settings *tunables.Settings) []publicst
 			Now:    "Activity Honor belongs to one character. Spend your permanent balance without lowering your weekly score. Unique hunts, achievements, So-ok's winter exchange and the fortress holder bonus give balance only. The top 50 receive buffs at 00:00 and 12:00 UTC. Weekly scores reset Monday at 00:00 UTC. Academy graduations no longer pay Honor.",
 			Why:    "Owner-approved (2026-11-30): Academy graduation was farmed with throwaway characters; honor now rewards play, and the weekly race starts fresh."},
 		honorSourcesRule(),
+		academyRewardRule(),
 		{Flag: livepresence.EnvV1696Social, On: livepresence.V1696SocialFromEnv(),
 			Native: "A party matching listing shows only its title, leader, member count and level range.",
 			Now:    "Party leaders can confirm Appoint to hand over leadership. Their matching listing closes. The later interface also shows names, races, levels and two masteries on right-click.",

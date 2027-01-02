@@ -77,7 +77,8 @@ const (
 	// hour, so the pass asks for more than the hour accumulated.
 	buffPassMinAccumulatedMinutes = 60
 	// buffLevelCap is the student level at which accumulation stops
-	// (the native 0x28 test in the grant helper).
+	// (the native 0x28 test in the grant helper); SRO_ACADEMY_REWARD
+	// raises it (studentBuffCap).
 	buffLevelCap = 40
 )
 
@@ -387,7 +388,7 @@ func (r *InviteRuntime) CampKillGrant(divisionID string, character *enterworld.C
 		return 0, 0, nil
 	}
 	level := int64(characterLevel(character))
-	if entry.kind == MemberKindStudent && level >= buffLevelCap {
+	if entry.kind == MemberKindStudent && level >= r.studentBuffCap() {
 		// A student in the graduation band earns and drains nothing;
 		// the level transition already cleared the buff.
 		r.buffMu.Unlock()

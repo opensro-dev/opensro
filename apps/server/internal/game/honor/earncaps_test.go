@@ -361,3 +361,52 @@ func TestDeliveryRoomFollowsTheCaps(t *testing.T) {
 	h.now = h.now.Add(24 * time.Hour)
 	room(10)
 }
+
+/*
+================
+TestWeekLimitOutlastsTheDay
+
+An award with a weekly limit stops at it, says so in one readable line,
+and pays again from Monday 00:00 UTC. The day's own limit still counts.
+================
+*/
+func TestWeekLimitOutlastsTheDay(t *testing.T) {
+	const weekLimit = 15
+	h := newHarness(t, wednesday, capConfig(map[string]int64{CapTotal: capTestTotal}))
+	h.character(capTestChar, "acct")
+	pay := func(ref string) AwardResult {
+		t.Helper()
+		result, err := h.engine.Award(Award{CharacterID: capTestChar, Source: SourceAcademy, Ref: ref, Points: 5, WeekLimit: weekLimit})
+		if err != nil {
+			t.Fatalf("award %s: %v", ref, err)
+		}
+		return result
+	}
+	h.earn(SourceStyria, "m1", capTestTotal-5)
+	if r := pay("student:1"); r.Granted != 5 || r.Weekly != capTestTotal-5 {
+		t.Fatalf("first student = %+v, want 5 and no weekly score", r)
+	}
+	if r := pay("student:2"); r.Granted != 0 {
+		t.Fatalf("a student past the day's limit = %+v, want nothing", r)
+	}
+	h.now = h.now.AddDate(0, 0, 1)
+	for _, ref := range []string{"student:2", "student:3"} {
+		if r := pay(ref); r.Granted != 5 {
+			t.Fatalf("%s the next day = %+v, want 5", ref, r)
+		}
+	}
+	if r := pay("student:4"); r.Granted != 0 || !r.Capped {
+		t.Fatalf("a fourth student in the week = %+v, want nothing", r)
+	}
+	want := "No Activity Honor: this activity's weekly limit of 15 is reached. It resets on Monday, 00:00 UTC."
+	if last := h.notes[len(h.notes)-1]; last != want || len(last) > capTestLineMax {
+		t.Fatalf("line = %q (%d characters), want %q", last, len(last), want)
+	}
+	h.now = time.Date(2026, 12, 7, 0, 1, 0, 0, time.UTC)
+	if r := pay("student:4"); r.Granted != 5 {
+		t.Fatalf("the fourth student on Monday = %+v, want 5", r)
+	}
+	if r := pay("student:1"); !r.Duplicate {
+		t.Fatalf("the first student again = %+v, want a duplicate", r)
+	}
+}

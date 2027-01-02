@@ -170,10 +170,12 @@ func (r *InviteRuntime) handleDisband(s *transport.Session, opcode uint16, paylo
 	case domain.TrainingCampDisbandAccepted:
 		_ = s.Send(OpTCDisbandAnswer, encodeResultAck())
 		r.broadcastCampStatus(divisionID, res.MembersBefore, EncodeCampDisband3AC5())
+		// The ledger goes first, so each member is told once: with it gone no
+		// member still holds a row another one gave (endBuffsFromDonor).
+		r.dropBuffCamp(divisionID, res.Camp.ID)
 		for _, member := range res.MembersBefore {
 			r.clearBuffOnMembershipEnd(divisionID, res.Camp.ID, member, BuffStateRemoval)
 		}
-		r.dropBuffCamp(divisionID, res.Camp.ID)
 		if r.SyncMasterHonorBuffs != nil {
 			r.SyncMasterHonorBuffs(divisionID, actor.ID, 0)
 		}
@@ -574,7 +576,8 @@ func (r *InviteRuntime) NotifyMemberLevel(divisionID string, character *enterwor
 	gid := enterworld.ObjectIDForCharacter(character)
 	level := characterLevel(character)
 	r.broadcastCampStatus(divisionID, members, EncodeCampMemberLevelUpdate3AC5(gid, level))
-	if level >= buffLevelCap {
+	if int64(level) >= r.studentBuffCap() {
 		r.clearBuffOnLevelCap(divisionID, character)
 	}
+	r.rewardGuardian(members, character.ID, int64(level))
 }

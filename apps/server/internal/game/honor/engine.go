@@ -148,6 +148,9 @@ type Award struct {
 	// the ranking never see it (the owner's ruling for unique-kill honor,
 	// #5860 decision 4). The ledger row records a zero weekly delta.
 	Unranked bool
+	// WeekLimit is the most this source pays the character in one honor
+	// week; 0 sets no limit.
+	WeekLimit int64
 }
 
 /*

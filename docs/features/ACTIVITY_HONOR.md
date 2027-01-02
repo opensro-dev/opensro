@@ -36,6 +36,7 @@ The balance belongs to one character. Spending never lowers rank. The day resets
 | Fortress War | 8 participation, 20 holder bonus | Per qualifying result | Participation only |
 | Achievement | 5, 10, 15 or 25 by tier | Once per achievement | No |
 | Contested delivery, escort or stolen sale | 2 | Per qualifying run | No |
+| Academy Guardian (`SRO_ACADEMY_REWARD`, off by default) | 5 | When a student who joined at level 30 or below reaches level 90 as a member; once per student, three students a week | No |
 | Foreign trade delivery | 1 per 10,000,000 gold of cargo | Up to 10 a day | No |
 | Ranked PvP | 2 win, 1 loss | Per qualifying match | No |
 

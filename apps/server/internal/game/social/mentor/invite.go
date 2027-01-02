@@ -137,6 +137,11 @@ type InviteRuntime struct {
 	// (SRO_ACTIVITY_HONOR). False, the native default, sends 0xB2D0 alone.
 	HonorRankPointsColumn bool
 
+	// AcademyReward is the port-only SRO_ACADEMY_REWARD rule, and
+	// PayGuardian credits its honor (student_reward.go; nil pays nobody).
+	AcademyReward bool
+	PayGuardian   func(guardianID, studentID int64)
+
 	// Now is the clock the 30 s answer window runs on.
 	Now func() time.Time
 
