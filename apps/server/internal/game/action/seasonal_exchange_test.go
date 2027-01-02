@@ -158,8 +158,8 @@ func BenchmarkExchangeBigStack(b *testing.B) {
 	ex := rt.sookChristmasExchange()
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, _, gifts, err := rt.planExchangeGifts(ex, c, exchangeBigStack, 0); err != nil || gifts == 0 {
-			b.Fatal(gifts, err)
+		if _, _, _, given, err := rt.planExchangeGifts(ex, c, exchangeBigStack, 0); err != nil || len(given) == 0 {
+			b.Fatal(len(given), err)
 		}
 	}
 }
