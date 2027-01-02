@@ -440,6 +440,8 @@ export function createCharacters( random?: PresentationRandom, { world = true } 
 		portraitSource( gid: number, withRide = false ): PortraitSource | null {
 			return owners.portraits.portraitSource( gid, withRide );
 		},
+		// Port-only (the 3D viewer's stills, character-emitters.ts).
+		restartParticleRandom: emitters.restartRandom,
 		/*
 		================
 		bindBounds

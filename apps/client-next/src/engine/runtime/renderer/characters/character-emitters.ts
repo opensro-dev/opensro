@@ -638,6 +638,17 @@ export function createCharacterEmitters( ports: EmitterPorts ) {
 
 	return {
 		random,
+		/*
+		================
+		restartRandom
+
+		Port-only (the 3D viewer's stills): the next birth draws from the start
+		of the table. The game never calls it: its effects share one cursor.
+		================
+		*/
+		restartRandom() {
+			random.index = 0;
+		},
 		history: ( gid: number ) => births.get( gid ),
 		/*
 		================

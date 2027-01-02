@@ -41,7 +41,7 @@ reading a displayed map the test fills as emission would.
 ================
 */
 /** @param {( ( entity: any ) => any ) | undefined} resourceFor */
-function queries( appearance, displayed, resourceFor = undefined, published = {} ) {
+function queries( appearance, displayed, resourceFor = undefined, published = {}, ready = () => true ) {
 	const appearances = new Map( appearance ? [ [ 1, appearance ] ] : [] );
 	return createViewerQueries(
 		{
@@ -58,7 +58,8 @@ function queries( appearance, displayed, resourceFor = undefined, published = {}
 				...published
 			},
 			appearances,
-			output: { displayed }
+			output: { displayed },
+			ready
 		},
 		resourceFor ?? (() => undefined)
 	);
@@ -135,6 +136,37 @@ test("the wearer's own particles still count as before", () => {
 		)
 	);
 	assert.equal( view.glowing( 1 ), true );
+});
+
+test("a model's ambient and animation effects are loaded once every program is in", () => {
+	const ambient = "system/box_keep.efp", fired = "system/box_attack.efp", smoke = "system/avatar_devil_smoke.efp";
+	const entity = /** @type {any} */ ({ gid: 1 });
+	const box = {
+		glb: "box",
+		ambientParticles: [ { effectPath: ambient } ],
+		animationParticles: [ { particles: [ { effectPath: fired } ] } ]
+	};
+	const loaded = new Set();
+	const ready = path => loaded.has( path );
+	const view = queries( undefined, new Map(), () => box, {}, ready );
+	assert.equal( view.effects( entity ), "loading" );
+	loaded.add( effectProgramModel( ambient ) );
+	assert.equal( view.effects( entity ), "loading", "the animation's effect is still on its way" );
+	loaded.add( effectProgramModel( fired ) );
+	assert.equal( view.effects( entity ), "loaded" );
+	// A dressed actor's list names neither its animation's nor its wings' effects.
+	const dressed = {
+		parts: [],
+		model: "assembly",
+		particles: [],
+		auxiliary: [ { id: 23299, entry: { glb: "wings", particleModifiers: AMBIENT_SMOKE } } ]
+	};
+	const doll = queries( dressed, new Map(), () => box, {}, ready );
+	assert.equal( doll.effects( entity ), "loading" );
+	loaded.add( effectProgramModel( smoke ) );
+	assert.equal( doll.effects( entity ), "loaded" );
+	assert.equal( queries( undefined, new Map(), () => ({ glb: "plain" }) ).effects( entity ), "none" );
+	assert.equal( queries( undefined, new Map() ).effects( entity ), "none", "no model, no effects" );
 });
 
 /*

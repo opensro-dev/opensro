@@ -301,7 +301,8 @@ export function createRenderer(
 		{ length: PORTRAIT_CAPACITY - 1 },
 		() => createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) )
 	);
-	const doll = createPortrait( createCharacters( undefined, PORTRAIT_OWNER ) );
+	const dollCharacters = createCharacters( undefined, PORTRAIT_OWNER );
+	const doll = createPortrait( dollCharacters );
 	let dollWidth = 0, dollHeight = 0;
 	let dollDepth: import("./internal/gpu-contract").DepthTarget | null = null;
 	// The second doll (the pet window's wolf beside the bag's player).
@@ -778,6 +779,8 @@ export function createRenderer(
 				{ diffuse: [ ...light.diffuse ], ambient: [ ...light.ambient ], direction: [ ...light.direction ] } :
 				null;
 		},
+		// Port-only (character-emitters.ts restartRandom): the 3D viewer draws the doll.
+		restartParticleRandom: dollCharacters.restartParticleRandom,
 		/*
 		================
 		setCharacterPreview

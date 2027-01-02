@@ -122,6 +122,34 @@ test("a batch page keeps its owners after a failed monster and draws the next un
 		await assert.rejects( scope.window.__viewerNext( 1933 ), /bad-request/ );
 	} ));
 
+test("the gap between two monsters passes before the next one spawns, and its particles start over", () =>
+	withBrowserGlobals( async () => {
+		const { host } = fakeHost( "?monster=99&still=1&batch=1", [ 1933 ] );
+		const order = /** @type {string[]} */ ([]);
+		let clock = 0;
+		const receive = host.characters.receiveLifecycle;
+		host.characters.receiveLifecycle = events => {
+			order.push( ...events.map( event => event.kind ) );
+			receive( events );
+		};
+		host.characters.step = ( entities, _gameplay, seconds ) => {
+			order.push( `step ${entities.length}` );
+			clock = seconds;
+		};
+		host.renderer.restartParticleRandom = () => order.push( "random" );
+		const viewer = createViewer( host );
+		const first = scope.window.__viewerStill;
+		viewer.frame( 0 );
+		await assert.rejects( first, /unknown-monster/ );
+		order.length = 0;
+		void scope.window.__viewerNext( 1933 );
+		assert.deepEqual( order, [ "despawn", "step 0", "spawn", "random" ] );
+		const gapEnd = clock;
+		assert.equal( gapEnd % 1, 0, "every monster begins on a whole second" );
+		viewer.frame( 16 );
+		assert.equal( clock, gapEnd, "the new monster's first step adds no time to its animation" );
+	} ));
+
 test("a batch page describes a monster without drawing it, then draws the next", () =>
 	withBrowserGlobals( async () => {
 		const { host, lifecycle } = fakeHost( "?monster=1933&still=1&batch=1", [ 1933 ] );
@@ -202,6 +230,7 @@ function framingHost( search, known, glowing ) {
 			itemType: () => undefined,
 			dressed: () => true,
 			glows: gid => glowing.includes( gid ),
+			effects: () => "none",
 			glowing: () => false,
 			linkedRide: () => undefined,
 			error: () => null
@@ -259,6 +288,7 @@ function latchHost( search ) {
 			itemType: () => undefined,
 			dressed: () => true,
 			glows: () => false,
+			effects: () => "none",
 			glowing: () => false,
 			linkedRide: () => undefined,
 			error: () => latched,
@@ -397,6 +427,7 @@ function clockHost( search, loadFrames ) {
 			itemType: () => undefined,
 			dressed: () => true,
 			glows: () => false,
+			effects: () => "none",
 			glowing: () => false,
 			linkedRide: () => undefined,
 			error: () => null
