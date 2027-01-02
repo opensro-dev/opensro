@@ -59,6 +59,21 @@ interface PickupFrame {
 
 /*
 ================
+DropSearch
+
+One pet looking for its next drop in a step.
+================
+*/
+interface DropSearch {
+	readonly frame: PickupFrame;
+	readonly local: EntityState;
+	readonly record: CosRecord;
+	readonly pet: EntityState;
+	readonly claimed: ReadonlySet<number>;
+}
+
+/*
+================
 PickupResult
 ================
 */
@@ -102,6 +117,39 @@ export function cosPickupRequest( gid: number, target: number ): WireFrame {
 
 /*
 ================
+collectingPet
+
+The live pet of a record that collects drops now. It may be walking: 77E0CE
+skips a pet in action state 10 only, the pickup motion (client 7780F0), never
+the walk (state 9).
+================
+*/
+function collectingPet( frame: PickupFrame, local: EntityState, record: CosRecord ): EntityState | undefined {
+	const pet = frame.read( record.gid );
+	if ( record.band !== 4 || record.dead || !record.hp || !((record.commandMode ?? 0) & PICKUP_ENABLED) ) {
+		return undefined;
+	}
+	return pet?.ownerGid === local.gid && pet.refObjId === record.refObjId ? pet : undefined;
+}
+
+/*
+================
+filterAdmits
+
+Port-only (#841): the item filter narrows the native admission; it can only
+ever refuse a proposal.
+================
+*/
+function filterAdmits( frame: PickupFrame, item: EntityState, type: number, tint: number ): boolean {
+	if ( frame.pickupKinds === undefined ) return true;
+	const kind = pickupItemKind( type, item.refObjId );
+	if ( (frame.pickupKinds & kind) === 0 ) return false;
+	return kind !== PICKUP_KIND_PET_GEAR || !frame.petGearFilter ||
+		matchesPetGearFilter( item.refObjId, tint, frame.petGearFilter );
+}
+
+/*
+================
 createCosPickup
 ================
 */
@@ -124,6 +172,59 @@ export function createCosPickup() {
 	// whole pet here (as for 0xB4) starved every other drop behind one
 	// quest item (a player report: a Sun staff left on the ground).
 	const ownerBagFull = new Map<number, number>();
+
+	/*
+================
+held
+
+Whether a drop is out of the proposals for now: taken, retired or refused
+a moment ago.
+================
+	*/
+	function held( gid: number, claimed: ReadonlySet<number>, now: number ): boolean {
+		return claimed.has( gid ) || retired.has( gid ) || (dropRetry.get( gid ) ?? 0) > now ||
+			(ownerBagFull.get( gid ) ?? 0) > now;
+	}
+
+	/*
+================
+admits
+
+Whether the pet's settings, its bag and the drop's owner let it take a drop.
+================
+	*/
+	function admits( search: DropSearch, item: EntityState ): boolean {
+		const { frame, local, record, pet } = search, drop = item.groundItem, mode = record.commandMode ?? 0;
+		if ( !drop || drop.claimantGid ) return false;
+		const category = pickupCategory( drop.typeFlags );
+		if ( !(mode & category) || !filterAdmits( frame, item, drop.typeFlags, drop.tint ) ) return false;
+		if ( bagFull.has( record.gid ) && category !== PICKUP_GOLD ) return false;
+		const owned = reservedDropAllows( item, local.gid, frame.sharedOwners );
+		if ( !owned && (drop.ownerJid || !(mode & PICKUP_PUBLIC)) ) return false;
+		return sameCoordinateSpace( item.regionId, pet.regionId );
+	}
+
+	/*
+================
+nearestDrop
+
+The nearest drop a pet may take, or 0. Sorting preserves the native
+ordered-map tie break independently of the browser's spawn arrival order.
+================
+	*/
+	function nearestDrop( search: DropSearch ): number {
+		let target = 0, best = PICKUP_RANGE;
+		for ( const gid of [ ...drops ].sort( ( a, b ) => a - b ) ) {
+			const item = held( gid, search.claimed, search.frame.now ) ? undefined : search.frame.read( gid );
+			if ( !item || !admits( search, item ) ) continue;
+			const distance = groundItemDistance( item, search.pet );
+			if ( !(distance < best) ) continue;
+			best = distance;
+			target = gid;
+		}
+		return target;
+	}
+
 	return {
 		/*
 ================
@@ -154,8 +255,7 @@ track
 ================
 step
 
-One request per pet and one claimant per drop. Sorting preserves the native
-ordered-map tie break independently of the browser's spawn arrival order.
+One request per pet and one claimant per drop.
 ================
 		*/
 		step( frame: PickupFrame ): WireFrame[] {
@@ -163,43 +263,9 @@ ordered-map tie break independently of the browser's spawn arrival order.
 			if ( !local || local.appearanceState?.[0] === 2 ) return [];
 			const frames: WireFrame[] = [], claimed = new Set( pending.values() );
 			for ( const record of frame.records ) {
-				const mode = record.commandMode ?? 0, pet = frame.read( record.gid );
-				if (
-					record.band !== 4 || record.dead || !record.hp || !(mode & PICKUP_ENABLED) ||
-					!pet || pet.ownerGid !== local.gid || pet.refObjId !== record.refObjId || pet.moving ||
-					pending.has( record.gid ) || (petRetry.get( record.gid ) ?? 0) > frame.now
-				) continue;
-				let target = 0, best = PICKUP_RANGE;
-				for ( const gid of [ ...drops ].sort( ( a, b ) => a - b ) ) {
-					const item = frame.read( gid ), drop = item?.groundItem;
-					const category = drop ? pickupCategory( drop.typeFlags ) : 0;
-					if (
-						!item || !drop || drop.claimantGid || claimed.has( gid ) || retired.has( gid ) ||
-						(dropRetry.get( gid ) ?? 0) > frame.now || (ownerBagFull.get( gid ) ?? 0) > frame.now ||
-						!(mode & category)
-					) continue;
-					// Port-only (#841): the item filter narrows the native
-					// admission above; it can only ever refuse a proposal.
-					if ( frame.pickupKinds !== undefined ) {
-						const kind = pickupItemKind( drop.typeFlags, item.refObjId );
-						if ( (frame.pickupKinds & kind) === 0 ) continue;
-						if (
-							kind === PICKUP_KIND_PET_GEAR && frame.petGearFilter &&
-							!matchesPetGearFilter( item.refObjId, drop.tint, frame.petGearFilter )
-						) continue;
-					}
-					if ( bagFull.has( record.gid ) && category !== PICKUP_GOLD ) {
-						continue;
-					}
-					const owned = reservedDropAllows( item, local.gid, frame.sharedOwners );
-					if ( drop.ownerJid && !owned || !owned && !(mode & PICKUP_PUBLIC) ) continue;
-					if ( !sameCoordinateSpace( item.regionId, pet.regionId ) ) continue;
-					const distance = groundItemDistance( item, pet );
-					if ( distance < best ) {
-						best = distance;
-						target = gid;
-					}
-				}
+				const pet = collectingPet( frame, local, record );
+				if ( !pet || pending.has( record.gid ) || (petRetry.get( record.gid ) ?? 0) > frame.now ) continue;
+				const target = nearestDrop( { frame, local, record, pet, claimed } );
 				if ( !target ) continue;
 				pending.set( record.gid, target );
 				receipts.delete( record.gid );
