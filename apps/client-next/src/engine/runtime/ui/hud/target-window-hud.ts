@@ -225,7 +225,8 @@ export function createTargetWindowHud( deps: TargetWindowHudDeps ) {
 					buffLayout,
 					targetBuffState!,
 					target.gid,
-					skillsOf( game.skillCatalog )
+					skillsOf( game.skillCatalog ),
+					{ timeMs: view.next?.simulationTimeMs }
 				),
 				tx,
 				ty + output.height + 1

@@ -141,9 +141,17 @@ export function buffViewer(
 				if ( resources.has( layer ) ) rect( frame, { r: r, color: white, textureId: layer } );
 			}
 		}
-		for ( const layer of icon.gauge ) {
+		// The first layer is the gauge's empty frame, the rest its filling.
+		for ( const [index, layer] of icon.gauge.entries() ) {
+			const share = index ? icon.fraction ?? 1 : 1;
 			paths.push( layer );
-			if ( resources.has( layer ) ) rect( frame, { r: gauge, color: white, textureId: layer } );
+			if ( !resources.has( layer ) ) continue;
+			rect( frame, {
+				r: [ gauge[0], gauge[1], icon.size * share, gauge[3] ],
+				color: white,
+				textureId: layer,
+				uv: [ 0, 0, share, 1 ]
+			} );
 		}
 		controls.push( {
 			id: prefix + icon.id,
