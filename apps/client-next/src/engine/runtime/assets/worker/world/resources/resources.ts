@@ -6,11 +6,13 @@ resources.ts - resolve a published region bundle and what it references
 An outdoor scene is the centre region plus its eight neighbours, the mesh
 files their placements name, and the area's shared sky and water. Region
 crossings revisit the same bundles, so parsed documents are kept: bundles
-in a small LRU, catalogues and indexes for the worker's lifetime. Parsed
-documents are never mutated; callers build new objects around them.
+in a small LRU, catalogues and indexes for the worker's lifetime
+(json-documents.ts, shared with the walk decoder). Parsed documents are
+never mutated; callers build new objects around them.
 
 ===========================================================================
 */
+import { createJsonDocuments } from "@/engine/foundation/assets/json-documents";
 import { receivedJson } from "@/engine/foundation/assets/received-file";
 import type { Bundle } from "../internal/resource-contract";
 import { fillTerrainHeights } from "../internal/terrain-heights";
@@ -79,12 +81,14 @@ function parseRegion( bytes: Uint8Array ): Region {
 /*
 ================
 createWorldResources
+
+document answers the files every region shares: the catalogue, the object
+index and the area's sky and water.
 ================
 */
-export function createWorldResources() {
+export function createWorldResources( document = createJsonDocuments() ) {
 	const regions = new Map<string, Region>();
 	const meshes = new Map<string, Bundle["objects"]["resources"]["meshes"][number]>();
-	const documents = new Map<string, unknown>();
 
 	/*
 	================
@@ -115,19 +119,6 @@ export function createWorldResources() {
 			regions.get( path ) ?? parseRegion( await read( path ) ),
 			PARSED_REGION_LIMIT
 		);
-	}
-
-	/*
-	================
-	document
-
-	A catalogue, resource index or shared resource file: a handful of
-	documents that do not change while the worker lives.
-	================
-	*/
-	async function document<T>( path: string, read: Read ): Promise<T> {
-		if ( !documents.has( path ) ) documents.set( path, parse<T>( await read( path ) ) );
-		return documents.get( path ) as T;
 	}
 
 	/*

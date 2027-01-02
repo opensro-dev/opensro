@@ -176,6 +176,48 @@ test("metadata projection preserves runtime fields without recursive key deletio
 	const other = Buffer.from( '{"format":"other","missing":"keep"}' );
 	assert.equal( projectMember( "asset.json", other ), other );
 });
+test("the released object index keeps what the client reads and drops what only the importer decoded", () => {
+	const object = {
+		objectId: 7,
+		sourcePath: "res/a.bsr",
+		primaryMeshPath: "a.bms",
+		meshPaths: [ "a.bms" ],
+		materialPaths: [ "a.bmt" ],
+		renderMeshSection: { paths: [ "a.bms" ], cameraCollision: [ false ] },
+		modifiers: { modifierSets: [] },
+		unlisted: "stays"
+	};
+	const importer = { signature: "JMXVRES 0109", byteLength: 9, headerOffsets: [ 1 ], metadata: { name: "a" } };
+	const material = {
+		name: "a",
+		flags: 320,
+		colors: { diffuse: [ 1, 1, 1, 1 ] },
+		texturePublicPath: "/a.texture"
+	};
+	const index = {
+		format: "sro-world-object-resource-index",
+		version: 1,
+		textures: [ { imageSourcePath: "a.ddj" } ],
+		bsr: [ { ...object, ...importer, branches: [ { ...object, ...importer } ] } ],
+		materialSets: [ {
+			sourcePath: "a.bmt",
+			materialCount: 1,
+			materials: [ {
+				...material,
+				textureName: "a.ddj",
+				colors: { ...material.colors, ambient: [ 0, 0, 0, 1 ] }
+			} ]
+		} ],
+		meshFiles: [ { sourcePath: "a.bms", publicPath: "/a.json", sha256: "00", bounds: { min: [ 0 ] } } ]
+	};
+	assert.deepEqual( JSON.parse( projectMember( "asset.json", Buffer.from( JSON.stringify( index ) ) ) ), {
+		format: index.format,
+		version: 1,
+		bsr: [ { ...object, branches: [ object ] } ],
+		materialSets: [ { sourcePath: "a.bmt", materials: [ material ] } ],
+		meshFiles: [ { sourcePath: "a.bms", publicPath: "/a.json" } ]
+	} );
+});
 /*
 ================
 fixture
