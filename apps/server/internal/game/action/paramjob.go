@@ -199,6 +199,73 @@ func paramJobRewardBonus(character *enterworld.Character, exp, skillExp int64, n
 
 /*
 ================
+timedRowsNextEnd
+
+The first instant one of the character's param jobs, premium clock or
+composite jobs ends. False: it holds none of them.
+================
+*/
+func timedRowsNextEnd(character *enterworld.Character) (int64, bool) {
+	next, held := int64(math.MaxInt64), false
+	for _, job := range character.ParamJobs {
+		next, held = min(next, job.EndUnixMs), true
+	}
+	for _, job := range character.CompositeJobs {
+		next, held = min(next, job.EndUnixMs), true
+	}
+	if character.PremiumClock != nil {
+		next, held = min(next, character.PremiumClock.EndUnixMs), true
+	}
+	return next, held
+}
+
+/*
+================
+retireParamJobs
+
+Retires the owner's ended param jobs and returns their client rows. The door
+waits for the store's lock, and a premium keeps its owner in this sweep for
+days, so a door for each owner each tick put the tick behind whatever held that
+lock (#4587). The owner rests until its next row ends instead.
+================
+*/
+func (rt *Runtime) retireParamJobs(key petOwnerKey, character *enterworld.Character, nowMs int64) []wire.Frame {
+	if !rt.paramJobOwners.due(key, nowMs) {
+		return nil
+	}
+	var frames []wire.Frame
+	held := true
+	rt.deps.UpdateDeferred(character, "param-job-expiry", func() bool {
+		kept := make([]domain.ParamJob, 0, len(character.ParamJobs))
+		owner := enterworld.ObjectIDForCharacter(character)
+		ended := map[uint32]bool{}
+		for _, job := range character.ParamJobs {
+			if job.EndUnixMs > nowMs {
+				kept = append(kept, job)
+				continue
+			}
+			// The board shows one row per item, however many keepers it raised.
+			if !ended[job.ItemRefObjID] {
+				ended[job.ItemRefObjID] = true
+				frames = append(frames, wire.Frame{Opcode: wire.OpParamJobEnd, Payload: wire.EncodeParamJobEnd(owner, job.ItemRefObjID)})
+			}
+		}
+		if len(frames) > 0 {
+			character.ParamJobs = kept
+		}
+		var next int64
+		next, held = timedRowsNextEnd(character)
+		rt.paramJobOwners.rest(key, next)
+		return len(frames) > 0
+	})
+	if !held {
+		rt.paramJobOwners.forget(key)
+	}
+	return frames
+}
+
+/*
+================
 advanceParamJobs
 
 The reference server retires a job once its deadline passes, then removes the modifier
@@ -221,34 +288,7 @@ func (rt *Runtime) advanceParamJobs(nowMs int64) {
 		if board := rt.advanceCompositeJobs(character, nowMs); len(board) > 0 {
 			due = append(due, retirement{key: key, frames: board})
 		}
-		var frames []wire.Frame
-		empty := false
-		rt.deps.UpdateDeferred(character, "param-job-expiry", func() bool {
-			kept := make([]domain.ParamJob, 0, len(character.ParamJobs))
-			owner := enterworld.ObjectIDForCharacter(character)
-			ended := map[uint32]bool{}
-			for _, job := range character.ParamJobs {
-				if job.EndUnixMs > nowMs {
-					kept = append(kept, job)
-					continue
-				}
-				// The board shows one row per item, however many keepers it raised.
-				if !ended[job.ItemRefObjID] {
-					ended[job.ItemRefObjID] = true
-					frames = append(frames, wire.Frame{Opcode: wire.OpParamJobEnd, Payload: wire.EncodeParamJobEnd(owner, job.ItemRefObjID)})
-				}
-			}
-			empty = len(kept) == 0 && character.PremiumClock == nil && len(character.CompositeJobs) == 0
-			if len(frames) == 0 {
-				return false
-			}
-			character.ParamJobs = kept
-			return true
-		})
-		if empty {
-			rt.paramJobOwners.forget(key)
-		}
-		if len(frames) > 0 {
+		if frames := rt.retireParamJobs(key, character, nowMs); len(frames) > 0 {
 			due = append(due, retirement{key: key, frames: frames})
 		}
 	}
