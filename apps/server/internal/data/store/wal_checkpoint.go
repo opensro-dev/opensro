@@ -112,6 +112,11 @@ const (
 	// walBusyStreakToLog is the run of busy-ended cycles that names
 	// the starvation in the log; the counters carry it from the first.
 	walBusyStreakToLog = 3
+	// walSizeStreakToLog is the run of drained cycles whose file still
+	// stands past walStarvationBytes that is worth the line. A log that
+	// grew behind a reader is copied in one cycle and trimmed by the next
+	// commit, so a file seen once over the line is already on its way down.
+	walSizeStreakToLog = 3
 	// walStarvationLogInterval rate-limits the starvation line while
 	// the condition holds.
 	walStarvationLogInterval = time.Minute
@@ -156,6 +161,7 @@ type walCheckpointer struct {
 	cycles      atomic.Int64
 	busyCycles  atomic.Int64
 	busyStreak  atomic.Int64
+	sizeStreak  atomic.Int64
 	resets      atomic.Int64
 	resetBusy   atomic.Int64
 	walBytes    atomic.Int64
@@ -371,7 +377,12 @@ func (c *walCheckpointer) cycle() (starved bool) {
 	} else {
 		c.busyStreak.Store(0)
 	}
-	if c.busyStreak.Load() >= walBusyStreakToLog || size > walStarvationBytes {
+	if starved || size <= walStarvationBytes {
+		c.sizeStreak.Store(0)
+	} else {
+		c.sizeStreak.Add(1)
+	}
+	if c.busyStreak.Load() >= walBusyStreakToLog || c.sizeStreak.Load() >= walSizeStreakToLog {
 		c.logStarved(size)
 	}
 	return starved
@@ -534,7 +545,8 @@ be discovered here rather than at the next restart. Two triggers light
 it - a busy streak (a reader pins the WAL) and the WAL's size alone -
 and the line names the one that fired (#2296): the size trigger with a
 zero streak used to print as busy starvation while every checkpoint
-was completing. PASSIVE only copies frames; it never shrinks the
+was completing. The size alone counts only when it stays (walSizeStreakToLog).
+PASSIVE only copies frames; it never shrinks the
 file, so the size line says that instead of promising a reader's exit.
 ================
 */

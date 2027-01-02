@@ -12,6 +12,7 @@ change at the boundary snapshots the rolling window once.
 package jobhonor
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -233,5 +234,94 @@ func TestCharacterPointsSumsPerJobOverWindows(t *testing.T) {
 	none, err := s.CharacterPoints(9, day, day.AddDate(0, 0, 1))
 	if err != nil || len(none) != 0 {
 		t.Fatalf("an unknown character summed %v (err %v)", none, err)
+	}
+}
+
+/*
+================
+TestReadsNeverTouchTheDatabase
+
+The ranking feed reads for every player online from inside the game tick,
+so a slow or missing database must not reach those reads.
+================
+*/
+func TestReadsNeverTouchTheDatabase(t *testing.T) {
+	c := &clock{at: time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)}
+	s := openAt(t, t.TempDir(), c)
+	s.Award(Award{Account: "a", CharacterID: 1, Job: JobTrader, Points: 300, At: c.at})
+	c.at = time.Date(2026, 11, 17, 5, 0, 30, 0, time.UTC)
+	if _, err := s.Recompute(); err != nil {
+		t.Fatal(err)
+	}
+	s.Award(Award{Account: "a", CharacterID: 1, Job: JobTrader, Points: 40, At: c.at})
+	if err := s.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Current()
+	if err != nil || len(current) != 1 || current[0].Points != 340 || current[0].Held != TierKing {
+		t.Fatalf("current = %+v (err %v), want 340 points held as King", current, err)
+	}
+	previous, _, err := s.Previous()
+	if err != nil || len(previous) != 1 || previous[0].Points != 300 {
+		t.Fatalf("previous = %+v (err %v), want the 300 points of the snapshot", previous, err)
+	}
+	day := DayStart(c.at)
+	today, err := s.CharacterPoints(1, day, day.AddDate(0, 0, 1))
+	if err != nil || today[JobTrader] != 40 {
+		t.Fatalf("today = %v (err %v), want 40", today, err)
+	}
+	// A flush that fails keeps the points for the next one.
+	if err := s.Flush(); err == nil {
+		t.Fatal("a flush into a closed database succeeded")
+	}
+	if len(s.pending) != 1 {
+		t.Fatalf("pending after the failed flush = %v, want the 40 points", s.pending)
+	}
+}
+
+/*
+================
+TestARestartKeepsTheLedger
+
+Memory answers every read, so what Open loads must equal what the last
+process held, and a day past retention leaves memory and file together.
+================
+*/
+func TestARestartKeepsTheLedger(t *testing.T) {
+	dir := t.TempDir()
+	c := &clock{at: time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)}
+	s := openAt(t, dir, c)
+	s.Award(Award{Account: "a", CharacterID: 1, Job: JobTrader, Points: 300, At: c.at})
+	s.Award(Award{Account: "b", CharacterID: 2, Job: JobTrader, Points: 100, At: c.at})
+	c.at = time.Date(2026, 11, 17, 6, 0, 0, 0, time.UTC)
+	if _, err := s.Recompute(); err != nil {
+		t.Fatal(err)
+	}
+	s.Award(Award{Account: "b", CharacterID: 2, Job: JobHunter, Points: 7, At: c.at})
+	current, _ := s.Current()
+	previous, period, _ := s.Previous()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openAt(t, dir, c)
+	defer s.Close()
+	again, _ := s.Current()
+	before, at, _ := s.Previous()
+	if !reflect.DeepEqual(again, current) || !reflect.DeepEqual(before, previous) || !at.Equal(period) {
+		t.Fatalf("after the restart:\n%+v\n%+v %v\nwant\n%+v\n%+v %v", again, before, at, current, previous, period)
+	}
+	if got := s.HeldTier(1, JobTrader); got != TierKing {
+		t.Fatalf("held tier after the restart = %d, want King", got)
+	}
+	c.at = c.at.AddDate(0, 0, retainedDays+1)
+	if _, err := s.Recompute(); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM job_honor_points`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 || len(s.points) != 0 {
+		t.Fatalf("past retention: %d rows in the file, %d characters in memory", rows, len(s.points))
 	}
 }

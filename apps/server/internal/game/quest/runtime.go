@@ -1146,7 +1146,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 		}
 		at := activeQuestIndex(character, refID)
 		if at < 0 {
-			refusal = fmt.Errorf("quest reward: %s (id %d) is not active", def.Codename, refID)
+			refusal = refused("quest reward: %s (id %d) is not active", def.Codename, refID)
 			return false
 		}
 		if len(root.Stages) == 0 && character.ActiveQuests[at].Stage != 0 {
@@ -1171,7 +1171,7 @@ func (rt *Runtime) settleReward(character *enterworld.Character, def *Definition
 			return false
 		}
 		if !force && !stageObjectiveMet(character, def, character.ActiveQuests[at]) {
-			refusal = fmt.Errorf("quest reward: %s (id %d) objective incomplete (%d/%d)", def.Codename, refID, recordProgress(character.ActiveQuests[at]), objectiveRequired(def))
+			refusal = refused("quest reward: %s (id %d) objective incomplete (%d/%d)", def.Codename, refID, recordProgress(character.ActiveQuests[at]), objectiveRequired(def))
 			return false
 		}
 		turnInGold := def.TurnInGold

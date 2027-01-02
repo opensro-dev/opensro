@@ -22,6 +22,41 @@ import (
 
 /*
 ================
+playerRefusal
+
+A quest rule turned the player's own request down: nothing failed. A
+kind-2 quest shows its Reward button from the start, so a claim before the
+objective is met is an ordinary press.
+================
+*/
+type playerRefusal struct{ reason string }
+
+func (e *playerRefusal) Error() string { return e.reason }
+
+/*
+================
+refused
+================
+*/
+func refused(format string, args ...any) error {
+	return &playerRefusal{fmt.Sprintf(format, args...)}
+}
+
+/*
+================
+byRule
+
+Whether err is a quest rule's answer rather than a failure of the server.
+================
+*/
+func byRule(err error) bool {
+	var player *playerRefusal
+	var dialogue *dialogueRefusal
+	return errors.As(err, &player) || errors.As(err, &dialogue)
+}
+
+/*
+================
 dialogueRefusal
 
 Carries authored client text alongside the underlying inventory failure.

@@ -174,8 +174,15 @@ func TestFortressRowsSurviveARestart(t *testing.T) {
 	if err := served.Restore("a", stranger); err != nil {
 		t.Fatalf("a stored fortress missing from the catalogue stopped the restore: %v", err)
 	}
-	if got := served.Unserved(); !reflect.DeepEqual(got, []uint32{4}) {
-		t.Fatalf("unserved fortresses = %v, want [4]", got)
+	if got, heldByGuild := served.Unserved(); !reflect.DeepEqual(got, []uint32{4}) || !heldByGuild {
+		t.Fatalf("unserved fortresses = %v (held %v), want [4], held", got, heldByGuild)
+	}
+	empty := New([]Catalog{{ID: 1}})
+	if err := empty.Restore("a", &memoryFortressStore{records: map[uint32]domain.FortressRecord{4: {FortressID: 4}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, heldByGuild := empty.Unserved(); !reflect.DeepEqual(got, []uint32{4}) || heldByGuild {
+		t.Fatalf("an unlisted fortress nobody holds = %v (held %v), want [4], not held", got, heldByGuild)
 	}
 	if _, ok := served.Get("a", 4); ok {
 		t.Fatal("an unlisted fortress was served")

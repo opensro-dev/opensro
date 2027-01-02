@@ -787,3 +787,34 @@ func TestVerifierOffersLargeWALToWorker(t *testing.T) {
 		t.Fatal("verification returned before the worker drained the WAL")
 	}
 }
+
+/*
+================
+TestALogSeenOnceOverTheLineIsNotStarved
+
+A log that grew behind a backup is copied in one cycle and trimmed by the
+next commit. Only a file that stays over the line is worth a warning.
+================
+*/
+func TestALogSeenOnceOverTheLineIsNotStarved(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s := openTest(t, t.TempDir(), newTestClock())
+	s.checkpoints.stop()
+	path := s.checkpoints.dbPath
+	s.checkpoints = nil
+	c := &walCheckpointer{dbPath: path}
+	// A sparse tail stands in for 64 MB of copied frames.
+	if err := os.Truncate(path+"-wal", walStarvationBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	for cycle := 1; cycle <= walSizeStreakToLog; cycle++ {
+		if c.cycle() {
+			t.Fatalf("cycle %d did not drain the log", cycle)
+		}
+		if warned := strings.Contains(buf.String(), "WAL size, not busy"); warned != (cycle == walSizeStreakToLog) {
+			t.Fatalf("after %d cycle(s) warned = %v: %q", cycle, warned, buf.String())
+		}
+	}
+}

@@ -202,7 +202,7 @@ func (s *Service) Tick(nowMs int64, sessions []Session) map[string][]byte {
 		payload := wire.EncodeJobHonorSnapshot(now.UnixMilli(), nextChangeMs, periodEndMs,
 			currentRows, previousRows,
 			s.own(session.CharacterID, standings, currentBoard, now))
-		if bytes.Equal(s.sent[session.ID], payload) {
+		if sameBoard(s.sent[session.ID], payload) {
 			continue
 		}
 		s.sent[session.ID] = payload
@@ -217,4 +217,20 @@ func (s *Service) Tick(nowMs int64, sessions []Session) map[string][]byte {
 		}
 	}
 	return out
+}
+
+/*
+================
+sameBoard
+
+Compares two payloads without their leading server clock, which alone
+differs at every poll. The client runs its countdown from the last
+snapshot it got.
+================
+*/
+func sameBoard(last, next []byte) bool {
+	if len(last) < wire.JobHonorClockBytes || len(next) < wire.JobHonorClockBytes {
+		return false
+	}
+	return bytes.Equal(last[wire.JobHonorClockBytes:], next[wire.JobHonorClockBytes:])
 }

@@ -121,6 +121,9 @@ func appendJobHonorRow(out []byte, row JobHonorRow) []byte {
 	return out
 }
 
+// JobHonorClockBytes is the leading serverNowMs a changed-bytes check skips.
+const JobHonorClockBytes = 8
+
 /*
 ================
 EncodeJobHonorSnapshot

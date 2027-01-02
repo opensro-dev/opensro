@@ -12,9 +12,12 @@ package simulation
 
 import "opensro.online/server/internal/game/world/monster"
 
-// At 100 ms per tick this admits 5,120 distant actors per second per world.
+// At 100 ms per tick this admits 1,280 distant actors per second per world.
+// An admitted actor steps until it has settled, so the rate decides how many
+// are awake at once: at 512 per tick one tick of the first half minute stepped
+// up to 19,400 of them and ran over its budget, while players were coming in.
 // Viewer wakes are never charged against the background quota.
-const bootActorsPerTick = 512
+const bootActorsPerTick = 128
 
 type bootAdmission struct {
 	order  []uint32

@@ -603,6 +603,7 @@ func (s *Store) Close() {
 		s.economyFold.stop()
 		s.economyFold = nil
 	}
+	s.mu.ticking.Store(false)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// The background checkpointer stops first (#2142 slice 0): its

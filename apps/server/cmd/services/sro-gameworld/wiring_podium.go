@@ -88,10 +88,13 @@ func (p *podiumCache) refresh(ctx context.Context, s *publicstats.Service) {
 	if err == nil {
 		p.names, p.lastBugs = names, now
 	} else {
-		log.WithError(err).Warn("bug podium refresh failed")
+		// The bot answers 503 until its first scan after a restart. The kept
+		// names bridge that; losing them is what somebody must look at.
+		level := log.InfoLevel
 		if now.Sub(p.lastBugs) >= awardGrace {
-			p.names = nil
+			p.names, level = nil, log.WarnLevel
 		}
+		log.WithError(err).Log(level, "bug podium refresh failed")
 	}
 	awards, err := s.Podium(p.names)
 	if err == nil {
