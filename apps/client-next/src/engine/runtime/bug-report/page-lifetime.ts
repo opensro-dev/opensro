@@ -42,8 +42,10 @@ const STARTUP_WINDOW_MS = 60_000;
 // An iPhone's page ended up to 10 s after its last beat (2027-01-02).
 const EARLY_WORLD_BEAT_MS = 2_000;
 const EARLY_WORLD_WINDOW_MS = 120_000;
-// In steady play this covers a five-minute hunt and two minutes idle.
-const HISTORY_LIMIT = 16;
+// Every early sample, so a restart minutes later still shows where the world
+// began, and then a five-minute hunt with two minutes idle.
+const STEADY_SAMPLES = 16;
+const HISTORY_LIMIT = EARLY_WORLD_WINDOW_MS / EARLY_WORLD_BEAT_MS + STEADY_SAMPLES;
 const MAX_SAMPLE_GAP_S = 2 * PAGE_LIFETIME_BEAT_MS / 1000;
 const RAPID_RESTART_SECONDS = 120;
 const MIB = 1_048_576;

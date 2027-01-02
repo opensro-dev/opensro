@@ -55,7 +55,7 @@ const T0 = 1_700_000_000_000;
 const EARLY_WORLD_MS = 2_000;
 const EARLY_WINDOW_MS = 120_000;
 const MIB = 1_048_576;
-const HISTORY_LIMIT = 16;
+const HISTORY_LIMIT = EARLY_WINDOW_MS / EARLY_WORLD_MS + 16;
 const LONG_RUN_BEATS = HISTORY_LIMIT + 1;
 
 /*
@@ -173,7 +173,7 @@ test("iOS returns to the ordinary interval and keeps a bounded history after the
 	startPageLifetime( () => h.live, { ...h.hooks, agent: "iPad" } );
 	for ( let ms = EARLY_WORLD_MS; ms <= EARLY_WINDOW_MS; ms += EARLY_WORLD_MS ) beatPageLifetime( T0 + ms );
 	const end = T0 + EARLY_WINDOW_MS;
-	assert.equal( h.marker().history.length, HISTORY_LIMIT );
+	assert.equal( h.marker().history.length, 1 + EARLY_WINDOW_MS / EARLY_WORLD_MS );
 	assert.equal( h.marker().lastBeatMs, end );
 	beatPageLifetime( end + PAGE_LIFETIME_BEAT_MS - 1 );
 	assert.equal( h.marker().lastBeatMs, end );
@@ -367,24 +367,24 @@ test("a reload preserves a bounded numeric GPU trend, a new tab segment starts c
 	const h = harness();
 	h.live.phase = "world";
 	h.start();
-	for ( let i = 1; i <= 20; i++ ) {
+	for ( let i = 1; i <= HISTORY_LIMIT + 4; i++ ) {
 		h.live.gpu = { buffers: i, bufferBytes: i * 100, textures: 1, textureBytes: 400 };
 		beatPageLifetime( T0 + i * PAGE_LIFETIME_BEAT_MS );
 	}
 	const marker = h.marker();
-	assert.equal( marker.history.length, 16 );
+	assert.equal( marker.history.length, HISTORY_LIMIT );
 	marker.history[0].name = "private";
 	Object.assign( marker.history[0], { particleBytes: 500, actorBytes: 400, macroHunt: "bad" } );
 	Object.assign( marker.history[2], { particleBytes: 200, actorBytes: 400, macroHunt: true } );
 	marker.history[1].entities = "bad";
 	h.stored.set( KEY, JSON.stringify( marker ) );
-	const { gpuHistory } = takePreviousPage( T0 + 21 * PAGE_LIFETIME_BEAT_MS, h.hooks );
-	assert.equal( gpuHistory.length, 15 );
+	const { gpuHistory } = takePreviousPage( T0 + (HISTORY_LIMIT + 5) * PAGE_LIFETIME_BEAT_MS, h.hooks );
+	assert.equal( gpuHistory.length, HISTORY_LIMIT - 1 );
 	assert.equal( gpuHistory[1].particleBytes, 200 );
 	assert.equal( gpuHistory[1].actorBytes, 400 );
 	assert.equal( gpuHistory[1].macroHunt, true );
 	assert.deepEqual( gpuHistory[0], { elapsedS: 150, entities: 3, bufferBytes: 500, textureBytes: 400, world: true } );
-	assert.equal( gpuHistory.at( -1 ).bufferBytes, 2000 );
+	assert.equal( gpuHistory.at( -1 ).bufferBytes, (HISTORY_LIMIT + 4) * 100 );
 	h.live.gpu = null;
 	h.start();
 	assert.equal( h.marker().history, undefined );
