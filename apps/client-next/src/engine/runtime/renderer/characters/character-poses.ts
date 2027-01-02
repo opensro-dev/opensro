@@ -14,8 +14,6 @@ so a measurement window subtracts two readings.
 ===========================================================================
 */
 import type { CharacterActor, CharacterLayer, CharacterModel } from "@/engine/contracts/character";
-import type { Degradation } from "@/engine/contracts/network";
-import { gpuTablesFull } from "@/engine/foundation/animation/gpu-pose-layers";
 import { createPoseLod } from "@/engine/foundation/animation/pose-lod";
 import { NATIVE_FRAME_MS } from "@/engine/foundation/rendering/native-cadence";
 import {
@@ -33,13 +31,9 @@ import {
 import { createCharacterPose } from "./animation/animation";
 import type { CharacterModels } from "./character-models";
 import type { CharacterPose } from "./character-types";
+import { createPoseReports } from "./pose-reports";
 import type { RenderHooks } from "./render-hooks";
 
-// Missing-clip reports one renderer holds between takes: each pose evaluator
-// already reports a name once, so this only bounds an undrained owner.
-const MAX_POSE_DEGRADATIONS = 32;
-// A refused-layer report's length: the model and its layers' numbers.
-const MAX_LAYER_REPORT = 600;
 // Pose ages are reported in milliseconds of the presentation clock.
 const MS_PER_SECOND = 1000;
 // A crowded actor shares a pose only below this crowd fraction.
@@ -217,10 +211,7 @@ export function createCharacterPoses(
 	// which the frame plan seeds admission with.
 	const parkedPoses: OwnedPose[] = [];
 	let parkedBytesTotal = 0;
-	const degradations: Degradation[] = [];
-	// Each model and reason a GPU refusal was reported for (reportGpuRefusal).
-	const reportedRefusals = new Set<string>();
-	const reportedInvalidLayers = new Set<string>();
+	const reports = createPoseReports();
 	const poseOrder = createPoseOrder();
 	const sampledPose = ( gid: number ) => ownedPoses.get( gid )?.sampled;
 	let poseSeconds = 0, deferPoses = false, clockPoses = false;
@@ -529,45 +520,8 @@ export function createCharacterPoses(
 			return pose.evaluate( actor.clip, actor.time, actor.loop, actor.layers, deferral );
 		} catch ( error ) {
 			if ( !isInvalidAnimationLayer( error ) ) throw error;
-			reportInvalidLayer( actor );
+			reports.invalidLayer( actor );
 			return false;
-		}
-	}
-
-	/*
-	================
-	reportInvalidLayer
-
-	The refused layers' numbers, once per model, for triage.
-	================
-	*/
-	function reportInvalidLayer( actor: CharacterActor ) {
-		if ( reportedInvalidLayers.has( actor.model ) ) return;
-		reportedInvalidLayers.add( actor.model );
-		if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
-		const layers = (actor.layers ?? []).map( layer => `${layer.clip}@${layer.time}x${layer.weight}/${layer.lane}` );
-		// With no layers the refused input is the single clip at the actor's own
-		// time; name it too, or the report carries nothing a producer can be
-		// found from (the live 12-06 reports ended at the colon).
-		const refused = layers.length ? layers.join( " " ) : `${actor.clip}@${actor.time}`;
-		const message = `Invalid animation layer on ${actor.model}: ${refused}`.slice( 0, MAX_LAYER_REPORT );
-		degradations.push( { code: "pose-layer-invalid", message } );
-	}
-
-	/*
-	================
-	takeMissing
-
-	A clip the model lacks played the rest pose (animation-pose.ts): each is
-	reported once, naming the model, instead of failing the renderer.
-	================
-	*/
-	function takeMissing( actor: CharacterActor, pose: CharacterPose ) {
-		for ( let clipIndex = 0, clipList = pose.takeMissingClips(); clipIndex < clipList.length; clipIndex++ ) {
-			const clip = clipList[clipIndex]!;
-			if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
-			const message = `Missing animation ${clip} on ${actor.model}`;
-			degradations.push( { code: "animation-clip-missing", message } );
 		}
 	}
 
@@ -594,7 +548,7 @@ export function createCharacterPoses(
 		// new revision, as CPU palettes need.
 		pose.setClock( clockPoses, actor.clock );
 		if ( evaluateGuarded( actor, pose, deferral ) ) poseEvaluations++;
-		takeMissing( actor, pose );
+		reports.missingClips( actor, pose );
 		state.sampled = poseSeconds;
 		state.clip = actor.clip;
 	}
@@ -871,31 +825,8 @@ export function createCharacterPoses(
 				probe?.characterCount( "pose-retired" );
 			}
 		},
-		/*
-		================
-		reportGpuRefusal
-
-		A declined batch uses CPU palettes. Each model and reason is reported
-		once, the reason first: an outfit's model name outgrows a log line. A
-		development build throws for a model or pose the pass cannot run, but
-		not for full tables (gpuTablesFull): there a crowd is only slower.
-		================
-		*/
-		reportGpuRefusal( model: string, reason: string ) {
-			const key = model + ": " + reason;
-			if ( reportedRefusals.has( key ) ) return;
-			reportedRefusals.add( key );
-			const message = `GPU skeleton pass refused a pose (${reason}) of ${model}`;
-			if ( import.meta.env?.DEV && !gpuTablesFull( reason ) ) throw Error( message );
-			if ( degradations.length >= MAX_POSE_DEGRADATIONS ) return;
-			degradations.push( { code: "gpu-pose-refused", message } );
-		},
-		/*
-		================
-		takeDegradations
-		================
-		*/
-		takeDegradations: (): Degradation[] => degradations.splice( 0 ),
+		reportGpuRefusal: reports.gpuRefusal,
+		takeDegradations: reports.take,
 		/*
 		================
 		eligibility

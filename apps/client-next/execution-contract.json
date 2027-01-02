@@ -7710,6 +7710,16 @@
 			"consumer": "src/engine/foundation/assets/json-documents.ts",
 			"provider": "src/engine/runtime/assets/worker/world-load.ts",
 			"functions": ["readWorldResource"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/character-rows.ts",
+			"provider": "src/engine/runtime/renderer/characters/pose-reports.ts",
+			"functions": ["gpuRefusal"]
+		},
+		{
+			"consumer": "src/engine/runtime/renderer/characters/characters.ts",
+			"provider": "src/engine/runtime/renderer/characters/pose-reports.ts",
+			"functions": ["take"]
 		}
 	],
 	"boundaries": [

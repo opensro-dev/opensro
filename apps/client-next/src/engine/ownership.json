@@ -425,6 +425,7 @@
     "src/engine/runtime/renderer/characters/character-models.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-picking.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-poses.ts": "src/engine/runtime/renderer/characters/characters.ts",
+    "src/engine/runtime/renderer/characters/pose-reports.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-queries.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-ribbons.ts": "src/engine/runtime/renderer/characters/characters.ts",
     "src/engine/runtime/renderer/characters/character-rows.ts": "src/engine/runtime/renderer/characters/characters.ts",
