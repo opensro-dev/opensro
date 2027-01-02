@@ -701,7 +701,7 @@ test("the coin shortfall 1:0x4D prints only while the store is open to this clie
 
 test("a coin-priced package's tooltip prints its gold line and its Arena Coin line", () => {
 	const shop = commerce.shopCatalog( catalogue( { arenaOffers: [ ARENA_OFFER ] } ), true );
-	const lines = commerceTooltip( "shop-offer:1", { shop }, {
+	const lines = commerceTooltip( { id: "shop-offer:1" }, { shop }, {
 		price: "Price",
 		gold: "Gold",
 		honor: "Honor",

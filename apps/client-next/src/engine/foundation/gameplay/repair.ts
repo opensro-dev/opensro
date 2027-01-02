@@ -44,7 +44,7 @@ not an accessory. It reads neither itemdata CanRepair nor the job suit
 family; those gate only the one-item click (repairClick) and the server.
 ================
 */
-function repairPriced( item: InventoryItem ): boolean {
+export function repairPriced( item: InventoryItem ): boolean {
 	const word = item.typeFlags, family = word >>> 7 & 15;
 	if ( (word & 2) !== 0 || (word & 0x1c) !== 0x0c || (word & 0x60) !== 0x20 ) return false;
 	return family !== ACCESSORY_FAMILY && family !== AVATAR_ACCESSORY_FAMILY;

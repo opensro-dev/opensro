@@ -189,12 +189,15 @@ export function completeGuideTitles( entries ) {
 //   English cell, while every other cell of the row names the camera page.
 //   The later client corrected the row itself: v1.696 textuisystem_800.txt
 //   row 796 reads "View", its own English, taken here.
+// - PARAM_REPAIRING_CHARGES: the repair hammer's price over an item; the
+//   shipped cell is misspelled "Reparing cost".
 export const UI_TEXT_COMPLETIONS = Object.freeze( {
 	// The shipped English cart-distance line mistakenly mentions a ferry dock.
 	UIIT_MSG_INTERACTION_FAIL_TOO_FAR_FROM_TRADECART:
 		"Your transport is over 100 m away. Walk back to it. Clean destroys it and drops its cargo there.",
 	...FLAG_WAR_TEXT,
 	UIIT_CTL_MENU_CAMERASET: "View",
+	PARAM_REPAIRING_CHARGES: "Repairing cost",
 	SN_STORE_SMITH_GROUP1: "Purchase/sell/repair Chinese weapon",
 	SN_STORE_SMITH_EU_GROUP1: "Purchase/sell/repair European weapon",
 	SN_STORE_ARMOR_GROUP1: "Purchase/sell/repair Chinese protector for men",

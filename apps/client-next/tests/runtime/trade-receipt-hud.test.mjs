@@ -34,6 +34,7 @@ const GOODS = {
 	refObjId: 2001,
 	quantity: HELD,
 	typeFlags: TRADE_GOODS_TYPE,
+	magic: [],
 	name: "Trade goods",
 	tooltip: { fields: { price: UNIT_COST, maxStack: 10 } }
 };
@@ -304,4 +305,15 @@ test("a costly order yields the invitation buttons without closing the shop", t 
 	shop.step();
 	assert.ok( !shop.control( "shop-warning-confirm" ) );
 	assert.ok( shop.control( "shop-offer:0" ) );
+});
+
+test("hovering the cargo shows what the whole stack sells for", () => {
+	const t = trader();
+	t.f.ui.event( { kind: "hover", id: "cos-slot:0" } );
+	t.step();
+	assert.ok( t.f.hasText( "Price 1760" ), "the two goods' total after tax" );
+	t.f.ui.event( { kind: "hover", id: null } );
+	t.step();
+	assert.ok( !t.f.hasText( "Price 1760" ) );
+	t.f.dispose();
 });

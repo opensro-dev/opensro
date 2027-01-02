@@ -15592,8 +15592,9 @@ Only the original modal policy retires controls outside the question.
 						if ( item ) {
 							tooltip = [
 								...tooltip,
-								...commerceTooltip( id, game, {
+								...commerceTooltip( { id, item, cosGid, repairing: repairHud.armed() }, game, {
 									price: lookup( "UIIT_STT_PRICE" ),
+									repair: lookup( "PARAM_REPAIRING_CHARGES" ),
 									gold: lookup( "UIIT_STT_GOLD" ),
 									honor: lookup( "UIIT_STT_TC_HONOR_POINT" ),
 									point: lookup( "UIIT_STT_SILKMALL_P_POINT" ),
@@ -15602,7 +15603,6 @@ Only the original modal policy retires controls outside the question.
 									// Port-only (#3910): the arena coin row's word.
 									arenaCoin: BATTLE_ARENA_COPY.UIIT_MSG_ARENA_HONORMEDAL,
 									arenaCoinUnit: lookup( "UIIT_STT_UNIT" ),
-									// Port-only (SRO_ACTIVITY_HONOR): the honor balance's word.
 									held: "You hold"
 								} )
 							];
