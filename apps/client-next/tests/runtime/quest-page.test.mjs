@@ -18,6 +18,8 @@ import { fontAtlas, uiFixture } from "../helpers/ui-fixture.mjs";
 
 const LATER_LAYOUTS = [ "questlist", "questminilist" ].map( name => `/assets/data/res-ui-v1696/${name}.json` );
 const SETTLE_STEPS = 20;
+const MENU = "hud-menu";
+const BAG_TAB = "select-window:Inventory";
 const STEP_MS = 100;
 // The rows the page shows at once.
 const PAGE_ROWS = 12;
@@ -192,4 +194,13 @@ test("the wheel, the arrows and the thumb scroll a long page and stop at its end
 	hud.f.ui.event( { kind: "drag", id: "quest-scroll-thumb", dx: 0, dy: -1000 } );
 	hud.draw();
 	assert.equal( top(), 0, "the thumb goes back to the first row" );
+});
+
+test("the Menu button closes the original page and opens it again", t => {
+	const hud = questPage( t, [ quest( QUEST ) ] );
+	hud.press( MENU );
+	assert.equal( hud.f.ui.stats().panel, "" );
+	hud.press( MENU );
+	assert.equal( hud.f.ui.stats().panel, "Quests" );
+	assert.ok( hud.control( BAG_TAB ), "the page has the popup's tabs" );
 });
