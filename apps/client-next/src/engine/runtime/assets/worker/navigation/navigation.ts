@@ -265,11 +265,10 @@ export function createNavigationResources() {
 				rows.push( { ...row, dx: n.dx, dz: n.dz } );
 				sources.push( neighbour );
 			}
-			// Bordering sectors list the same object with slightly different
-			// rounding, and a walk keeps the first of two equal candidates:
-			// the server's order (action sectorObjectNavProbes), whichever
-			// sector the bundle belongs to.
-			rows.sort( ( a, b ) => a.dz - b.dz || a.dx - b.dx );
+			// The requested sector stays first. Bordering sectors list the same
+			// object, a walk keeps the first of two equal candidates, and only
+			// the object's own sector holds its links: a neighbour's copy ahead
+			// of it stopped every walk over the Fertile Temple's bridges.
 			bundle.navmesh = { ...bundle.navmesh, regions: rows };
 			const placements = bundle.navmesh.regions.flatMap( r => {
 				const cells = terrainObjectCells( r );
