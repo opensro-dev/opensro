@@ -29,6 +29,12 @@ const (
 	// (or the owner in an item-share party on a personal quest drop) cannot
 	// accept the item.
 	cosPickupRetryBackoff uint8 = 0x9C
+	// A pet called back from an approach. The reference server answers 0x189C
+	// when a pet leaves its pickup state with a drop pending, which pauses
+	// the pet for 3 s and keeps the drop (client 77DE1E). The port's client
+	// holds the drop, not the pet, on 0x9C; 0x14 is the same native class
+	// and still pauses the pet there.
+	cosPickupPetPause uint8 = 0x14
 	// Client 77DD10 disables automatic pickup for B4/B5. The reference server emits 0x18B4 when a
 	// COS container is full, and 0x18B5 when the owner's player bag
 	// is full on a personal quest drop outside an item-share party.
@@ -76,7 +82,7 @@ func finishCosPickupCommand(result OpResult, command wire.CosCommand) OpResult {
 			switch frame.Payload[1] {
 			case wire.ErrCodeStorageFull:
 				code = cosPickupBagFull
-			case cosPickupBagFull, cosPickupOwnerBagFull, cosPickupRetryBackoff:
+			case cosPickupBagFull, cosPickupOwnerBagFull, cosPickupRetryBackoff, cosPickupPetPause:
 				code = frame.Payload[1]
 			}
 		}

@@ -20,6 +20,21 @@ import (
 
 /*
 ================
+calledBackCode
+
+The refusal a pending pickup gets when its pet is called back. An automatic
+pickup keeps its drop for later; a manual request is simply over.
+================
+*/
+func calledBackCode(state *petSession) uint8 {
+	if state.pickupCommand {
+		return cosPickupPetPause
+	}
+	return wire.ErrCodeInvalidRequest
+}
+
+/*
+================
 handleCosFollowCommand
 ================
 */
@@ -39,7 +54,7 @@ func (rt *Runtime) handleCosFollowCommand(division string, c *enterworld.Charact
 	rt.cancelPetCombat(petOwnerKey{division: division, name: strings.ToLower(c.Name), gid: gid}, state, rt.Now().UnixMilli())
 	result := OpResult{}
 	if state.pickup != nil {
-		result = finishPendingCosPickup(state, failureResult(wire.ErrCodeInvalidRequest))
+		result = finishPendingCosPickup(state, failureResult(calledBackCode(state)))
 	}
 	for _, frame := range state.mover.AnyFollower().Stop(rt.Now().UnixMilli()) {
 		result.Frames = append(result.Frames, wire.Frame{Opcode: frame.Opcode, Payload: frame.Payload})
